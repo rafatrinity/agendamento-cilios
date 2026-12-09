@@ -56,6 +56,50 @@ const PROCEDURES = [
     durationLabel: "2h30",
     description: "Fans artesanais de alta densidade para cílios encorpados, linha bem definida e visual glamouroso.",
     image: "images/volume-russo.jpg"
+  },
+  {
+    id: "manutencao-fio-a-fio",
+    name: "Manutenção Fio a Fio",
+    category: "manutencao",
+    badge: "Retoque 15–21d",
+    price: 100,
+    durationMin: 60,
+    durationLabel: "1h00",
+    description: "Reposição dos fios que caíram naturalmente entre 15 e 21 dias, mantendo o efeito clássico alinhado.",
+    image: "images/fio-a-fio-classico.jpg"
+  },
+  {
+    id: "manutencao-brasileiro",
+    name: "Manutenção Volume Brasileiro",
+    category: "manutencao",
+    badge: "Retoque 15–21d",
+    price: 120,
+    durationMin: 60,
+    durationLabel: "1h00",
+    description: "Retoque para preencher as falhas do ciclo natural e preservar a maciez e a definição em Y.",
+    image: "images/volume-brasileiro.jpg"
+  },
+  {
+    id: "manutencao-egipcio",
+    name: "Manutenção Volume Egípcio",
+    category: "manutencao",
+    badge: "Retoque 15–21d",
+    price: 135,
+    durationMin: 75,
+    durationLabel: "1h15",
+    description: "Manutenção dos fios em W (3D) para devolver a textura leve e o efeito pluma sem refazer do zero.",
+    image: "images/volume-egipcio.jpg"
+  },
+  {
+    id: "manutencao-russo",
+    name: "Manutenção Volume Russo",
+    category: "manutencao",
+    badge: "Retoque 15–21d",
+    price: 150,
+    durationMin: 90,
+    durationLabel: "1h30",
+    description: "Reposição dos fans artesanais para recuperar a densidade e o volume marcante dentro do prazo de retoque.",
+    image: "images/volume-russo.jpg"
   }
 ];
 
