@@ -8,6 +8,7 @@ const CONFIG = {
   PROFESSIONAL_CALENDAR_ID: "ap6673043@gmail.com",
   STUDIO_NAME: "Atelier Cílios",
   STUDIO_ADDRESS: "Icaraí, Niterói - RJ",
+  FREEBUSY_API_URL: "",
   SCOPES: "https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email"
 };
 
@@ -82,7 +83,8 @@ const state = {
   googleUser: null,
   accessToken: null,
   tokenClient: null,
-  bookings: []
+  bookings: [],
+  proBusyCache: {}
 };
 
 function formatBRL(value) {
@@ -233,13 +235,55 @@ function renderDates() {
   `).join("");
 }
 
-function renderSlots() {
+async function fetchProBusyIntervals(dateIso) {
+  if (!CONFIG.FREEBUSY_API_URL) return null;
+  if (state.proBusyCache[dateIso]) return state.proBusyCache[dateIso];
+
+  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
+  const res = await fetch(`${base}/freebusy?date=${encodeURIComponent(dateIso)}`);
+  if (!res.ok) throw new Error("Falha ao consultar disponibilidade");
+  const data = await res.json();
+  const intervals = Array.isArray(data.busy) ? data.busy : [];
+  state.proBusyCache[dateIso] = intervals;
+  return intervals;
+}
+
+function hasBusyOverlap(dateIso, timeStr, durationMin, busyIntervals) {
+  const [hour, min] = timeStr.split(":").map(Number);
+  const slotStart = new Date(`${dateIso}T00:00:00-03:00`);
+  slotStart.setHours(hour, min, 0, 0);
+  const slotEnd = new Date(slotStart.getTime() + durationMin * 60000);
+
+  return busyIntervals.some((item) => {
+    const busyStart = new Date(item.start);
+    const busyEnd = new Date(item.end);
+    return slotStart < busyEnd && slotEnd > busyStart;
+  });
+}
+
+async function renderSlots() {
   const grid = document.getElementById("slotGrid");
   if (!grid) return;
 
   const day = UPCOMING_DAYS[state.selectedDateIdx];
-  const proBusy = new Set(PRO_BUSY_BY_OFFSET[day.offset] || []);
+  const proBusy = new Set();
   const clientBusy = new Set(state.googleUser ? (CLIENT_CONFLICT_OFFSET[day.offset] || []) : []);
+
+  if (CONFIG.FREEBUSY_API_URL) {
+    grid.innerHTML = `<p style="grid-column: 1 / -1; text-align: center; opacity: 0.7;">Consultando horários disponíveis...</p>`;
+    try {
+      const intervals = await fetchProBusyIntervals(day.iso);
+      if (UPCOMING_DAYS[state.selectedDateIdx]?.iso !== day.iso) return;
+      const durationMin = state.selectedProc?.durationMin || 90;
+      BASE_SLOTS.forEach((time) => {
+        if (hasBusyOverlap(day.iso, time, durationMin, intervals)) proBusy.add(time);
+      });
+    } catch {
+      (PRO_BUSY_BY_OFFSET[day.offset] || []).forEach((t) => proBusy.add(t));
+    }
+  } else {
+    (PRO_BUSY_BY_OFFSET[day.offset] || []).forEach((t) => proBusy.add(t));
+  }
 
   state.bookings.forEach((b) => {
     if (b.dateIso === day.iso) proBusy.add(b.time);
