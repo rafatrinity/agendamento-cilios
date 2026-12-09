@@ -47,7 +47,7 @@ function renderDates() {
   `).join("");
 }
 
-async function renderSlots() {
+export async function renderSlots() {
   const grid = document.getElementById("slotGrid");
   if (!grid) return;
 
