@@ -419,6 +419,14 @@ function renderLastBooking(booking, gcalUrl) {
         <strong>${booking.clientPhone}</strong>
       </div>
     </div>
+    <div class="confirmed-checklist">
+      <strong>Cuidados antes do atendimento</strong>
+      <ul>
+        <li>Venha sem rímel, delineador ou maquiagem na região dos olhos.</li>
+        <li>Evite cremes, demaquilantes ou produtos oleosos nos olhos no dia.</li>
+        <li>Tolerância máxima de atraso de 10 minutos para não comprometer o atendimento.</li>
+      </ul>
+    </div>
     <div class="confirmed-actions">
       <a class="btn btn-google" href="${gcalUrl}" target="_blank" rel="noopener noreferrer">
         Abrir no Google Agenda

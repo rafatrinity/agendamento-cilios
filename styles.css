@@ -864,3 +864,27 @@ img {
   align-items: center;
   justify-content: flex-start;
 }
+
+.confirmed-checklist {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.confirmed-checklist strong {
+  display: block;
+  font-size: 0.86rem;
+  color: var(--text);
+  margin-bottom: 8px;
+}
+
+.confirmed-checklist ul {
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+  display: grid;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
