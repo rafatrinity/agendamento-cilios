@@ -8,7 +8,7 @@ const CONFIG = {
   PROFESSIONAL_CALENDAR_ID: "ap6673043@gmail.com",
   STUDIO_NAME: "Atelier Cílios",
   STUDIO_ADDRESS: "Icaraí, Niterói - RJ",
-  SCOPES: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email"
+  SCOPES: "https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email"
 };
 
 const PROCEDURES = [
