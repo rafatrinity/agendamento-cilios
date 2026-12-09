@@ -1,3 +1,9 @@
+import { CONFIG, PROCEDURES, BASE_SLOTS, PRO_BUSY_BY_OFFSET, CLIENT_CONFLICT_OFFSET, UPCOMING_DAYS, formatBRL } from "./data.js";
+import { state } from "./state.js";
+import { showToast, maskPhone } from "./ui.js";
+import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI } from "./api.js";
+import { updateGoogleUI, initGoogleIdentity, connectGoogleAccount, disconnectGoogleAccount } from "./auth.js";
+
 /**
  * Configuração do Google Cloud / Google Calendar API
  * Substitua GOOGLE_CLIENT_ID pelo seu ID OAuth 2.0 do Google Cloud Console
