@@ -8,7 +8,7 @@ const CONFIG = {
   PROFESSIONAL_CALENDAR_ID: "ap6673043@gmail.com",
   STUDIO_NAME: "Atelier Cílios",
   STUDIO_ADDRESS: "Icaraí, Niterói - RJ",
-  FREEBUSY_API_URL: "",
+  FREEBUSY_API_URL: "https://agendamento-cilios-freebusy-72i374rkrq-rj.a.run.app",
   SCOPES: "https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email"
 };
 
