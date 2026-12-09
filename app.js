@@ -528,7 +528,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const slot = e.target.closest(".slot-btn");
     if (!slot || slot.disabled) return;
     state.selectedTime = slot.dataset.time;
-    renderSlots();
+    document.querySelectorAll("#slotGrid .slot-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn === slot);
+    });
   });
 
   document.getElementById("clientPhone").addEventListener("input", (e) => {
