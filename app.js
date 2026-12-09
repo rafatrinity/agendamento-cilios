@@ -4,8 +4,8 @@
  * e PROFESSIONAL_CALENDAR_ID pelo e-mail/ID da agenda fixa da profissional.
  */
 const CONFIG = {
-  GOOGLE_CLIENT_ID: "", // Ex.: "1234567890-abc.apps.googleusercontent.com"
-  PROFESSIONAL_CALENDAR_ID: "agenda.ateliercilios@gmail.com",
+  GOOGLE_CLIENT_ID: "153262784424-qmprmu3hornmml3rqugm80619j7imkgo.apps.googleusercontent.com", // Ex.: "1234567890-abc.apps.googleusercontent.com"
+  PROFESSIONAL_CALENDAR_ID: "ap6673043@gmail.com",
   STUDIO_NAME: "Atelier Cílios",
   STUDIO_ADDRESS: "Icaraí, Niterói - RJ",
   SCOPES: "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email"
