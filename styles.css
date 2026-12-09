@@ -888,3 +888,157 @@ img {
   font-size: 0.85rem;
   color: var(--text-muted);
 }
+
+/* === Timeline de horários (Issue #9) === */
+#slotGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  grid-template-columns: none;
+}
+
+#slotGrid .timeline-row {
+  display: grid;
+  grid-template-columns: 52px 24px 1fr;
+  align-items: stretch;
+  gap: 10px;
+}
+
+#slotGrid .timeline-time {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  font-size: 0.88rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text, #2f2420);
+  padding: 6px 0;
+}
+
+#slotGrid .timeline-row.is-disabled .timeline-time {
+  color: var(--text-muted, #8c7b73);
+  font-weight: 500;
+}
+
+#slotGrid .timeline-row.is-active .timeline-time {
+  color: var(--primary, #b56555);
+  font-weight: 700;
+}
+
+#slotGrid .timeline-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#slotGrid .timeline-track::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: var(--border, #e7d9cf);
+}
+
+#slotGrid .timeline-row:first-child .timeline-track::before {
+  top: 50%;
+}
+
+#slotGrid .timeline-row:last-child .timeline-track::before {
+  bottom: 50%;
+}
+
+#slotGrid .timeline-row:only-child .timeline-track::before {
+  display: none;
+}
+
+#slotGrid .timeline-dot {
+  position: relative;
+  z-index: 1;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--primary, #b56555);
+  background: var(--surface, #fffaf6);
+  transition: transform 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+#slotGrid .timeline-row.is-disabled .timeline-dot {
+  border-color: var(--border, #d8cbc2);
+  background: var(--surface-soft, #f3ece7);
+  width: 10px;
+  height: 10px;
+}
+
+#slotGrid .timeline-row.is-active .timeline-dot {
+  background: var(--primary, #b56555);
+  box-shadow: 0 0 0 4px rgba(181, 101, 85, 0.18);
+  transform: scale(1.1);
+}
+
+#slotGrid .slot-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  margin: 5px 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border, #e7d9cf);
+  background: var(--surface, #fffaf6);
+  color: var(--text, #2f2420);
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+#slotGrid .slot-btn:hover:not(:disabled) {
+  border-color: var(--primary, #b56555);
+  background: var(--surface-soft, #f8f0ea);
+}
+
+#slotGrid .slot-btn.active {
+  border-color: var(--primary, #b56555);
+  background: rgba(181, 101, 85, 0.1);
+  box-shadow: 0 2px 8px rgba(181, 101, 85, 0.12);
+}
+
+#slotGrid .slot-btn:disabled {
+  opacity: 0.65;
+  background: var(--surface-soft, #f5efeb);
+  border-color: transparent;
+  color: var(--text-muted, #8c7b73);
+  cursor: not-allowed;
+}
+
+#slotGrid .timeline-slot-status {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+#slotGrid .slot-btn:disabled .timeline-slot-status {
+  font-weight: 500;
+  text-decoration: line-through;
+}
+
+#slotGrid .timeline-slot-badge {
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-soft, #f3e8e1);
+  color: var(--primary, #b56555);
+}
+
+#slotGrid .slot-btn.active .timeline-slot-badge {
+  background: var(--primary, #b56555);
+  color: #ffffff;
+}
+
+#slotGrid .slot-btn:disabled .timeline-slot-badge {
+  background: transparent;
+  color: var(--text-muted, #8c7b73);
+}

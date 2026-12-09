@@ -48,6 +48,7 @@ function renderDates() {
 }
 
 export async function renderSlots() {
+  try {
   const grid = document.getElementById("slotGrid");
   if (!grid) return;
 
@@ -87,6 +88,10 @@ export async function renderSlots() {
       </button>
     `;
   }).join("");
+
+  } finally {
+    applyTimelineLayout();
+  }
 }
 
 function openBookingModal(procId) {
@@ -265,3 +270,55 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("bookingForm").addEventListener("submit", handleBookingSubmit);
 });
+
+function applyTimelineLayout() {
+  const slotGrid = document.getElementById("slotGrid");
+  if (!slotGrid) return;
+
+  if (!slotGrid.dataset.timelineBound) {
+    slotGrid.dataset.timelineBound = "true";
+    slotGrid.addEventListener("click", (event) => {
+      const clickedBtn = event.target.closest(".slot-btn");
+      if (!clickedBtn || clickedBtn.disabled) return;
+      slotGrid.querySelectorAll(".timeline-row").forEach((row) => {
+        const btn = row.querySelector(".slot-btn");
+        row.classList.toggle("is-active", btn === clickedBtn);
+      });
+    });
+  }
+
+  const directButtons = Array.from(slotGrid.children).filter((el) =>
+    el.classList?.contains("slot-btn")
+  );
+  if (!directButtons.length) return;
+
+  directButtons.forEach((btn) => {
+    const time = btn.dataset.time || btn.textContent.trim().slice(0, 5);
+    const isDisabled = Boolean(btn.disabled);
+    const isActive = btn.classList.contains("active");
+
+    btn.innerHTML = `
+      <span class="timeline-slot-status">${isDisabled ? "Indisponível" : "Disponível"}</span>
+      <span class="timeline-slot-badge" aria-hidden="true">${isDisabled ? "Ocupado" : isActive ? "Selecionado" : "Selecionar"}</span>
+    `;
+
+    const row = document.createElement("div");
+    row.className = "timeline-row";
+    if (isDisabled) row.classList.add("is-disabled");
+    if (isActive) row.classList.add("is-active");
+
+    const timeEl = document.createElement("span");
+    timeEl.className = "timeline-time";
+    timeEl.textContent = time;
+
+    const trackEl = document.createElement("div");
+    trackEl.className = "timeline-track";
+    trackEl.setAttribute("aria-hidden", "true");
+    trackEl.innerHTML = '<span class="timeline-dot"></span>';
+
+    slotGrid.insertBefore(row, btn);
+    row.appendChild(timeEl);
+    row.appendChild(trackEl);
+    row.appendChild(btn);
+  });
+}
