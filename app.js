@@ -177,45 +177,59 @@ function updateGoogleUI() {
   renderSlots();
 }
 
-function connectGoogleAccount() {
-  if (CONFIG.GOOGLE_CLIENT_ID && window.google && google.accounts && google.accounts.oauth2) {
-    if (!state.tokenClient) {
-      state.tokenClient = google.accounts.oauth2.initTokenClient({
-        client_id: CONFIG.GOOGLE_CLIENT_ID,
-        scope: CONFIG.SCOPES,
-        callback: async (tokenResponse) => {
-          if (tokenResponse.error) {
-            showToast("Não foi possível conectar ao Google.");
-            return;
-          }
-          state.accessToken = tokenResponse.access_token;
-          try {
-            const res = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-              headers: { Authorization: `Bearer ${state.accessToken}` }
-            });
-            const profile = await res.json();
-            state.googleUser = {
-              name: profile.name || "Cliente Google",
-              email: profile.email || ""
-            };
-            updateGoogleUI();
-            showToast("Conta Google conectada!");
-          } catch {
-            showToast("Conectado, mas houve erro ao ler o perfil Google.");
-          }
-        }
-      });
+function parseJwt(token) {
+  const base64Url = token.split(".")[1];
+  const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
+  const jsonPayload = decodeURIComponent(
+    atob(base64)
+      .split("")
+      .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
+      .join("")
+  );
+  return JSON.parse(jsonPayload);
+}
+
+function initGoogleIdentity() {
+  if (!CONFIG.GOOGLE_CLIENT_ID || !window.google?.accounts?.id || state.gsiInitialized) return;
+  google.accounts.id.initialize({
+    client_id: CONFIG.GOOGLE_CLIENT_ID,
+    callback: (response) => {
+      try {
+        const profile = parseJwt(response.credential);
+        state.googleUser = {
+          name: profile.name || "Cliente Google",
+          email: profile.email || "",
+          picture: profile.picture || ""
+        };
+        updateGoogleUI();
+        showToast("Conta Google conectada!");
+      } catch {
+        showToast("Não foi possível ler os dados do Google.");
+      }
     }
-    state.tokenClient.requestAccessToken({ prompt: "consent" });
+  });
+  state.gsiInitialized = true;
+}
+
+function connectGoogleAccount() {
+  if (!CONFIG.GOOGLE_CLIENT_ID || !window.google?.accounts?.id) {
+    showToast("Serviço de login Google ainda carregando. Tente novamente.");
     return;
   }
-
-  state.googleUser = {
-    name: "Camila Mendes",
-    email: "camila.mendes@gmail.com"
-  };
-  updateGoogleUI();
-  showToast("Conta Google conectada!");
+  initGoogleIdentity();
+  google.accounts.id.prompt((notification) => {
+    if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
+      const discBox = document.getElementById("googleDisconnected");
+      if (discBox && !document.getElementById("gsiFallbackBtn")) {
+        const wrap = document.createElement("div");
+        wrap.id = "gsiFallbackBtn";
+        wrap.style.marginTop = "8px";
+        discBox.appendChild(wrap);
+        google.accounts.id.renderButton(wrap, { theme: "outline", size: "large", text: "signin_with" });
+      }
+      showToast("Use o botão do Google abaixo para entrar.");
+    }
+  });
 }
 
 function disconnectGoogleAccount() {
@@ -353,33 +367,26 @@ function buildGoogleCalendarLink(booking) {
 }
 
 async function syncToGoogleCalendarAPI(booking) {
-  if (!state.accessToken) return false;
-  const [hour, min] = booking.time.split(":").map(Number);
-  const start = new Date(`${booking.dateIso}T00:00:00`);
-  start.setHours(hour, min, 0, 0);
-  const end = new Date(start.getTime() + booking.proc.durationMin * 60000);
-
-  const eventPayload = {
-    summary: `${booking.proc.name} — ${CONFIG.STUDIO_NAME}`,
-    location: CONFIG.STUDIO_ADDRESS,
-    description: `Cliente: ${booking.clientName} | WhatsApp: ${booking.clientPhone} | Valor: ${formatBRL(booking.proc.price)}`,
-    start: { dateTime: start.toISOString(), timeZone: "America/Sao_Paulo" },
-    end: { dateTime: end.toISOString(), timeZone: "America/Sao_Paulo" },
-    attendees: [
-      { email: CONFIG.PROFESSIONAL_CALENDAR_ID },
-      ...(state.googleUser?.email ? [{ email: state.googleUser.email }] : [])
-    ]
-  };
-
+  if (!CONFIG.FREEBUSY_API_URL) return false;
+  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
   try {
-    const res = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all", {
+    const res = await fetch(`${base}/book`, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${state.accessToken}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(eventPayload)
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        procName: booking.proc.name,
+        durationMin: booking.proc.durationMin,
+        priceFormatted: formatBRL(booking.proc.price),
+        dateIso: booking.dateIso,
+        time: booking.time,
+        clientName: booking.clientName,
+        clientPhone: booking.clientPhone,
+        clientEmail: state.googleUser?.email || ""
+      })
     });
+    if (res.ok) {
+      delete state.proBusyCache[booking.dateIso];
+    }
     return res.ok;
   } catch {
     return false;
