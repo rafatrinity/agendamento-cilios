@@ -124,9 +124,7 @@
             <h2>Escolha seu procedimento</h2>
             <p>Do efeito mais natural ao volume marcante, encontre o estilo que combina com você.</p>
           </div>
-          <button id="consultToggleBtn" class="consult-toggle" type="button" aria-expanded="false" aria-controls="consultPanel">
-            <span aria-hidden="true">✦</span> Em dúvida? Me ajude a escolher
-          </button>
+          
         </div>
 
         <div id="consultPanel" class="consult-panel hidden" role="region" aria-label="Consultoria de estilo">
@@ -383,6 +381,43 @@
         </form>
       </div>
     </div>
+  </div>
+
+  <div id="consultFloatingWidget" class="consult-floating-widget">
+    <section id="consultPanel" class="consult-panel consult-chat-panel hidden" role="dialog" aria-label="Consultoria de estilo" aria-modal="false">
+      <div class="consult-chat-top">
+        <span class="consult-chat-avatar" aria-hidden="true">✦</span>
+        <div class="consult-panel-heading">
+          <div>
+            <strong>Vamos encontrar seu estilo?</strong>
+            <p>Oi! Que efeito você gostaria de ver no seu olhar?</p>
+          </div>
+        </div>
+        <button id="consultCloseBtn" class="consult-chat-close" type="button" aria-label="Fechar consultoria">×</button>
+      </div>
+      <div class="consult-chat-message">Me conta qual estilo combina mais com você:</div>
+      <div class="consult-options">
+        <button type="button" data-recommend="fio-a-fio">
+          <span class="consult-option-number">01</span>
+          <span><strong>Bem natural</strong><small>Efeito rímel, delicado</small></span>
+          <span class="consult-option-arrow" aria-hidden="true">↗</span>
+        </button>
+        <button type="button" data-recommend="volume-brasileiro">
+          <span class="consult-option-number">02</span>
+          <span><strong>Preenchido na medida</strong><small>Equilíbrio entre leveza e volume</small></span>
+          <span class="consult-option-arrow" aria-hidden="true">↗</span>
+        </button>
+        <button type="button" data-recommend="volume-egipcio">
+          <span class="consult-option-number">03</span>
+          <span><strong>Olhar marcante</strong><small>Textura e efeito aveludado</small></span>
+          <span class="consult-option-arrow" aria-hidden="true">↗</span>
+        </button>
+      </div>
+      <p class="consult-chat-footnote">Sugestão visual • sem atendimento automatizado</p>
+    </section>
+    <button id="consultFloatingBtn" class="consult-floating-btn" type="button" aria-label="Abrir consultoria de estilo" aria-expanded="false" aria-controls="consultPanel" title="Me ajude a escolher">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 1.7 6.3L20 10l-6.3 1.7L12 18l-1.7-6.3L4 10l6.3-1.7L12 2Z"/><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/></svg>
+    </button>
   </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
