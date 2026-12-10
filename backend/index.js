@@ -2,7 +2,7 @@ const http = require("http");
 const { GoogleAuth } = require("google-auth-library");
 
 const CALENDAR_ID = process.env.CALENDAR_ID || "ap6673043@gmail.com";
-const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "Icaraí, Niterói - RJ";
+const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ";
 const TIME_ZONE = "America/Sao_Paulo";
 
 const auth = new GoogleAuth({
