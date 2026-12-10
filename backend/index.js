@@ -1,7 +1,7 @@
 const http = require("http");
 const { GoogleAuth } = require("google-auth-library");
 
-const CALENDAR_ID = process.env.CALENDAR_ID || "ap6673043@gmail.com";
+const CALENDAR_ID = process.env.CALENDAR_ID || "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com";
 const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ";
 const TIME_ZONE = "America/Sao_Paulo";
 

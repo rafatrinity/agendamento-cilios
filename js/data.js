@@ -1,6 +1,6 @@
 export const CONFIG = {
   GOOGLE_CLIENT_ID: "153262784424-qmprmu3hornmml3rqugm80619j7imkgo.apps.googleusercontent.com", // Ex.: "1234567890-abc.apps.googleusercontent.com"
-  PROFESSIONAL_CALENDAR_ID: "ap6673043@gmail.com",
+  PROFESSIONAL_CALENDAR_ID: "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com",
   STUDIO_NAME: "Atelier Cílios",
   STUDIO_ADDRESS: "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ",
   FREEBUSY_API_URL: "https://agendamento-cilios-freebusy-72i374rkrq-rj.a.run.app",

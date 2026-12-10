@@ -403,7 +403,21 @@ async function handleBookingSubmit(event) {
     notificationPreference
   };
 
-  const apiResult = await syncToGoogleCalendarAPI(booking);
+  const submitBtn = document.getElementById("confirmBookingBtn");
+  if (submitBtn) submitBtn.disabled = true;
+  let apiResult;
+  try {
+    apiResult = await syncToGoogleCalendarAPI(booking);
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+  }
+
+  if (CONFIG.FREEBUSY_API_URL && !apiResult?.ok) {
+    errorEl.textContent = apiResult?.error || "Não foi possível registrar o agendamento na agenda da profissional.";
+    errorEl.classList.remove("hidden");
+    return;
+  }
+
   state.bookings.push(booking);
 
   try {
