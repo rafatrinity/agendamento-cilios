@@ -294,9 +294,14 @@ function updateNotificationFields() {
   const preference = document.getElementById("notificationPreference")?.value || "whatsapp";
   const emailField = document.getElementById("notificationEmailField");
   const emailInput = document.getElementById("clientEmail");
+  const phoneInput = document.getElementById("clientPhone");
+  const phoneLabel = document.querySelector('label[for="clientPhone"]');
   const needsEmail = preference === "email" || preference === "both";
+  const needsWhatsApp = preference === "whatsapp" || preference === "both";
 
   emailField?.classList.toggle("hidden", !needsEmail);
+  if (phoneInput) phoneInput.required = needsWhatsApp;
+  if (phoneLabel) phoneLabel.textContent = needsWhatsApp ? "Telefone / WhatsApp *" : "Telefone / WhatsApp (opcional)";
   if (emailInput) {
     emailInput.required = needsEmail;
     if (needsEmail && !emailInput.value.trim() && state.googleUser?.email) {
@@ -367,7 +372,7 @@ async function handleBookingSubmit(event) {
     errorEl.classList.remove("hidden");
     return;
   }
-  if (digits.length < 10) {
+  if ((notificationPreference === "whatsapp" || notificationPreference === "both") && digits.length < 10) {
     errorEl.textContent = "Informe um telefone/WhatsApp válido com DDD.";
     errorEl.classList.remove("hidden");
     return;
@@ -417,7 +422,7 @@ async function handleBookingSubmit(event) {
   } else if (notificationsSent) {
     showToast("Agendamento confirmado! Sua confirmação foi enviada.");
   } else {
-    showToast("Agendamento criado. A confirmação automática está pendente de configuração.");
+    showToast("Agendamento criado, mas uma ou mais confirmações não foram enviadas. Verifique a configuração do canal.");
   }
   document.getElementById("meusAgendamentos").scrollIntoView({ behavior: "smooth" });
   window.open(gcalUrl, "_blank", "noopener,noreferrer");
