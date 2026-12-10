@@ -2,7 +2,7 @@ export const CONFIG = {
   GOOGLE_CLIENT_ID: "153262784424-qmprmu3hornmml3rqugm80619j7imkgo.apps.googleusercontent.com", // Ex.: "1234567890-abc.apps.googleusercontent.com"
   PROFESSIONAL_CALENDAR_ID: "ap6673043@gmail.com",
   STUDIO_NAME: "Atelier Cílios",
-  STUDIO_ADDRESS: "Icaraí, Niterói - RJ",
+  STUDIO_ADDRESS: "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ",
   FREEBUSY_API_URL: "https://agendamento-cilios-freebusy-72i374rkrq-rj.a.run.app",
   SCOPES: "https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email"
 };

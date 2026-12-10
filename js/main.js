@@ -70,6 +70,8 @@ const MAINTENANCE_BY_BASE_ID = {
   "volume-russo": "manutencao-russo"
 };
 
+const STUDIO_MAPS_URL = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(CONFIG.STUDIO_ADDRESS)}`;
+
 let recommendedProcedureId = null;
 const cardModeByBaseId = new Map();
 
@@ -310,6 +312,10 @@ function renderLastBooking(booking, gcalUrl) {
       <div class="confirmed-item">
         <span>WhatsApp / telefone</span>
         <strong>${booking.clientPhone}</strong>
+      </div>
+      <div class="confirmed-item">
+        <span>Local do atendimento</span>
+        <strong><a href="${STUDIO_MAPS_URL}" target="_blank" rel="noopener noreferrer">${CONFIG.STUDIO_ADDRESS}</a></strong>
       </div>
     </div>
     <div class="confirmed-checklist">
