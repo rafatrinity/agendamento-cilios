@@ -290,6 +290,21 @@ function closeBookingModal() {
   document.getElementById("bookingModal").classList.add("hidden");
 }
 
+function updateNotificationFields() {
+  const preference = document.getElementById("notificationPreference")?.value || "whatsapp";
+  const emailField = document.getElementById("notificationEmailField");
+  const emailInput = document.getElementById("clientEmail");
+  const needsEmail = preference === "email" || preference === "both";
+
+  emailField?.classList.toggle("hidden", !needsEmail);
+  if (emailInput) {
+    emailInput.required = needsEmail;
+    if (needsEmail && !emailInput.value.trim() && state.googleUser?.email) {
+      emailInput.value = state.googleUser.email;
+    }
+  }
+}
+
 function renderLastBooking(booking, gcalUrl) {
   const section = document.getElementById("meusAgendamentos");
   const card = document.getElementById("lastBookingCard");
@@ -339,6 +354,8 @@ async function handleBookingSubmit(event) {
   const clientName = document.getElementById("clientName").value.trim();
   const clientPhone = document.getElementById("clientPhone").value.trim();
   const digits = clientPhone.replace(/\D/g, "");
+  const notificationPreference = document.getElementById("notificationPreference").value;
+  const clientEmail = document.getElementById("clientEmail").value.trim();
 
   if (!state.selectedTime) {
     errorEl.textContent = "Selecione um horário disponível no Passo 1.";
@@ -355,6 +372,17 @@ async function handleBookingSubmit(event) {
     errorEl.classList.remove("hidden");
     return;
   }
+  if (!["whatsapp", "email", "both"].includes(notificationPreference)) {
+    errorEl.textContent = "Escolha como deseja receber a confirmação.";
+    errorEl.classList.remove("hidden");
+    return;
+  }
+  if ((notificationPreference === "email" || notificationPreference === "both") &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)) {
+    errorEl.textContent = "Informe um endereço de e-mail válido para receber a confirmação.";
+    errorEl.classList.remove("hidden");
+    return;
+  }
 
   errorEl.classList.add("hidden");
   const day = UPCOMING_DAYS[state.selectedDateIdx];
@@ -364,10 +392,12 @@ async function handleBookingSubmit(event) {
     dayLabel: `${day.weekday}, ${day.dayMonth}`,
     time: state.selectedTime,
     clientName,
-    clientPhone
+    clientPhone,
+    clientEmail: notificationPreference === "whatsapp" ? "" : clientEmail,
+    notificationPreference
   };
 
-  await syncToGoogleCalendarAPI(booking);
+  const apiResult = await syncToGoogleCalendarAPI(booking);
   state.bookings.push(booking);
 
   try {
@@ -379,7 +409,16 @@ async function handleBookingSubmit(event) {
   const gcalUrl = buildGoogleCalendarLink(booking);
   closeBookingModal();
   renderLastBooking(booking, gcalUrl);
-  showToast("Agendamento confirmado! Abrindo seu Google Agenda...");
+  const requestedNotifications = apiResult?.notifications || [];
+  const notificationsSent = requestedNotifications.length > 0 &&
+    requestedNotifications.every((item) => item.status === "sent");
+  if (!apiResult?.ok) {
+    showToast("Não foi possível confirmar o envio automático. Confira sua conexão e o Google Agenda.");
+  } else if (notificationsSent) {
+    showToast("Agendamento confirmado! Sua confirmação foi enviada.");
+  } else {
+    showToast("Agendamento criado. A confirmação automática está pendente de configuração.");
+  }
   document.getElementById("meusAgendamentos").scrollIntoView({ behavior: "smooth" });
   window.open(gcalUrl, "_blank", "noopener,noreferrer");
 }
@@ -532,6 +571,9 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("clientPhone").addEventListener("input", (event) => {
     event.target.value = maskPhone(event.target.value);
   });
+
+  document.getElementById("notificationPreference").addEventListener("change", updateNotificationFields);
+  updateNotificationFields();
 
   document.getElementById("closeModalBtn").addEventListener("click", closeBookingModal);
   document.getElementById("cancelModalBtn").addEventListener("click", closeBookingModal);
