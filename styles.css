@@ -2312,3 +2312,252 @@ img {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* Ajustes de refinamento solicitados */
+@media (max-width: 780px) {
+  /* O painel de detalhes se comporta como uma cortina inferior em tela cheia. */
+  #procedureDetailsModal {
+    align-items: flex-end;
+    justify-content: stretch;
+    padding: 0;
+  }
+
+  #procedureDetailsModal .details-modal-card {
+    width: 100%;
+    max-width: none;
+    max-height: min(91dvh, 920px);
+    margin: 0;
+    border: 0;
+    border-radius: 26px 26px 0 0;
+    animation: detailsSheetRise 320ms cubic-bezier(.2,.75,.25,1) both;
+    box-shadow: 0 -16px 55px rgba(18,13,11,.18);
+  }
+
+  #procedureDetailsModal .modal-header {
+    padding: 23px 24px 17px;
+  }
+
+  #procedureDetailsModal .modal-body.details-modal-body {
+    padding: 20px 24px max(26px, env(safe-area-inset-bottom));
+    gap: 22px;
+  }
+
+  .details-info-grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+    padding: 8px 18px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: #faf7f4;
+  }
+
+  .details-info-grid > div,
+  .details-info-grid > div.details-info-wide {
+    display: grid;
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+    align-items: center;
+    gap: 14px;
+    min-height: auto;
+    padding: 15px 2px;
+    border: 0;
+    border-bottom: 1px solid rgba(75,55,47,.08);
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .details-info-grid > div:last-child {
+    border-bottom: 0;
+  }
+
+  .details-info-grid span {
+    font-size: .78rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .details-info-grid strong {
+    text-align: right;
+    font-size: .83rem;
+    font-weight: 500;
+  }
+
+  .details-modal-actions {
+    display: block;
+  }
+
+  .details-modal-actions .btn {
+    min-height: 58px;
+    border-radius: 16px;
+    font-size: .95rem;
+  }
+}
+
+@keyframes detailsSheetRise {
+  from { transform: translateY(38px); opacity: .7; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+/* Consultoria flutuante: interface de conversa, sem integração de IA. */
+.consult-floating-widget {
+  position: fixed;
+  right: max(22px, env(safe-area-inset-right));
+  bottom: max(22px, env(safe-area-inset-bottom));
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 13px;
+  pointer-events: none;
+}
+
+.consult-floating-widget > * {
+  pointer-events: auto;
+}
+
+.consult-floating-btn {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--accent);
+  box-shadow: 0 9px 28px rgba(117,66,53,.34);
+  cursor: grab;
+  touch-action: none;
+  transition: transform .2s ease, box-shadow .2s ease, opacity .2s ease;
+}
+
+.consult-floating-btn:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 13px 32px rgba(117,66,53,.4);
+}
+
+.consult-floating-btn:active { cursor: grabbing; }
+.consult-floating-btn svg {
+  width: 27px;
+  height: 27px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.55;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.consult-chat-panel {
+  display: grid;
+  grid-template-columns: 1fr;
+  width: min(390px, calc(100vw - 32px));
+  gap: 13px;
+  margin: 0;
+  padding: 18px;
+  border: 1px solid rgba(166,99,83,.2);
+  border-radius: 22px;
+  background: #fffdfb;
+  box-shadow: 0 18px 60px rgba(38,27,22,.2);
+  transform-origin: bottom right;
+  animation: consultPanelIn .2s ease both;
+}
+
+.consult-chat-top {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.consult-chat-avatar {
+  display: grid;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--accent-dark);
+  background: #f4e8e4;
+  font-size: 1.2rem;
+}
+
+.consult-chat-top .consult-panel-heading { flex: 1; }
+.consult-chat-top .consult-panel-heading strong {
+  font-family: var(--serif);
+  font-size: 1.2rem;
+}
+.consult-chat-top .consult-panel-heading p {
+  font-size: .68rem;
+}
+.consult-chat-close {
+  display: grid;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text-muted);
+  background: #f4efeb;
+  font-size: 1.35rem;
+  cursor: pointer;
+}
+.consult-chat-message {
+  justify-self: start;
+  max-width: 92%;
+  padding: 11px 13px;
+  border-radius: 4px 15px 15px;
+  color: var(--text);
+  background: #f6f0ec;
+  font-size: .75rem;
+  line-height: 1.55;
+}
+.consult-chat-panel .consult-options {
+  grid-template-columns: 1fr;
+  gap: 7px;
+}
+.consult-chat-panel .consult-options button {
+  min-height: 58px;
+  padding: 10px 12px;
+}
+.consult-chat-panel .consult-option-number {
+  width: 29px;
+  height: 29px;
+}
+.consult-chat-footnote {
+  color: var(--text-muted);
+  font-size: .58rem;
+  text-align: center;
+}
+@keyframes consultPanelIn {
+  from { opacity: 0; transform: translateY(10px) scale(.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.consult-floating-widget.is-dismissed { display: none; }
+
+@media (max-width: 520px) {
+  .consult-floating-widget {
+    right: 16px;
+    bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .consult-floating-btn {
+    width: 58px;
+    height: 58px;
+  }
+  .consult-chat-panel {
+    width: calc(100vw - 32px);
+    padding: 15px;
+  }
+  #procedureDetailsModal .modal-header {
+    padding: 22px 22px 16px;
+  }
+  #procedureDetailsModal .modal-body.details-modal-body {
+    padding-right: 22px;
+    padding-left: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #procedureDetailsModal .details-modal-card,
+  .consult-chat-panel { animation: none; }
+}
