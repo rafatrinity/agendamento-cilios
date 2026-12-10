@@ -3,23 +3,37 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Atelier Cílios — Agendamento Online</title>
+  <meta name="theme-color" content="#faf7f4" />
+  <meta name="description" content="Atelier Cílios — lash design e agendamento online em Icaraí, Niterói." />
+  <title>Atelier Cílios — Lash Design &amp; Estética</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
   <header class="topbar">
     <div class="container topbar-inner">
-      <a href="#catalogo" class="brand">
-          <span class="brand-mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10l-6.1 1.2L12 17l-1.9-5.8L4 10l6.1-1.2z"/></svg></span>
-        <div>
+      <a href="#inicio" class="brand" aria-label="Atelier Cílios — início">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12c2.4-3.1 5.4-4.7 9-4.7s6.6 1.6 9 4.7c-2.4 3.1-5.4 4.7-9 4.7S5.4 15.1 3 12Z"/>
+            <path d="M8.2 9.2 7 6.8M11 8V5.5M13.8 8.4l1.1-2.3M16.5 9.3l1.8-1.8"/>
+            <circle cx="12" cy="12" r="2.1"/>
+          </svg>
+        </span>
+        <span class="brand-copy">
           <strong class="brand-name">Atelier Cílios</strong>
           <span class="brand-sub">Lash Design &amp; Estética</span>
-        </div>
+        </span>
       </a>
+
+      <nav class="nav-links" aria-label="Navegação principal">
+        <a href="#catalogo">Procedimentos</a>
+        <a href="#avaliacoes">Experiência</a>
+        <a href="#estudio">O Estúdio</a>
+      </nav>
 
       <div class="topbar-status">
         <button id="headerGoogleBtn" class="btn btn-google-sm" type="button">
@@ -35,17 +49,68 @@
     </div>
   </header>
 
-  <main>
+  <main id="inicio">
     <section class="hero">
       <div class="container hero-inner">
         <div class="hero-copy">
-          <span class="eyebrow">Atendimento com Hora Marcada</span>
-          <h1>Escolha seu estilo de cílios e agende em segundos</h1>
-          <p>
-            Compare os procedimentos, veja os horários disponíveis e reserve seu atendimento de forma rápida e prática.
+          <div class="social-proof">
+            <span class="social-stars" aria-label="Avaliação 4,9 de 5">★★★★★</span>
+            <strong>4,9</strong>
+            <span class="proof-divider" aria-hidden="true"></span>
+            <span>+180 clientes</span>
+            <span class="proof-divider" aria-hidden="true"></span>
+            <span class="open-status"><i aria-hidden="true"></i> Seg a sáb, 09h–19h</span>
+          </div>
+
+          <span class="eyebrow">Lash design com hora marcada</span>
+          <h1>Realce o seu olhar com <em>leveza e naturalidade.</em></h1>
+          <p class="hero-description">
+            Mapeamento pensado para o formato dos seus olhos, técnicas que valorizam sua beleza e uma reserva online simples — no seu ritmo.
           </p>
-          <div class="hero-pills">
-            <span class="pill">Seg a Sáb • 09h às 19h</span>
+
+          <div class="hero-guarantees" aria-label="Diferenciais do atendimento">
+            <span>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg>
+              Retenção média de 20 a 30 dias
+            </span>
+            <span>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg>
+              Aplicação cuidadosa
+            </span>
+            <span>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg>
+              Pagamento no estúdio
+            </span>
+          </div>
+
+          <a class="btn btn-primary hero-cta" href="#catalogo">
+            Descobrir procedimentos
+            <span aria-hidden="true">↓</span>
+          </a>
+          <p class="hero-note">Escolha sua técnica. Encontre o melhor horário. Pronto.</p>
+        </div>
+
+        <div class="hero-visual">
+          <div class="hero-image-frame">
+            <img src="images/volume-brasileiro.jpg" alt="Detalhe de extensão de cílios com acabamento delicado" fetchpriority="high" />
+            <div class="hero-image-shade" aria-hidden="true"></div>
+            <div class="image-caption">
+              <span>Beleza nos detalhes</span>
+              <strong>Um olhar que é só seu.</strong>
+            </div>
+          </div>
+          <div class="floating-booking-card">
+            <span class="floating-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3.5" y="5" width="17" height="15" rx="2.5"/>
+                <path d="M7.5 3.5v3M16.5 3.5v3M3.5 9h17M8 13h3M8 16h6"/>
+              </svg>
+            </span>
+            <span class="floating-copy">
+              <strong>Atendimento com hora marcada</strong>
+              <small>Escolha uma técnica e reserve seu horário.</small>
+            </span>
+            <a href="#catalogo" aria-label="Ir para os procedimentos">Agendar <span aria-hidden="true">↓</span></a>
           </div>
         </div>
       </div>
@@ -53,17 +118,52 @@
 
     <section id="catalogo" class="catalog-section">
       <div class="container">
-        <div class="section-head">
+        <div class="section-head catalog-head">
           <div>
-            <h2>Procedimentos</h2>
-            <p>Escolha a técnica ideal para o seu olhar e clique em agendar.</p>
+            <span class="section-kicker">Menu de técnicas</span>
+            <h2>Escolha seu procedimento</h2>
+            <p>Do efeito mais natural ao volume marcante, encontre o estilo que combina com você.</p>
           </div>
+          <button id="consultToggleBtn" class="consult-toggle" type="button" aria-expanded="false" aria-controls="consultPanel">
+            <span aria-hidden="true">✦</span> Em dúvida? Me ajude a escolher
+          </button>
+        </div>
+
+        <div id="consultPanel" class="consult-panel hidden" role="region" aria-label="Consultoria de estilo">
+          <div class="consult-panel-heading">
+            <span class="consult-sparkle" aria-hidden="true">✧</span>
+            <div>
+              <strong>Vamos encontrar seu estilo?</strong>
+              <p>Qual efeito você mais gostaria de ver ao se olhar no espelho?</p>
+            </div>
+          </div>
+          <div class="consult-options">
+            <button type="button" data-recommend="fio-a-fio">
+              <span class="consult-option-number">01</span>
+              <span><strong>Bem natural</strong><small>Efeito rímel, delicado</small></span>
+              <span class="consult-option-arrow" aria-hidden="true">↗</span>
+            </button>
+            <button type="button" data-recommend="volume-brasileiro">
+              <span class="consult-option-number">02</span>
+              <span><strong>Preenchido na medida</strong><small>Equilíbrio entre leveza e volume</small></span>
+              <span class="consult-option-arrow" aria-hidden="true">↗</span>
+            </button>
+            <button type="button" data-recommend="volume-egipcio">
+              <span class="consult-option-number">03</span>
+              <span><strong>Olhar marcante</strong><small>Textura e efeito aveludado</small></span>
+              <span class="consult-option-arrow" aria-hidden="true">↗</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="catalog-toolbar">
           <div class="filter-tabs" role="tablist" aria-label="Filtrar procedimentos">
-            <button class="filter-btn active" type="button" data-filter="all">Todos</button>
-            <button class="filter-btn" type="button" data-filter="natural">Efeito Natural</button>
-            <button class="filter-btn" type="button" data-filter="volume">Volume &amp; Destaque</button>
-            <button class="filter-btn" type="button" data-filter="manutencao">Manutenção</button>
+            <button class="filter-btn active" type="button" data-filter="all" role="tab" aria-selected="true">Todos</button>
+            <button class="filter-btn" type="button" data-filter="natural" role="tab" aria-selected="false">Efeito Natural</button>
+            <button class="filter-btn" type="button" data-filter="volume" role="tab" aria-selected="false">Volume &amp; Destaque</button>
+            <button class="filter-btn" type="button" data-filter="manutencao" role="tab" aria-selected="false">Manutenção</button>
           </div>
+          <span class="catalog-note">Valores e duração por procedimento</span>
         </div>
 
         <div id="procedureGrid" class="procedure-grid"></div>
@@ -74,31 +174,131 @@
       <div class="container">
         <div class="section-head">
           <div>
-            <h2>Seu Agendamento</h2>
-            <p>Tudo certo! Confira os detalhes do seu horário reservado.</p>
+            <span class="section-kicker">Tudo organizado</span>
+            <h2>Seu agendamento</h2>
+            <p>Confira os detalhes do seu horário reservado.</p>
           </div>
         </div>
         <div id="lastBookingCard" class="confirmed-banner"></div>
       </div>
     </section>
+
+    <section id="avaliacoes" class="experience-section">
+      <div class="container experience-inner">
+        <div class="experience-copy">
+          <span class="section-kicker">A experiência Atelier</span>
+          <h2>Seu momento de cuidado começa <em>na escolha.</em></h2>
+          <p>
+            Cada detalhe foi pensado para que você escolha com tranquilidade, entenda as opções e chegue ao atendimento sabendo o que esperar.
+          </p>
+          <div class="rating-summary">
+            <div class="rating-stars" aria-hidden="true">★★★★★</div>
+            <strong>4,9 <small>/ 5</small></strong>
+            <span>Avaliação média informada no Google</span>
+          </div>
+        </div>
+
+        <div class="experience-points">
+          <article class="experience-point">
+            <span class="experience-number">01</span>
+            <div>
+              <h3>Escolha com intenção</h3>
+              <p>Compare técnicas, efeitos, duração e valores antes de decidir.</p>
+            </div>
+          </article>
+          <article class="experience-point">
+            <span class="experience-number">02</span>
+            <div>
+              <h3>Horário reservado</h3>
+              <p>Consulte a disponibilidade real e escolha o melhor momento para você.</p>
+            </div>
+          </article>
+          <article class="experience-point">
+            <span class="experience-number">03</span>
+            <div>
+              <h3>Atendimento individual</h3>
+              <p>Um procedimento escolhido para valorizar o seu olhar e seu estilo.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
   </main>
 
-  <footer class="footer">
-    <div class="container footer-inner">
-      <p>Atelier Cílios • Lash Design &amp; Estética</p>
-      <p class="mode-note">Atendimento personalizado com hora marcada</p>
+  <footer id="estudio" class="footer">
+    <div class="container footer-main">
+      <div class="footer-brand">
+        <a href="#inicio" class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12c2.4-3.1 5.4-4.7 9-4.7s6.6 1.6 9 4.7c-2.4 3.1-5.4 4.7-9 4.7S5.4 15.1 3 12Z"/>
+              <circle cx="12" cy="12" r="2.1"/>
+            </svg>
+          </span>
+          <span class="brand-copy">
+            <strong class="brand-name">Atelier Cílios</strong>
+            <span class="brand-sub">Lash Design &amp; Estética</span>
+          </span>
+        </a>
+        <p>Beleza nos detalhes. Cuidado em cada atendimento.</p>
+      </div>
+      <div class="footer-detail">
+        <span>Onde estamos</span>
+        <strong>Icaraí, Niterói — RJ</strong>
+      </div>
+      <div class="footer-detail">
+        <span>Horário de atendimento</span>
+        <strong>Segunda a sábado · 09h às 19h</strong>
+      </div>
+      <div class="footer-detail">
+        <span>Navegue</span>
+        <a href="#catalogo">Procedimentos</a>
+        <a href="#avaliacoes">Experiência</a>
+      </div>
+    </div>
+    <div class="container footer-bottom">
+      <span>© <span id="currentYear">2026</span> Atelier Cílios</span>
+      <span>Atendimento personalizado com hora marcada</span>
     </div>
   </footer>
 
-  <!-- Modal de Agendamento -->
+  <!-- Modal de detalhes do procedimento -->
+  <div id="procedureDetailsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailsTitle">
+    <div class="modal-card details-modal-card">
+      <div class="modal-header">
+        <div>
+          <span id="detailsBadge" class="modal-kicker">Detalhes do procedimento</span>
+          <h3 id="detailsTitle">Procedimento</h3>
+        </div>
+        <button id="closeDetailsModalBtn" class="icon-close" type="button" aria-label="Fechar detalhes">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body details-modal-body">
+        <p id="detailsDescription" class="details-description"></p>
+        <div class="details-info-grid">
+          <div><span>Indicado para</span><strong id="detailsIndication"></strong></div>
+          <div><span>Durabilidade média</span><strong id="detailsRetention"></strong></div>
+          <div class="details-info-wide"><span>Manutenção</span><strong id="detailsMaintenance"></strong></div>
+        </div>
+        <div class="details-modal-actions">
+          <button id="detailsBookBtn" class="btn btn-primary" type="button">Escolher este procedimento</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Agendamento — IDs e fluxos existentes preservados -->
   <div id="bookingModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
       <div class="modal-header">
         <div>
-          <span class="modal-kicker">Agendar Procedimento</span>
+          <span class="modal-kicker">Agendar procedimento</span>
           <h3 id="modalTitle">Procedimento</h3>
         </div>
-        <button id="closeModalBtn" class="icon-close" type="button" aria-label="Fechar janela"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        <button id="closeModalBtn" class="icon-close" type="button" aria-label="Fechar janela">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="18" x2="18" y2="6"/></svg>
+        </button>
       </div>
 
       <div class="modal-body">
@@ -111,7 +311,6 @@
           <div id="modalProcPrice" class="selected-price"></div>
         </div>
 
-        <!-- Passo 1: Data e Horário -->
         <div class="step-box">
           <div class="step-title">
             <span class="step-num">1</span>
@@ -120,12 +319,10 @@
               <p>Selecione uma data e um dos horários disponíveis.</p>
             </div>
           </div>
-
           <div id="dateStrip" class="date-strip" aria-label="Selecionar data"></div>
           <div id="slotGrid" class="slot-grid" aria-label="Selecionar horário"></div>
         </div>
 
-        <!-- Passo 2: Dados e finalização -->
         <form id="bookingForm" class="step-box" novalidate>
           <div class="step-title">
             <span class="step-num">2</span>
@@ -181,18 +378,14 @@
           </div>
           <div class="modal-actions">
             <button id="cancelModalBtn" class="btn btn-secondary" type="button">Cancelar</button>
-            <button id="confirmBookingBtn" class="btn btn-primary" type="submit">
-              Confirmar e ir para o Google Agenda
-            </button>
+            <button id="confirmBookingBtn" class="btn btn-primary" type="submit">Confirmar e ir para o Google Agenda</button>
           </div>
         </form>
       </div>
     </div>
   </div>
 
-  <!-- Toast de Feedback -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

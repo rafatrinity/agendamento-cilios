@@ -4,43 +4,131 @@ import { showToast, maskPhone } from "./ui.js";
 import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI } from "./api.js";
 import { updateGoogleUI, initGoogleIdentity, connectGoogleAccount, disconnectGoogleAccount } from "./auth.js";
 
+const PROCEDURE_PRESENTATION = {
+  "fio-a-fio": {
+    volumeLevel: 1,
+    volumeLabel: "Leve",
+    retention: "20 a 30 dias",
+    indication: "Para quem deseja realçar os cílios com um efeito natural, delicado e próximo ao rímel.",
+    maintenance: "A manutenção costuma ser avaliada entre 15 e 21 dias, conforme a retenção dos fios."
+  },
+  "volume-brasileiro": {
+    volumeLevel: 2,
+    volumeLabel: "Equilibrado",
+    retention: "20 a 30 dias",
+    indication: "Para quem procura preenchimento perceptível, mantendo leveza e naturalidade.",
+    maintenance: "A manutenção costuma ser avaliada entre 15 e 21 dias, conforme a retenção dos fios."
+  },
+  "volume-egipcio": {
+    volumeLevel: 3,
+    volumeLabel: "Intenso",
+    retention: "20 a 30 dias",
+    indication: "Para quem gosta de textura, definição e um olhar mais marcante.",
+    maintenance: "A manutenção costuma ser avaliada entre 15 e 21 dias, conforme a retenção dos fios."
+  },
+  "volume-russo": {
+    volumeLevel: 4,
+    volumeLabel: "Glamour",
+    retention: "20 a 30 dias",
+    indication: "Para quem prefere cílios mais encorpados, com densidade e destaque.",
+    maintenance: "A manutenção costuma ser avaliada entre 15 e 21 dias, conforme a retenção dos fios."
+  },
+  "manutencao-fio-a-fio": {
+    volumeLevel: 1,
+    volumeLabel: "Leve",
+    retention: "15 a 21 dias",
+    indication: "Para quem já utiliza a técnica fio a fio e deseja recuperar o preenchimento.",
+    maintenance: "O retoque depende da quantidade de fios preservados e da avaliação do procedimento anterior."
+  },
+  "manutencao-brasileiro": {
+    volumeLevel: 2,
+    volumeLabel: "Equilibrado",
+    retention: "15 a 21 dias",
+    indication: "Para quem já utiliza o volume brasileiro e deseja recuperar falhas e definição.",
+    maintenance: "O retoque depende da quantidade de fios preservados e da avaliação do procedimento anterior."
+  },
+  "manutencao-egipcio": {
+    volumeLevel: 3,
+    volumeLabel: "Intenso",
+    retention: "15 a 21 dias",
+    indication: "Para quem já utiliza o volume egípcio e deseja recuperar a textura e o efeito pluma.",
+    maintenance: "O retoque depende da quantidade de fios preservados e da avaliação do procedimento anterior."
+  },
+  "manutencao-russo": {
+    volumeLevel: 4,
+    volumeLabel: "Glamour",
+    retention: "15 a 21 dias",
+    indication: "Para quem já utiliza o volume russo e deseja recuperar a densidade do olhar.",
+    maintenance: "O retoque depende da quantidade de fios preservados e da avaliação do procedimento anterior."
+  }
+};
 
-/**
- * Configuração do Google Cloud / Google Calendar API
- * Substitua GOOGLE_CLIENT_ID pelo seu ID OAuth 2.0 do Google Cloud Console
- * e PROFESSIONAL_CALENDAR_ID pelo e-mail/ID da agenda fixa da profissional.
- */
+let recommendedProcedureId = null;
+
+function getPresentation(proc) {
+  return PROCEDURE_PRESENTATION[proc.id] || {
+    volumeLevel: 2,
+    volumeLabel: "Equilibrado",
+    retention: "Consulte a profissional",
+    indication: "A técnica pode ser escolhida conforme o efeito desejado e a avaliação dos fios naturais.",
+    maintenance: "A frequência de manutenção deve considerar a retenção e a condição dos fios."
+  };
+}
+
 function renderCatalog() {
   const grid = document.getElementById("procedureGrid");
+  if (!grid) return;
+
   const list = state.filter === "all"
     ? PROCEDURES
-    : PROCEDURES.filter((p) => p.category === state.filter);
+    : PROCEDURES.filter((proc) => proc.category === state.filter);
 
-  grid.innerHTML = list.map((proc) => `
-    <article class="product-card">
-      <div class="product-media">
-        <img src="${proc.image}" alt="${proc.name}" loading="lazy" />
-        <span class="product-tag">${proc.badge}</span>
-      </div>
-      <div class="product-body">
-        <h3 class="product-title">${proc.name}</h3>
-        <p class="product-desc">${proc.description}</p>
-        <div class="product-meta">
-          <span class="product-price">${formatBRL(proc.price)}</span>
-          <span class="product-duration">⏱ ${proc.durationLabel}</span>
+  grid.innerHTML = list.map((proc) => {
+    const presentation = getPresentation(proc);
+    const isRecommended = recommendedProcedureId === proc.id;
+    const volumeDots = Array.from({ length: 5 }, (_, index) =>
+      `<span class="volume-dot ${index < presentation.volumeLevel ? "active" : ""}"></span>`
+    ).join("");
+
+    return `
+      <article class="product-card ${isRecommended ? "is-recommended" : ""}" data-proc-card="${proc.id}">
+        <div class="product-media">
+          <img src="${proc.image}" alt="${proc.name}" loading="lazy" />
+          <span class="product-tag">${proc.badge}</span>
+          <div class="volume-meter" aria-label="Volume ${presentation.volumeLabel}">
+            <span class="volume-label">${presentation.volumeLabel}</span>
+            <span class="volume-dots" aria-hidden="true">${volumeDots}</span>
+          </div>
         </div>
-        <button class="btn btn-primary book-trigger" type="button" data-proc-id="${proc.id}">
-          Agendar
-        </button>
-      </div>
-    </article>
-  `).join("");
+        <div class="product-body">
+          ${isRecommended ? '<span class="recommendation-label">✦ Ideal para você</span>' : ""}
+          <h3 class="product-title">${proc.name}</h3>
+          <p class="product-desc">${proc.description}</p>
+          <span class="product-retention">Durabilidade: ${presentation.retention}</span>
+          <div class="product-meta">
+            <div class="product-meta-item">
+              <span class="product-meta-label">Valor</span>
+              <strong class="product-price">${formatBRL(proc.price)}</strong>
+            </div>
+            <div class="product-meta-item">
+              <span class="product-meta-label">Duração</span>
+              <strong class="product-duration">◷ ${proc.durationLabel}</strong>
+            </div>
+          </div>
+          <div class="product-actions">
+            <button class="btn btn-details details-trigger" type="button" data-proc-id="${proc.id}">Detalhes</button>
+            <button class="btn btn-primary book-trigger" type="button" data-proc-id="${proc.id}">Agendar</button>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join("");
 }
 
 function renderDates() {
   const strip = document.getElementById("dateStrip");
   strip.innerHTML = UPCOMING_DAYS.map((day, idx) => `
-    <button class="date-chip ${idx === state.selectedDateIdx ? "active" : ""}" type="button" data-date-idx="${idx}">
+    <button class="date-chip ${idx === state.selectedDateIdx ? "active" : ""}" type="button" data-date-idx="${idx}" aria-pressed="${idx === state.selectedDateIdx}">
       <span>${day.weekday}</span>
       <strong>${day.dayMonth}</strong>
     </button>
@@ -49,55 +137,100 @@ function renderDates() {
 
 export async function renderSlots() {
   try {
-  const grid = document.getElementById("slotGrid");
-  if (!grid) return;
+    const grid = document.getElementById("slotGrid");
+    if (!grid) return;
 
-  const day = UPCOMING_DAYS[state.selectedDateIdx];
-  const proBusy = new Set();
-  const clientBusy = new Set(state.googleUser ? (CLIENT_CONFLICT_OFFSET[day.offset] || []) : []);
+    const day = UPCOMING_DAYS[state.selectedDateIdx];
+    const proBusy = new Set();
+    const clientBusy = new Set(state.googleUser ? (CLIENT_CONFLICT_OFFSET[day.offset] || []) : []);
 
-  if (CONFIG.FREEBUSY_API_URL) {
-    grid.innerHTML = `<p style="grid-column: 1 / -1; text-align: center; opacity: 0.7;">Consultando horários disponíveis...</p>`;
-    try {
-      const intervals = await fetchProBusyIntervals(day.iso);
-      if (UPCOMING_DAYS[state.selectedDateIdx]?.iso !== day.iso) return;
-      const durationMin = state.selectedProc?.durationMin || 90;
-      BASE_SLOTS.forEach((time) => {
-        if (hasBusyOverlap(day.iso, time, durationMin, intervals)) proBusy.add(time);
-      });
-    } catch {
-      (PRO_BUSY_BY_OFFSET[day.offset] || []).forEach((t) => proBusy.add(t));
+    if (CONFIG.FREEBUSY_API_URL) {
+      grid.innerHTML = '<p class="slot-loading">Consultando horários disponíveis...</p>';
+      try {
+        const intervals = await fetchProBusyIntervals(day.iso);
+        if (UPCOMING_DAYS[state.selectedDateIdx]?.iso !== day.iso) return;
+        const durationMin = state.selectedProc?.durationMin || 90;
+        BASE_SLOTS.forEach((time) => {
+          if (hasBusyOverlap(day.iso, time, durationMin, intervals)) proBusy.add(time);
+        });
+      } catch {
+        (PRO_BUSY_BY_OFFSET[day.offset] || []).forEach((time) => proBusy.add(time));
+      }
+    } else {
+      (PRO_BUSY_BY_OFFSET[day.offset] || []).forEach((time) => proBusy.add(time));
     }
-  } else {
-    (PRO_BUSY_BY_OFFSET[day.offset] || []).forEach((t) => proBusy.add(t));
-  }
 
-  state.bookings.forEach((b) => {
-    if (b.dateIso === day.iso) proBusy.add(b.time);
-  });
+    state.bookings.forEach((booking) => {
+      if (booking.dateIso === day.iso) proBusy.add(booking.time);
+    });
 
-  grid.innerHTML = BASE_SLOTS.map((time) => {
-    const disabled = proBusy.has(time) || clientBusy.has(time);
-    const label = disabled ? "Indisponível" : "Disponível";
-    const isActive = !disabled && state.selectedTime === time;
+    grid.innerHTML = BASE_SLOTS.map((time) => {
+      const disabled = proBusy.has(time) || clientBusy.has(time);
+      const label = disabled ? "Indisponível" : "Disponível";
+      const isActive = !disabled && state.selectedTime === time;
 
-    return `
-      <button class="slot-btn ${isActive ? "active" : ""}" type="button" data-time="${time}" ${disabled ? "disabled" : ""}>
-        ${time}
-        <small>${label}</small>
-      </button>
-    `;
-  }).join("");
-
+      return `
+        <button class="slot-btn ${isActive ? "active" : ""}" type="button" data-time="${time}" ${disabled ? "disabled" : ""}>
+          ${time}
+          <small>${label}</small>
+        </button>
+      `;
+    }).join("");
   } finally {
     applyTimelineLayout();
   }
 }
 
-function openBookingModal(procId) {
-  const proc = PROCEDURES.find((p) => p.id === procId);
+function updateFilterButtons(filter) {
+  document.querySelectorAll(".filter-btn").forEach((button) => {
+    const isActive = button.dataset.filter === filter;
+    button.classList.toggle("active", isActive);
+    button.setAttribute("aria-selected", String(isActive));
+  });
+}
+
+function chooseRecommendation(procId) {
+  const proc = PROCEDURES.find((item) => item.id === procId);
   if (!proc) return;
 
+  state.filter = "all";
+  recommendedProcedureId = procId;
+  updateFilterButtons("all");
+  renderCatalog();
+
+  document.getElementById("consultPanel").classList.add("hidden");
+  document.getElementById("consultToggleBtn").setAttribute("aria-expanded", "false");
+
+  const card = document.querySelector(`[data-proc-card="${procId}"]`);
+  if (card) {
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+}
+
+function openDetailsModal(procId) {
+  const proc = PROCEDURES.find((item) => item.id === procId);
+  if (!proc) return;
+
+  const presentation = getPresentation(proc);
+  document.getElementById("detailsBadge").textContent = proc.badge;
+  document.getElementById("detailsTitle").textContent = proc.name;
+  document.getElementById("detailsDescription").textContent = proc.description;
+  document.getElementById("detailsIndication").textContent = presentation.indication;
+  document.getElementById("detailsRetention").textContent = presentation.retention;
+  document.getElementById("detailsMaintenance").textContent = presentation.maintenance;
+  document.getElementById("detailsBookBtn").dataset.procId = proc.id;
+  document.getElementById("procedureDetailsModal").classList.remove("hidden");
+}
+
+function closeDetailsModal() {
+  document.getElementById("procedureDetailsModal").classList.add("hidden");
+}
+
+function openBookingModal(procId) {
+  const proc = PROCEDURES.find((item) => item.id === procId);
+  if (!proc) return;
+
+  closeDetailsModal();
   state.selectedProc = proc;
   state.selectedTime = null;
   document.getElementById("formError").classList.add("hidden");
@@ -110,8 +243,8 @@ function openBookingModal(procId) {
   document.getElementById("modalProcPrice").textContent = formatBRL(proc.price);
 
   renderDates();
-  renderSlots();
   document.getElementById("bookingModal").classList.remove("hidden");
+  renderSlots();
 }
 
 function closeBookingModal() {
@@ -125,14 +258,12 @@ function renderLastBooking(booking, gcalUrl) {
   section.classList.remove("hidden");
   card.innerHTML = `
     <div class="confirmed-top">
-      <div>
-        <strong>${booking.proc.name}</strong> • ${formatBRL(booking.proc.price)}
-      </div>
-      <span class="confirmed-badge">✓ Horário Reservado</span>
+      <div><strong>${booking.proc.name}</strong> • ${formatBRL(booking.proc.price)}</div>
+      <span class="confirmed-badge">✓ Horário reservado</span>
     </div>
     <div class="confirmed-grid">
       <div class="confirmed-item">
-        <span>Data e Horário</span>
+        <span>Data e horário</span>
         <strong>${booking.dayLabel} às ${booking.time}</strong>
       </div>
       <div class="confirmed-item">
@@ -140,7 +271,7 @@ function renderLastBooking(booking, gcalUrl) {
         <strong>${booking.clientName}</strong>
       </div>
       <div class="confirmed-item">
-        <span>WhatsApp / Telefone</span>
+        <span>WhatsApp / telefone</span>
         <strong>${booking.clientPhone}</strong>
       </div>
     </div>
@@ -153,15 +284,14 @@ function renderLastBooking(booking, gcalUrl) {
       </ul>
     </div>
     <div class="confirmed-actions">
-      <a class="btn btn-google" href="${gcalUrl}" target="_blank" rel="noopener noreferrer">
-        Abrir no Google Agenda
-      </a>
+      <a class="btn btn-google" href="${gcalUrl}" target="_blank" rel="noopener noreferrer">Abrir no Google Agenda</a>
     </div>
   `;
 }
 
-async function handleBookingSubmit(e) {
-  e.preventDefault();
+async function handleBookingSubmit(event) {
+  event.preventDefault();
+
   const errorEl = document.getElementById("formError");
   const clientName = document.getElementById("clientName").value.trim();
   const clientPhone = document.getElementById("clientPhone").value.trim();
@@ -200,7 +330,7 @@ async function handleBookingSubmit(e) {
   try {
     localStorage.setItem("atelier_cilios_last_booking", JSON.stringify(booking));
   } catch {
-    // Ignora caso storage esteja bloqueado
+    // O navegador pode bloquear o armazenamento local.
   }
 
   const gcalUrl = buildGoogleCalendarLink(booking);
@@ -215,18 +345,47 @@ document.addEventListener("DOMContentLoaded", () => {
   renderCatalog();
   updateGoogleUI();
 
-  document.querySelectorAll(".filter-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".filter-btn").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      state.filter = btn.dataset.filter;
+  const consultToggle = document.getElementById("consultToggleBtn");
+  const consultPanel = document.getElementById("consultPanel");
+
+  consultToggle.addEventListener("click", () => {
+    const willOpen = consultPanel.classList.contains("hidden");
+    consultPanel.classList.toggle("hidden", !willOpen);
+    consultToggle.setAttribute("aria-expanded", String(willOpen));
+  });
+
+  consultPanel.addEventListener("click", (event) => {
+    const option = event.target.closest("[data-recommend]");
+    if (option) chooseRecommendation(option.dataset.recommend);
+  });
+
+  document.querySelectorAll(".filter-btn").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.filter = button.dataset.filter;
+      recommendedProcedureId = null;
+      updateFilterButtons(state.filter);
       renderCatalog();
     });
   });
 
-  document.getElementById("procedureGrid").addEventListener("click", (e) => {
-    const btn = e.target.closest(".book-trigger");
-    if (btn) openBookingModal(btn.dataset.procId);
+  document.getElementById("procedureGrid").addEventListener("click", (event) => {
+    const detailsButton = event.target.closest(".details-trigger");
+    if (detailsButton) {
+      openDetailsModal(detailsButton.dataset.procId);
+      return;
+    }
+
+    const bookButton = event.target.closest(".book-trigger");
+    if (bookButton) openBookingModal(bookButton.dataset.procId);
+  });
+
+  document.getElementById("detailsBookBtn").addEventListener("click", (event) => {
+    openBookingModal(event.currentTarget.dataset.procId);
+  });
+
+  document.getElementById("closeDetailsModalBtn").addEventListener("click", closeDetailsModal);
+  document.getElementById("procedureDetailsModal").addEventListener("click", (event) => {
+    if (event.target.id === "procedureDetailsModal") closeDetailsModal();
   });
 
   document.getElementById("headerGoogleBtn").addEventListener("click", () => {
@@ -240,8 +399,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("modalGoogleBtn").addEventListener("click", connectGoogleAccount);
   document.getElementById("disconnectGoogleBtn").addEventListener("click", disconnectGoogleAccount);
 
-  document.getElementById("dateStrip").addEventListener("click", (e) => {
-    const chip = e.target.closest(".date-chip");
+  document.getElementById("dateStrip").addEventListener("click", (event) => {
+    const chip = event.target.closest(".date-chip");
     if (!chip) return;
     state.selectedDateIdx = Number(chip.dataset.dateIdx);
     state.selectedTime = null;
@@ -249,26 +408,36 @@ document.addEventListener("DOMContentLoaded", () => {
     renderSlots();
   });
 
-  document.getElementById("slotGrid").addEventListener("click", (e) => {
-    const slot = e.target.closest(".slot-btn");
+  document.getElementById("slotGrid").addEventListener("click", (event) => {
+    const slot = event.target.closest(".slot-btn");
     if (!slot || slot.disabled) return;
+
     state.selectedTime = slot.dataset.time;
-    document.querySelectorAll("#slotGrid .slot-btn").forEach((btn) => {
-      btn.classList.toggle("active", btn === slot);
+    document.querySelectorAll("#slotGrid .slot-btn").forEach((button) => {
+      button.classList.toggle("active", button === slot);
     });
   });
 
-  document.getElementById("clientPhone").addEventListener("input", (e) => {
-    e.target.value = maskPhone(e.target.value);
+  document.getElementById("clientPhone").addEventListener("input", (event) => {
+    event.target.value = maskPhone(event.target.value);
   });
 
   document.getElementById("closeModalBtn").addEventListener("click", closeBookingModal);
   document.getElementById("cancelModalBtn").addEventListener("click", closeBookingModal);
-  document.getElementById("bookingModal").addEventListener("click", (e) => {
-    if (e.target.id === "bookingModal") closeBookingModal();
+  document.getElementById("bookingModal").addEventListener("click", (event) => {
+    if (event.target.id === "bookingModal") closeBookingModal();
   });
 
   document.getElementById("bookingForm").addEventListener("submit", handleBookingSubmit);
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    closeDetailsModal();
+    closeBookingModal();
+  });
+
+  const currentYear = document.getElementById("currentYear");
+  if (currentYear) currentYear.textContent = String(new Date().getFullYear());
 });
 
 function applyTimelineLayout() {
@@ -278,26 +447,27 @@ function applyTimelineLayout() {
   if (!slotGrid.dataset.timelineBound) {
     slotGrid.dataset.timelineBound = "true";
     slotGrid.addEventListener("click", (event) => {
-      const clickedBtn = event.target.closest(".slot-btn");
-      if (!clickedBtn || clickedBtn.disabled) return;
+      const clickedButton = event.target.closest(".slot-btn");
+      if (!clickedButton || clickedButton.disabled) return;
+
       slotGrid.querySelectorAll(".timeline-row").forEach((row) => {
-        const btn = row.querySelector(".slot-btn");
-        row.classList.toggle("is-active", btn === clickedBtn);
+        const button = row.querySelector(".slot-btn");
+        row.classList.toggle("is-active", button === clickedButton);
       });
     });
   }
 
-  const directButtons = Array.from(slotGrid.children).filter((el) =>
-    el.classList?.contains("slot-btn")
+  const directButtons = Array.from(slotGrid.children).filter((element) =>
+    element.classList?.contains("slot-btn")
   );
   if (!directButtons.length) return;
 
-  directButtons.forEach((btn) => {
-    const time = btn.dataset.time || btn.textContent.trim().slice(0, 5);
-    const isDisabled = Boolean(btn.disabled);
-    const isActive = btn.classList.contains("active");
+  directButtons.forEach((button) => {
+    const time = button.dataset.time || button.textContent.trim().slice(0, 5);
+    const isDisabled = Boolean(button.disabled);
+    const isActive = button.classList.contains("active");
 
-    btn.innerHTML = `
+    button.innerHTML = `
       <span class="timeline-slot-status">${isDisabled ? "Indisponível" : "Disponível"}</span>
       <span class="timeline-slot-badge" aria-hidden="true">${isDisabled ? "Ocupado" : isActive ? "Selecionado" : "Selecionar"}</span>
     `;
@@ -307,18 +477,18 @@ function applyTimelineLayout() {
     if (isDisabled) row.classList.add("is-disabled");
     if (isActive) row.classList.add("is-active");
 
-    const timeEl = document.createElement("span");
-    timeEl.className = "timeline-time";
-    timeEl.textContent = time;
+    const timeElement = document.createElement("span");
+    timeElement.className = "timeline-time";
+    timeElement.textContent = time;
 
-    const trackEl = document.createElement("div");
-    trackEl.className = "timeline-track";
-    trackEl.setAttribute("aria-hidden", "true");
-    trackEl.innerHTML = '<span class="timeline-dot"></span>';
+    const trackElement = document.createElement("div");
+    trackElement.className = "timeline-track";
+    trackElement.setAttribute("aria-hidden", "true");
+    trackElement.innerHTML = '<span class="timeline-dot"></span>';
 
-    slotGrid.insertBefore(row, btn);
-    row.appendChild(timeEl);
-    row.appendChild(trackEl);
-    row.appendChild(btn);
+    slotGrid.insertBefore(row, button);
+    row.appendChild(timeElement);
+    row.appendChild(trackElement);
+    row.appendChild(button);
   });
 }
