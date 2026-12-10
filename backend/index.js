@@ -110,7 +110,7 @@ async function sendWhatsAppConfirmation(booking) {
     return { channel: "whatsapp", status: "failed", reason: "invalid_phone" };
   }
 
-  const apiVersion = process.env.META_API_VERSION || "v21.0";
+  const apiVersion = process.env.META_API_VERSION || "v27.0";
   const templateName = process.env.META_TEMPLATE_NAME || "confirmacao_cilios";
   const language = process.env.META_TEMPLATE_LANGUAGE || "pt_BR";
   const parameters = [
