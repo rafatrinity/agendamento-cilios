@@ -20,7 +20,7 @@ export function updateGoogleUI() {
       nameInput.value = state.googleUser.name;
     }
   } else {
-    headerLabel.textContent = "Conectar com o Google";
+    headerLabel.textContent = "Entrar";
     discBox.classList.remove("hidden");
     connBox.classList.add("hidden");
   }
