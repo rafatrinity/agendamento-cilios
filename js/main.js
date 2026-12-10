@@ -312,7 +312,8 @@ function renderLastBooking(booking, gcalUrl) {
       <div class="confirmed-item">
         <span>WhatsApp / telefone</span>
         <strong>${booking.clientPhone}</strong>
-      </div>      <div class="confirmed-item">
+      </div>
+      <div class="confirmed-item">
         <span>Local do atendimento</span>
         <strong><a href="${STUDIO_MAPS_URL}" target="_blank" rel="noopener noreferrer">${CONFIG.STUDIO_ADDRESS}</a></strong>
       </div>
