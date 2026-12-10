@@ -45,7 +45,7 @@ Configure os seguintes segredos/variáveis no serviço Cloud Run (nunca no front
 | `META_PHONE_NUMBER_ID` | ID do número remetente |
 | `META_TEMPLATE_NAME` | Nome do template aprovado (ex.: `confirmacao_cilios`) |
 | `META_TEMPLATE_LANGUAGE` | Idioma do template (padrão `pt_BR`) |
-| `META_API_VERSION` | Versão da Graph API (padrão `v21.0`) |
+| `META_API_VERSION` | Versão da Graph API (padrão `v27.0`) |
 | `WHATSAPP_DEFAULT_COUNTRY_CODE` | Código do país para telefones locais (padrão `55`) |
 | `RESEND_API_KEY` | Chave da API Resend |
 | `EMAIL_FROM` | Remetente verificado no Resend, por exemplo `Atelier Cílios <agendamentos@seudominio.com>` |
