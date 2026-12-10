@@ -1660,6 +1660,32 @@ img {
   color: #aaa09a;
 }
 
+.field select {
+  width: 100%;
+  min-height: 45px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  color: var(--text);
+  background: #fff;
+  font-family: var(--sans);
+  font-size: 0.77rem;
+}
+
+.field select:focus {
+  border-color: var(--accent);
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(166, 99, 83, 0.12);
+}
+
+.notification-preferences {
+  margin-top: 12px;
+}
+
+.notification-preferences .field {
+  min-width: 0;
+}
+
 .field input:focus {
   border-color: var(--accent);
   outline: 0;
