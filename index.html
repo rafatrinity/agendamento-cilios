@@ -298,7 +298,7 @@
             <span class="step-num">2</span>
             <div>
               <strong>Seus dados</strong>
-              <p>Informe seu nome e WhatsApp para concluir e salvar no seu Google Agenda.</p>
+              <p>Informe seus dados e escolha como deseja receber a confirmação do agendamento.</p>
             </div>
           </div>
 
@@ -333,6 +333,21 @@
             <div class="field">
               <label for="clientPhone">Telefone / WhatsApp *</label>
               <input id="clientPhone" type="tel" placeholder="(21) 99999-9999" required autocomplete="tel" maxlength="15" />
+            </div>
+          </div>
+
+          <div class="form-row notification-preferences">
+            <div class="field">
+              <label for="notificationPreference">Como deseja receber a confirmação? *</label>
+              <select id="notificationPreference" required>
+                <option value="whatsapp" selected>WhatsApp</option>
+                <option value="email">E-mail</option>
+                <option value="both">WhatsApp e e-mail</option>
+              </select>
+            </div>
+            <div id="notificationEmailField" class="field hidden">
+              <label for="clientEmail">E-mail para confirmação *</label>
+              <input id="clientEmail" type="email" placeholder="voce@exemplo.com" autocomplete="email" />
             </div>
           </div>
 
