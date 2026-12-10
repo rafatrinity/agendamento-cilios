@@ -2561,3 +2561,141 @@ img {
   #procedureDetailsModal .details-modal-card,
   .consult-chat-panel { animation: none; }
 }
+
+
+/* Correções de layout: catálogo em coluna única, consultoria ancorada e booking em tela cheia. */
+.procedure-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.product-actions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.product-actions .btn {
+  width: 100%;
+}
+
+#bookingModal {
+  align-items: stretch;
+  justify-content: stretch;
+  padding: 0;
+}
+
+#bookingModal .modal-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+}
+
+#bookingModal .modal-header {
+  flex: 0 0 auto;
+}
+
+#bookingModal .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+}
+
+#bookingModal .modal-actions {
+  display: grid;
+  grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+  align-items: stretch;
+}
+
+#bookingModal .modal-actions .btn {
+  width: 100%;
+  min-width: 0;
+}
+
+.consult-floating-widget {
+  position: fixed;
+  right: max(22px, env(safe-area-inset-right));
+  bottom: max(22px, env(safe-area-inset-bottom));
+  z-index: 70;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.consult-chat-panel {
+  transform-origin: calc(100% - 31px) 100%;
+  animation: consultPanelBloom 380ms cubic-bezier(.16, 1, .3, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes consultPanelBloom {
+  0% {
+    opacity: 0;
+    transform: translate(8px, 22px) scale(.12);
+    filter: blur(3px);
+  }
+  65% {
+    opacity: 1;
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@media (max-width: 1050px), (max-width: 780px), (max-width: 520px) {
+  .procedure-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .product-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .product-actions .btn {
+    width: 100%;
+  }
+
+  #bookingModal {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  #bookingModal .modal-card {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+  }
+
+  #bookingModal .modal-actions {
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+  }
+
+  #bookingModal .modal-actions .btn {
+    width: 100%;
+    min-height: 46px;
+    padding-inline: 8px;
+    font-size: .68rem;
+  }
+
+  .consult-floating-widget {
+    right: 16px;
+    bottom: max(16px, env(safe-area-inset-bottom));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .consult-chat-panel {
+    animation: none;
+  }
+}
