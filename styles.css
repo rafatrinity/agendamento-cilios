@@ -2699,3 +2699,121 @@ img {
     animation: none;
   }
 }
+
+
+/* Filtros do catálogo: abas leves e transparentes, sem aparência de menu em botões. */
+.filter-tabs {
+  display: flex;
+  align-items: center;
+  gap: clamp(16px, 2.4vw, 30px);
+  max-width: 100%;
+  padding: 0;
+  overflow-x: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  scrollbar-width: none;
+}
+
+.filter-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.filter-btn {
+  position: relative;
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 8px 1px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--text-muted);
+  background: transparent;
+  font-family: var(--sans);
+  font-size: .72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: none;
+  transition: color 160ms ease, border-color 160ms ease;
+}
+
+.filter-btn:hover {
+  color: var(--accent-dark);
+  background: transparent;
+}
+
+.filter-btn.active {
+  color: var(--accent-dark);
+  border-bottom-color: var(--accent);
+  background: transparent;
+  box-shadow: none;
+}
+
+.filter-btn:focus-visible {
+  outline: 2px solid rgba(166, 99, 83, .45);
+  outline-offset: 4px;
+  border-radius: 3px;
+}
+
+.icon-close,
+.consult-chat-close {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  line-height: 0;
+}
+
+.icon-close svg,
+.consult-chat-close svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.consult-chat-close {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid rgba(75, 55, 47, .08);
+  border-radius: 50%;
+  color: var(--text-muted);
+  background: #f4efeb;
+  cursor: pointer;
+  transition: color 160ms ease, background 160ms ease, border-color 160ms ease;
+}
+
+.consult-chat-close:hover {
+  color: var(--accent-dark);
+  border-color: rgba(166, 99, 83, .22);
+  background: var(--accent-light);
+}
+
+@media (max-width: 780px) {
+  .filter-tabs {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 20px;
+    border-radius: 0;
+  }
+
+  .filter-btn {
+    padding-inline: 1px;
+    font-size: .68rem;
+  }
+}
+
+@media (max-width: 520px) {
+  .filter-tabs {
+    gap: 18px;
+  }
+
+  .filter-btn {
+    min-height: 36px;
+    font-size: .64rem;
+  }
+}
