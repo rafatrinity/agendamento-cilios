@@ -578,7 +578,18 @@ document.addEventListener("DOMContentLoaded", () => {
     event.target.value = maskPhone(event.target.value);
   });
 
-  document.getElementById("notificationPreference").addEventListener("change", updateNotificationFields);
+  document.getElementById("notificationSwitch")?.addEventListener("click", (event) => {
+    const option = event.target.closest(".notification-option");
+    if (!option) return;
+    const input = document.getElementById("notificationPreference");
+    if (input) input.value = option.dataset.value;
+    document.querySelectorAll("#notificationSwitch .notification-option").forEach((btn) => {
+      const isSelected = btn === option;
+      btn.classList.toggle("active", isSelected);
+      btn.setAttribute("aria-pressed", String(isSelected));
+    });
+    updateNotificationFields();
+  });
   window.addEventListener("google-user-updated", updateNotificationFields);
   updateNotificationFields();
 

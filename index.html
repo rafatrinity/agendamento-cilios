@@ -338,12 +338,13 @@
 
           <div class="form-row notification-preferences">
             <div class="field">
-              <label for="notificationPreference">Como deseja receber a confirmação? *</label>
-              <select id="notificationPreference" required>
-                <option value="whatsapp" selected>WhatsApp</option>
-                <option value="email">E-mail</option>
-                <option value="both">WhatsApp e e-mail</option>
-              </select>
+              <span class="field-label" id="notificationPreferenceLabel">Como deseja receber a confirmação? *</span>
+              <input id="notificationPreference" type="hidden" value="whatsapp" />
+              <div id="notificationSwitch" class="notification-switch" role="group" aria-labelledby="notificationPreferenceLabel">
+                <button class="notification-option active" type="button" data-value="whatsapp" aria-pressed="true">WhatsApp</button>
+                <button class="notification-option" type="button" data-value="email" aria-pressed="false">E-mail</button>
+                <button class="notification-option" type="button" data-value="both" aria-pressed="false">WhatsApp e e-mail</button>
+              </div>
             </div>
             <div id="notificationEmailField" class="field hidden">
               <label for="clientEmail">E-mail para confirmação *</label>

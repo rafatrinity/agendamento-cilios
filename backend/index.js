@@ -6,7 +6,10 @@ const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "RG Mall - Engenho do Mato,
 const TIME_ZONE = "America/Sao_Paulo";
 
 const auth = new GoogleAuth({
-  scopes: ["https://www.googleapis.com/auth/calendar.events"],
+  scopes: [
+    "https://www.googleapis.com/auth/calendar.readonly",
+    "https://www.googleapis.com/auth/calendar.events",
+  ],
 });
 
 function sendJson(res, status, data) {
@@ -234,9 +237,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: "Informe um telefone/WhatsApp válido com DDD." });
       }
 
-      const [hour, min] = time.split(":").map(Number);
-      const start = new Date(`${dateIso}T00:00:00-03:00`);
-      start.setHours(hour, min, 0, 0);
+      const start = new Date(`${dateIso}T${time}:00-03:00`);
       const end = new Date(start.getTime() + Number(durationMin) * 60000);
 
       const client = await auth.getClient();

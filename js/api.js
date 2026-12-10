@@ -15,9 +15,7 @@ export async function fetchProBusyIntervals(dateIso) {
 }
 
 export function hasBusyOverlap(dateIso, timeStr, durationMin, busyIntervals) {
-  const [hour, min] = timeStr.split(":").map(Number);
-  const slotStart = new Date(`${dateIso}T00:00:00-03:00`);
-  slotStart.setHours(hour, min, 0, 0);
+  const slotStart = new Date(`${dateIso}T${timeStr}:00-03:00`);
   const slotEnd = new Date(slotStart.getTime() + durationMin * 60000);
 
   return busyIntervals.some((item) => {
