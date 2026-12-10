@@ -31,3 +31,25 @@ git push -u origin main
 ```
 
 Depois, ative **Settings → Pages → Deploy from a branch (`main` / root)**.
+
+
+## Confirmações automáticas por WhatsApp e e-mail
+
+O endpoint `POST /book` aceita `notificationPreference` (`whatsapp`, `email` ou `both`) e `clientEmail`. O evento é criado no Google Agenda; em seguida, o backend tenta enviar as notificações selecionadas. A resposta informa o status individual em `notifications`.
+
+Configure os seguintes segredos/variáveis no serviço Cloud Run (nunca no frontend):
+
+| Variável | Finalidade |
+| --- | --- |
+| `META_ACCESS_TOKEN` | Token de acesso da WhatsApp Cloud API |
+| `META_PHONE_NUMBER_ID` | ID do número remetente |
+| `META_TEMPLATE_NAME` | Nome do template aprovado (ex.: `confirmacao_cilios`) |
+| `META_TEMPLATE_LANGUAGE` | Idioma do template (padrão `pt_BR`) |
+| `META_API_VERSION` | Versão da Graph API (padrão `v27.0`) |
+| `WHATSAPP_DEFAULT_COUNTRY_CODE` | Código do país para telefones locais (padrão `55`) |
+| `RESEND_API_KEY` | Chave da API Resend |
+| `EMAIL_FROM` | Remetente verificado no Resend, por exemplo `Atelier Cílios <agendamentos@seudominio.com>` |
+
+O template WhatsApp deve ser aprovado pela Meta e conter cinco parâmetros de corpo, nesta ordem: nome da cliente, procedimento, data, horário e endereço do estúdio. O domínio usado em `EMAIL_FROM` precisa estar validado no Resend. Sem as credenciais, o agendamento continua sendo registrado, mas o backend devolve `not_configured` para o canal correspondente.
+
+Após configurar as variáveis, faça novo deploy do serviço Cloud Run. Não coloque tokens ou chaves em arquivos do frontend, no Git ou em variáveis públicas do GitHub Pages.

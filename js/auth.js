@@ -25,6 +25,7 @@ export function updateGoogleUI() {
     connBox.classList.add("hidden");
   }
   renderSlots();
+  window.dispatchEvent(new Event("google-user-updated"));
 }
 
 export function parseJwt(token) {

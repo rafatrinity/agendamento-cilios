@@ -60,15 +60,18 @@ export async function syncToGoogleCalendarAPI(booking) {
         time: booking.time,
         clientName: booking.clientName,
         clientPhone: booking.clientPhone,
-        clientEmail: state.googleUser?.email || ""
+        clientEmail: booking.clientEmail || "",
+        notificationPreference: booking.notificationPreference || "whatsapp"
       })
     });
+    const result = await res.json().catch(() => ({}));
     if (res.ok) {
       delete state.proBusyCache[booking.dateIso];
+      return result;
     }
-    return res.ok;
-  } catch {
-    return false;
+    return { ok: false, error: result.error || "Falha ao registrar o agendamento." };
+  } catch (error) {
+    return { ok: false, error: error.message || "Não foi possível conectar ao backend." };
   }
 }
 
