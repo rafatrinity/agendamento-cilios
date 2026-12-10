@@ -63,7 +63,30 @@ const PROCEDURE_PRESENTATION = {
   }
 };
 
+const MAINTENANCE_BY_BASE_ID = {
+  "fio-a-fio": "manutencao-fio-a-fio",
+  "volume-brasileiro": "manutencao-brasileiro",
+  "volume-egipcio": "manutencao-egipcio",
+  "volume-russo": "manutencao-russo"
+};
+
 let recommendedProcedureId = null;
+const cardModeByBaseId = new Map();
+
+function findMaintenanceFor(baseProc) {
+  const mappedId = MAINTENANCE_BY_BASE_ID[baseProc.id];
+  if (mappedId) {
+    const exactMatch = PROCEDURES.find((item) => item.id === mappedId);
+    if (exactMatch) return exactMatch;
+  }
+
+  return PROCEDURES.find(
+    (item) =>
+      item.category === "manutencao" &&
+      (item.id === `manutencao-${baseProc.id}` ||
+        item.id === `manutencao-${baseProc.id.replace(/^volume-/, "")}`)
+  ) || null;
+}
 
 function getPresentation(proc) {
   return PROCEDURE_PRESENTATION[proc.id] || {
@@ -79,13 +102,19 @@ function renderCatalog() {
   const grid = document.getElementById("procedureGrid");
   if (!grid) return;
 
+  const baseList = PROCEDURES.filter((proc) => proc.category !== "manutencao");
   const list = state.filter === "all"
-    ? PROCEDURES
-    : PROCEDURES.filter((proc) => proc.category === state.filter);
+    ? baseList
+    : baseList.filter((proc) => proc.category === state.filter);
 
   grid.innerHTML = list.map((proc) => {
-    const presentation = getPresentation(proc);
-    const isRecommended = recommendedProcedureId === proc.id;
+    const maintProc = findMaintenanceFor(proc);
+    const mode = cardModeByBaseId.get(proc.id) === "manutencao" && maintProc
+      ? "manutencao"
+      : "procedimento";
+    const activeProc = mode === "manutencao" ? maintProc : proc;
+    const presentation = getPresentation(activeProc);
+    const isRecommended = recommendedProcedureId === proc.id || recommendedProcedureId === activeProc.id;
     const volumeDots = Array.from({ length: 5 }, (_, index) =>
       `<span class="volume-dot ${index < presentation.volumeLevel ? "active" : ""}"></span>`
     ).join("");
@@ -93,8 +122,8 @@ function renderCatalog() {
     return `
       <article class="product-card ${isRecommended ? "is-recommended" : ""}" data-proc-card="${proc.id}">
         <div class="product-media">
-          <img src="${proc.image}" alt="${proc.name}" loading="lazy" />
-          <span class="product-tag">${proc.badge}</span>
+          <img src="${activeProc.image}" alt="${activeProc.name}" loading="lazy" />
+          <span class="product-tag">${activeProc.badge}</span>
           <div class="volume-meter" aria-label="Volume ${presentation.volumeLabel}">
             <span class="volume-label">${presentation.volumeLabel}</span>
             <span class="volume-dots" aria-hidden="true">${volumeDots}</span>
@@ -102,22 +131,30 @@ function renderCatalog() {
         </div>
         <div class="product-body">
           ${isRecommended ? '<span class="recommendation-label">✦ Ideal para você</span>' : ""}
-          <h3 class="product-title">${proc.name}</h3>
-          <p class="product-desc">${proc.description}</p>
+          <div class="product-header-row">
+            <h3 class="product-title">${proc.name}</h3>
+            ${maintProc ? `
+              <div class="card-mode-switch" role="group" aria-label="Tipo de atendimento para ${proc.name}">
+                <button class="card-mode-btn ${mode === "procedimento" ? "active" : ""}" type="button" data-base-id="${proc.id}" data-mode="procedimento" aria-pressed="${mode === "procedimento"}">Procedimento</button>
+                <button class="card-mode-btn ${mode === "manutencao" ? "active" : ""}" type="button" data-base-id="${proc.id}" data-mode="manutencao" aria-pressed="${mode === "manutencao"}">Manutenção</button>
+              </div>
+            ` : ""}
+          </div>
+          <p class="product-desc">${activeProc.description}</p>
           <span class="product-retention">Durabilidade: ${presentation.retention}</span>
           <div class="product-meta">
             <div class="product-meta-item">
               <span class="product-meta-label">Valor</span>
-              <strong class="product-price">${formatBRL(proc.price)}</strong>
+              <strong class="product-price">${formatBRL(activeProc.price)}</strong>
             </div>
             <div class="product-meta-item">
               <span class="product-meta-label">Duração</span>
-              <strong class="product-duration">◷ ${proc.durationLabel}</strong>
+              <strong class="product-duration">◷ ${activeProc.durationLabel}</strong>
             </div>
           </div>
           <div class="product-actions">
-            <button class="btn btn-details details-trigger" type="button" data-proc-id="${proc.id}">Detalhes</button>
-            <button class="btn btn-primary book-trigger" type="button" data-proc-id="${proc.id}">Agendar</button>
+            <button class="btn btn-details details-trigger" type="button" data-proc-id="${activeProc.id}">Detalhes</button>
+            <button class="btn btn-primary book-trigger" type="button" data-proc-id="${activeProc.id}">Agendar</button>
           </div>
         </div>
       </article>
@@ -190,7 +227,7 @@ function updateFilterButtons(filter) {
 }
 
 function chooseRecommendation(procId) {
-  const proc = PROCEDURES.find((item) => item.id === procId);
+  const proc = PROCEDURES.find((item) => item.id === procId && item.category !== "manutencao");
   if (!proc) return;
 
   state.filter = "all";
@@ -430,6 +467,13 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   document.getElementById("procedureGrid").addEventListener("click", (event) => {
+    const modeButton = event.target.closest(".card-mode-btn");
+    if (modeButton) {
+      cardModeByBaseId.set(modeButton.dataset.baseId, modeButton.dataset.mode);
+      renderCatalog();
+      return;
+    }
+
     const detailsButton = event.target.closest(".details-trigger");
     if (detailsButton) {
       openDetailsModal(detailsButton.dataset.procId);
