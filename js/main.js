@@ -412,6 +412,23 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  // Permite navegar pelos filtros como abas usando as setas do teclado.
+  const filterTabs = document.querySelector(".filter-tabs");
+  if (filterTabs) {
+    filterTabs.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      const buttons = Array.from(filterTabs.querySelectorAll(".filter-btn"));
+      const currentIndex = buttons.indexOf(document.activeElement);
+      if (currentIndex < 0 || buttons.length < 2) return;
+
+      event.preventDefault();
+      const direction = event.key === "ArrowRight" ? 1 : -1;
+      const nextIndex = (currentIndex + direction + buttons.length) % buttons.length;
+      buttons[nextIndex].focus();
+      buttons[nextIndex].click();
+    });
+  }
+
   document.getElementById("procedureGrid").addEventListener("click", (event) => {
     const detailsButton = event.target.closest(".details-trigger");
     if (detailsButton) {
