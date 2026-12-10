@@ -297,14 +297,15 @@ function updateNotificationFields() {
   const phoneInput = document.getElementById("clientPhone");
   const phoneLabel = document.querySelector('label[for="clientPhone"]');
   const needsEmail = preference === "email" || preference === "both";
+  const needsManualEmail = needsEmail && !state.googleUser?.email;
   const needsWhatsApp = preference === "whatsapp" || preference === "both";
 
-  emailField?.classList.toggle("hidden", !needsEmail);
+  emailField?.classList.toggle("hidden", !needsManualEmail);
   if (phoneInput) phoneInput.required = needsWhatsApp;
   if (phoneLabel) phoneLabel.textContent = needsWhatsApp ? "Telefone / WhatsApp *" : "Telefone / WhatsApp (opcional)";
   if (emailInput) {
-    emailInput.required = needsEmail;
-    if (needsEmail && !emailInput.value.trim() && state.googleUser?.email) {
+    emailInput.required = needsManualEmail;
+    if (state.googleUser?.email) {
       emailInput.value = state.googleUser.email;
     }
   }
@@ -360,7 +361,7 @@ async function handleBookingSubmit(event) {
   const clientPhone = document.getElementById("clientPhone").value.trim();
   const digits = clientPhone.replace(/\D/g, "");
   const notificationPreference = document.getElementById("notificationPreference").value;
-  const clientEmail = document.getElementById("clientEmail").value.trim();
+  const clientEmail = state.googleUser?.email || document.getElementById("clientEmail").value.trim();
 
   if (!state.selectedTime) {
     errorEl.textContent = "Selecione um horário disponível no Passo 1.";
@@ -578,6 +579,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("notificationPreference").addEventListener("change", updateNotificationFields);
+  window.addEventListener("google-user-updated", updateNotificationFields);
   updateNotificationFields();
 
   document.getElementById("closeModalBtn").addEventListener("click", closeBookingModal);
