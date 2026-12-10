@@ -199,7 +199,7 @@ function chooseRecommendation(procId) {
   renderCatalog();
 
   document.getElementById("consultPanel").classList.add("hidden");
-  document.getElementById("consultToggleBtn").setAttribute("aria-expanded", "false");
+  document.getElementById("consultFloatingBtn").setAttribute("aria-expanded", "false");
 
   const card = document.querySelector(`[data-proc-card="${procId}"]`);
   if (card) {
@@ -345,19 +345,63 @@ document.addEventListener("DOMContentLoaded", () => {
   renderCatalog();
   updateGoogleUI();
 
-  const consultToggle = document.getElementById("consultToggleBtn");
+  const consultWidget = document.getElementById("consultFloatingWidget");
+  const consultToggle = document.getElementById("consultFloatingBtn");
   const consultPanel = document.getElementById("consultPanel");
+  const consultClose = document.getElementById("consultCloseBtn");
+
+  const setConsultOpen = (open) => {
+    consultPanel.classList.toggle("hidden", !open);
+    consultToggle.setAttribute("aria-expanded", String(open));
+  };
 
   consultToggle.addEventListener("click", () => {
-    const willOpen = consultPanel.classList.contains("hidden");
-    consultPanel.classList.toggle("hidden", !willOpen);
-    consultToggle.setAttribute("aria-expanded", String(willOpen));
+    if (consultToggle.dataset.wasDragged === "true") {
+      consultToggle.dataset.wasDragged = "false";
+      return;
+    }
+    setConsultOpen(consultPanel.classList.contains("hidden"));
   });
+
+  consultClose.addEventListener("click", () => setConsultOpen(false));
 
   consultPanel.addEventListener("click", (event) => {
     const option = event.target.closest("[data-recommend]");
     if (option) chooseRecommendation(option.dataset.recommend);
   });
+
+  // Arrastar o botão para baixo funciona como gesto de dispensar.
+  let consultDragStartY = 0;
+  let consultDragDeltaY = 0;
+  let consultDragging = false;
+  consultToggle.addEventListener("pointerdown", (event) => {
+    consultDragStartY = event.clientY;
+    consultDragDeltaY = 0;
+    consultDragging = true;
+    consultToggle.dataset.wasDragged = "false";
+    consultToggle.setPointerCapture?.(event.pointerId);
+  });
+  consultToggle.addEventListener("pointermove", (event) => {
+    if (!consultDragging) return;
+    consultDragDeltaY = event.clientY - consultDragStartY;
+    if (consultDragDeltaY > 0) {
+      consultToggle.style.transform = `translateY(${Math.min(consultDragDeltaY, 95)}px) scale(${Math.max(.72, 1 - consultDragDeltaY / 260)})`;
+      consultToggle.style.opacity = String(Math.max(.25, 1 - consultDragDeltaY / 115));
+    }
+  });
+  const finishConsultDrag = () => {
+    if (!consultDragging) return;
+    consultDragging = false;
+    if (consultDragDeltaY > 72) {
+      consultWidget.classList.add("is-dismissed");
+    } else {
+      consultToggle.style.transform = "";
+      consultToggle.style.opacity = "";
+      if (consultDragDeltaY > 8) consultToggle.dataset.wasDragged = "true";
+    }
+  };
+  consultToggle.addEventListener("pointerup", finishConsultDrag);
+  consultToggle.addEventListener("pointercancel", finishConsultDrag);
 
   document.querySelectorAll(".filter-btn").forEach((button) => {
     button.addEventListener("click", () => {
