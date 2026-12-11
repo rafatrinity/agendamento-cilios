@@ -5,6 +5,43 @@ const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "RG Mall - Engenho do Mato,
 const TIME_ZONE = "America/Sao_Paulo";
 const OPEN_MINUTES = 9 * 60;  // 09:00
 const CLOSE_MINUTES = 19 * 60; // 19:00
+const BREAKS = Object.freeze([{ startMinutes: 12 * 60, endMinutes: 13 * 60 + 30 }]);
+
+function nonNegativeIntegerEnv(name, fallback) {
+  const value = Number(process.env[name]);
+  return Number.isInteger(value) && value >= 0 ? value : fallback;
+}
+
+function getBookingRules() {
+  return {
+    windowDays: nonNegativeIntegerEnv("BOOKING_WINDOW_DAYS", 30),
+    minLeadMinutes: nonNegativeIntegerEnv("MIN_BOOKING_LEAD_MINUTES", 60),
+    openMinutes: OPEN_MINUTES,
+    closeMinutes: CLOSE_MINUTES,
+    breaks: BREAKS,
+  };
+}
+
+function getStudioDateIso(nowMs) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(nowMs));
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function addDaysToDateIso(dateIso, days) {
+  const [year, month, day] = dateIso.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + days, 12));
+  return [
+    date.getUTCFullYear(),
+    String(date.getUTCMonth() + 1).padStart(2, "0"),
+    String(date.getUTCDate()).padStart(2, "0"),
+  ].join("-");
+}
 
 const DEFAULT_ALLOWED_ORIGINS = [
   "https://rafatrinity.github.io",
@@ -141,6 +178,15 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
   if (parsedDate.dayOfWeek === 0) {
     return { ok: false, status: 400, error: "O estúdio não realiza atendimentos aos domingos." };
   }
+  const bookingRules = getBookingRules();
+  const lastBookableDate = addDaysToDateIso(getStudioDateIso(nowMs), bookingRules.windowDays);
+  if (dateIso > lastBookableDate) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Agendamentos estão disponíveis somente para os próximos ${bookingRules.windowDays} dias.`,
+    };
+  }
 
   const time = typeof data.time === "string" ? data.time.trim() : "";
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
@@ -157,10 +203,25 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
     };
   }
 
+  if (BREAKS.some((pause) => startMinutes < pause.endMinutes && endMinutes > pause.startMinutes)) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Horário indisponível durante a pausa do estúdio (12:00 às 13:30).",
+    };
+  }
+
   const start = new Date(`${dateIso}T${time}:00-03:00`);
   const end = new Date(start.getTime() + proc.durationMin * 60000);
   if (!Number.isFinite(start.getTime()) || start.getTime() <= nowMs) {
     return { ok: false, status: 400, error: "Não é possível agendar em data ou horário que já passou." };
+  }
+  if (start.getTime() < nowMs + bookingRules.minLeadMinutes * 60_000) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Agendamentos precisam de antecedência mínima de ${bookingRules.minLeadMinutes} minutos.`,
+    };
   }
 
   const clientName = String(data.clientName || "").trim();
@@ -594,4 +655,5 @@ module.exports = {
   hasBusyOverlap,
   parseValidDateIso,
   validateAndResolveBooking,
+  getBookingRules,
 };

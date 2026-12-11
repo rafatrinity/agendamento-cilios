@@ -1431,15 +1431,73 @@ img {
   text-overflow: ellipsis;
 }
 
+.calendar-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.calendar-range {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.calendar-nav-btn {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--bg);
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.calendar-nav-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
 .date-strip {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: flex;
   gap: 7px;
+  overflow-x: auto;
+  padding: 2px 1px 8px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+}
+
+.next-available-btn {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+}
+
+.next-available-status {
+  min-height: 1.2em;
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+
+.next-available-status:empty {
+  min-height: 0;
+  margin-top: 0;
 }
 
 .date-chip {
-  min-width: 0;
+  flex: 0 0 calc((100% - 28px) / 5);
+  min-width: 58px;
+  min-height: 52px;
   padding: 9px 5px;
+  scroll-snap-align: start;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--bg);

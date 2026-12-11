@@ -600,3 +600,33 @@ test("e-mail é obrigatório e validado quando a preferência é e-mail", () => 
   assert.equal(validateAndResolveBooking({ ...base, clientEmail: "maria@" }, FIXED_NOW).ok, false);
   assert.equal(validateAndResolveBooking({ ...base, clientEmail: "maria@example.com" }, FIXED_NOW).ok, true);
 });
+
+test("backend aplica janela de 30 dias, antecedência mínima e pausa", () => {
+  const base = {
+    clientName: "Maria Silva",
+    clientPhone: "21999998888",
+    notificationPreference: "whatsapp",
+  };
+
+  assert.equal(validateAndResolveBooking({
+    ...base, procId: "fio-a-fio", dateIso: "2027-01-09", time: "09:00",
+  }, FIXED_NOW).ok, true);
+  assert.equal(validateAndResolveBooking({
+    ...base, procId: "fio-a-fio", dateIso: "2027-01-11", time: "09:00",
+  }, FIXED_NOW).ok, false);
+
+  const oneHourBefore = Date.parse("2026-12-11T08:00:00-03:00");
+  assert.equal(validateAndResolveBooking({
+    ...base, procId: "manutencao-fio-a-fio", dateIso: "2026-12-11", time: "09:00",
+  }, oneHourBefore).ok, true);
+  assert.equal(validateAndResolveBooking({
+    ...base, procId: "manutencao-fio-a-fio", dateIso: "2026-12-11", time: "09:00",
+  }, oneHourBefore + 60_000).ok, false);
+
+  assert.equal(validateAndResolveBooking({
+    ...base, procId: "fio-a-fio", dateIso: "2026-12-11", time: "10:30",
+  }, FIXED_NOW).ok, true);
+  assert.equal(validateAndResolveBooking({
+    ...base, procId: "volume-brasileiro", dateIso: "2026-12-11", time: "10:30",
+  }, FIXED_NOW).ok, false);
+});
