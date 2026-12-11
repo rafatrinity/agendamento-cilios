@@ -346,6 +346,14 @@ function updateNotificationFields() {
       emailInput.value = state.googleUser.email;
     }
   }
+
+  // A troca de canal pode tornar um campo opcional ou obrigatório; limpa ou
+  // apresenta o erro imediatamente nos campos que a cliente já tocou.
+  ["clientPhone", "clientEmail"].forEach((fieldName) => {
+    if (document.getElementById(fieldName)?.dataset.touched === "true") {
+      validateContactField(fieldName);
+    }
+  });
 }
 
 function renderLastBooking(booking, gcalUrl) {

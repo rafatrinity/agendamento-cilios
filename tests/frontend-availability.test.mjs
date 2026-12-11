@@ -8,6 +8,7 @@ import {
   syncToGoogleCalendarAPI,
 } from "../js/api.js";
 import { state } from "../js/state.js";
+import { maskPhone } from "../js/ui.js";
 
 const originalFetch = globalThis.fetch;
 
@@ -101,4 +102,21 @@ test("frontend não contém disponibilidade ou conflitos fictícios", async () =
 
   assert.doesNotMatch(dataSource, /PRO_BUSY_BY_OFFSET|CLIENT_CONFLICT_OFFSET/);
   assert.doesNotMatch(mainSource, /PRO_BUSY_BY_OFFSET|CLIENT_CONFLICT_OFFSET/);
+});
+
+test("máscara de telefone normaliza código do país sem apagar DDD 55", () => {
+  assert.equal(maskPhone("+55 21 99999-8888"), "(21) 99999-8888");
+  assert.equal(maskPhone("5521999998888"), "(21) 99999-8888");
+  assert.equal(maskPhone("(55) 99999-8888"), "(55) 99999-8888");
+});
+
+test("troca de canal revalida telefone e e-mail já tocados", async () => {
+  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  const updateFields = mainSource.match(
+    /function updateNotificationFields\(\) \{([\s\S]*?)\n\}\n\nfunction renderLastBooking/
+  )?.[1] || "";
+
+  assert.match(updateFields, /\["clientPhone", "clientEmail"\]/);
+  assert.match(updateFields, /dataset\.touched === "true"/);
+  assert.match(updateFields, /validateContactField\(fieldName\)/);
 });
