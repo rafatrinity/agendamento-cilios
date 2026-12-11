@@ -3083,19 +3083,34 @@ img {
   }
 }
 
-/* Modais mobile devem cobrir também a área revelada pela barra dinâmica do navegador. */
+/* O backdrop cobre a maior altura, mas o conteúdo termina no viewport visível (dvh),
+   para as ações não ficarem atrás da barra inferior de Chrome/Brave. */
 @media (max-width: 780px) {
   .modal-backdrop {
     height: 100vh;
     height: 100lvh;
+    padding-bottom: calc(8px + max(0px, 100lvh - 100dvh));
+  }
+
+  #bookingModal {
+    padding: 0 0 max(0px, 100lvh - 100dvh);
+    background: var(--surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 
   #bookingModal .modal-card {
-    height: 100%;
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
     max-height: none;
   }
 
+  #procedureDetailsModal {
+    padding: 0 0 max(0px, 100lvh - 100dvh);
+  }
+
   #procedureDetailsModal .details-modal-card {
-    max-height: min(91lvh, 920px);
+    max-height: min(91dvh, 920px);
   }
 }
