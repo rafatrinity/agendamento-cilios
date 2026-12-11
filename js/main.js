@@ -1,4 +1,4 @@
-import { CONFIG, PROCEDURES, BASE_SLOTS, PRO_BUSY_BY_OFFSET, CLIENT_CONFLICT_OFFSET, UPCOMING_DAYS, formatBRL } from "./data.js";
+import { CONFIG, PROCEDURES, BASE_SLOTS, UPCOMING_DAYS, formatBRL } from "./data.js";
 import { state } from "./state.js";
 import { showToast, maskPhone } from "./ui.js";
 import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI } from "./api.js";
@@ -174,50 +174,84 @@ function renderDates() {
   `).join("");
 }
 
+let availabilityRequestId = 0;
+
+function setAvailabilityStatus(status) {
+  state.availabilityStatus = status;
+  const submitBtn = document.getElementById("confirmBookingBtn");
+  if (submitBtn) submitBtn.disabled = status !== "ready";
+}
+
+function renderAvailabilityError(grid) {
+  state.selectedTime = null;
+  setAvailabilityStatus("error");
+  grid.innerHTML = `
+    <div class="slot-error" role="alert">
+      <p>Não foi possível consultar a agenda da profissional. Nenhum horário foi confirmado como disponível.</p>
+      <button class="btn btn-details slot-retry-btn" type="button" data-action="retry-availability">Tentar novamente</button>
+    </div>
+  `;
+}
+
 export async function renderSlots() {
-  try {
-    const grid = document.getElementById("slotGrid");
-    if (!grid) return;
+  const grid = document.getElementById("slotGrid");
+  if (!grid) return;
 
-    const day = UPCOMING_DAYS[state.selectedDateIdx];
-    const proBusy = new Set();
-    const clientBusy = new Set(state.googleUser ? (CLIENT_CONFLICT_OFFSET[day.offset] || []) : []);
+  const requestId = ++availabilityRequestId;
+  const day = UPCOMING_DAYS[state.selectedDateIdx];
+  const durationMin = state.selectedProc?.durationMin || 90;
 
-    if (CONFIG.FREEBUSY_API_URL) {
-      grid.innerHTML = '<p class="slot-loading">Consultando horários disponíveis...</p>';
-      try {
-        const intervals = await fetchProBusyIntervals(day.iso);
-        if (UPCOMING_DAYS[state.selectedDateIdx]?.iso !== day.iso) return;
-        const durationMin = state.selectedProc?.durationMin || 90;
-        BASE_SLOTS.forEach((time) => {
-          if (hasBusyOverlap(day.iso, time, durationMin, intervals)) proBusy.add(time);
-        });
-      } catch {
-        (PRO_BUSY_BY_OFFSET[day.offset] || []).forEach((time) => proBusy.add(time));
-      }
-    } else {
-      (PRO_BUSY_BY_OFFSET[day.offset] || []).forEach((time) => proBusy.add(time));
-    }
-
-    state.bookings.forEach((booking) => {
-      if (booking.dateIso === day.iso) proBusy.add(booking.time);
-    });
-
-    grid.innerHTML = BASE_SLOTS.map((time) => {
-      const disabled = proBusy.has(time) || clientBusy.has(time);
-      const label = disabled ? "Indisponível" : "Disponível";
-      const isActive = !disabled && state.selectedTime === time;
-
-      return `
-        <button class="slot-btn ${isActive ? "active" : ""}" type="button" data-time="${time}" ${disabled ? "disabled" : ""}>
-          ${time}
-          <small>${label}</small>
-        </button>
-      `;
-    }).join("");
-  } finally {
-    applyTimelineLayout();
+  if (!CONFIG.FREEBUSY_API_URL) {
+    renderAvailabilityError(grid);
+    return;
   }
+
+  setAvailabilityStatus("loading");
+  grid.innerHTML = '<p class="slot-loading" role="status">Consultando horários disponíveis...</p>';
+
+  let intervals;
+  try {
+    intervals = await fetchProBusyIntervals(day.iso);
+  } catch {
+    if (requestId !== availabilityRequestId) return;
+    renderAvailabilityError(grid);
+    return;
+  }
+
+  if (requestId !== availabilityRequestId) return;
+  if (!Array.isArray(intervals)) {
+    renderAvailabilityError(grid);
+    return;
+  }
+
+  const proBusy = new Set();
+  BASE_SLOTS.forEach((time) => {
+    if (hasBusyOverlap(day.iso, time, durationMin, intervals)) proBusy.add(time);
+  });
+
+  state.bookings.forEach((booking) => {
+    if (booking.dateIso === day.iso) proBusy.add(booking.time);
+  });
+
+  if (state.selectedTime && proBusy.has(state.selectedTime)) {
+    state.selectedTime = null;
+  }
+
+  grid.innerHTML = BASE_SLOTS.map((time) => {
+    const disabled = proBusy.has(time);
+    const label = disabled ? "Indisponível" : "Disponível";
+    const isActive = !disabled && state.selectedTime === time;
+
+    return `
+      <button class="slot-btn ${isActive ? "active" : ""}" type="button" data-time="${time}" ${disabled ? "disabled" : ""} aria-pressed="${isActive}">
+        ${time}
+        <small>${label}</small>
+      </button>
+    `;
+  }).join("");
+
+  setAvailabilityStatus("ready");
+  applyTimelineLayout();
 }
 
 function updateFilterButtons(filter) {
@@ -363,6 +397,11 @@ async function handleBookingSubmit(event) {
   const notificationPreference = document.getElementById("notificationPreference").value;
   const clientEmail = state.googleUser?.email || document.getElementById("clientEmail").value.trim();
 
+  if (state.availabilityStatus !== "ready") {
+    errorEl.textContent = "Aguarde a consulta de disponibilidade ou tente novamente no Passo 1.";
+    errorEl.classList.remove("hidden");
+    return;
+  }
   if (!state.selectedTime) {
     errorEl.textContent = "Selecione um horário disponível no Passo 1.";
     errorEl.classList.remove("hidden");
@@ -409,10 +448,17 @@ async function handleBookingSubmit(event) {
   try {
     apiResult = await syncToGoogleCalendarAPI(booking);
   } finally {
-    if (submitBtn) submitBtn.disabled = false;
+    if (submitBtn) submitBtn.disabled = state.availabilityStatus !== "ready";
   }
 
   if (CONFIG.FREEBUSY_API_URL && !apiResult?.ok) {
+    if (apiResult?.status === 409) {
+      state.selectedTime = null;
+      errorEl.textContent = "Esse horário acabou de ser ocupado. Escolha outro horário disponível; seus dados foram preservados.";
+      errorEl.classList.remove("hidden");
+      await renderSlots();
+      return;
+    }
     errorEl.textContent = apiResult?.error || "Não foi possível registrar o agendamento na agenda da profissional.";
     errorEl.classList.remove("hidden");
     return;
@@ -579,12 +625,24 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("slotGrid").addEventListener("click", (event) => {
+    if (event.target.closest('[data-action="retry-availability"]')) {
+      renderSlots();
+      return;
+    }
+
     const slot = event.target.closest(".slot-btn");
-    if (!slot || slot.disabled) return;
+    if (!slot || slot.disabled || state.availabilityStatus !== "ready") return;
 
     state.selectedTime = slot.dataset.time;
+    document.querySelectorAll("#slotGrid .timeline-row").forEach((row) => {
+      row.classList.toggle("is-active", row.querySelector(".slot-btn") === slot);
+    });
     document.querySelectorAll("#slotGrid .slot-btn").forEach((button) => {
-      button.classList.toggle("active", button === slot);
+      const isSelected = button === slot;
+      button.classList.toggle("active", isSelected);
+      button.setAttribute("aria-pressed", String(isSelected));
+      const badge = button.querySelector(".timeline-slot-badge");
+      if (badge && !button.disabled) badge.textContent = isSelected ? "Selecionado" : "Selecionar";
     });
   });
 

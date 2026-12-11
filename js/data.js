@@ -100,20 +100,6 @@ export const PROCEDURES = [
 
 export const BASE_SLOTS = ["09:00", "10:30", "13:30", "15:30", "17:30"];
 
-// Horários indisponíveis (agenda da profissional + conflitos da cliente em segundo plano)
-export const PRO_BUSY_BY_OFFSET = {
-  0: ["10:30", "15:30"],
-  1: ["09:00"],
-  2: ["13:30", "17:30"],
-  3: ["10:30"],
-  4: []
-};
-
-export const CLIENT_CONFLICT_OFFSET = {
-  0: ["17:30"],
-  1: ["15:30"]
-};
-
 export function formatBRL(value) {
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }

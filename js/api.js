@@ -8,8 +8,19 @@ export async function fetchProBusyIntervals(dateIso) {
   const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
   const res = await fetch(`${base}/freebusy?date=${encodeURIComponent(dateIso)}`);
   if (!res.ok) throw new Error("Falha ao consultar disponibilidade");
-  const data = await res.json();
-  const intervals = Array.isArray(data.busy) ? data.busy : [];
+  const data = await res.json().catch(() => null);
+  if (!data || !Array.isArray(data.busy)) {
+    throw new Error("Resposta inválida ao consultar disponibilidade");
+  }
+  const intervals = data.busy.filter((item) =>
+    item &&
+    Number.isFinite(Date.parse(item.start)) &&
+    Number.isFinite(Date.parse(item.end)) &&
+    Date.parse(item.end) > Date.parse(item.start)
+  );
+  if (intervals.length !== data.busy.length) {
+    throw new Error("Resposta inválida ao consultar disponibilidade");
+  }
   state.proBusyCache[dateIso] = intervals;
   return intervals;
 }
@@ -67,7 +78,12 @@ export async function syncToGoogleCalendarAPI(booking) {
       delete state.proBusyCache[booking.dateIso];
       return result;
     }
-    return { ok: false, error: result.error || "Falha ao registrar o agendamento." };
+    if (res.status === 409) delete state.proBusyCache[booking.dateIso];
+    return {
+      ok: false,
+      status: res.status,
+      error: result.error || "Falha ao registrar o agendamento."
+    };
   } catch (error) {
     return { ok: false, error: error.message || "Não foi possível conectar ao backend." };
   }
