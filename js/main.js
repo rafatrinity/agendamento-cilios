@@ -432,6 +432,7 @@ async function handleBookingSubmit(event) {
   errorEl.classList.add("hidden");
   const day = UPCOMING_DAYS[state.selectedDateIdx];
   const booking = {
+    requestId: crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`,
     proc: state.selectedProc,
     dateIso: day.iso,
     dayLabel: `${day.weekday}, ${day.dayMonth}`,
