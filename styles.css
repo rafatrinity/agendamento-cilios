@@ -2936,3 +2936,16 @@ img {
   background: var(--accent);
   box-shadow: 0 2px 6px rgba(166, 99, 83, 0.22);
 }
+
+
+/* Inline validation feedback */
+.field-error {
+  margin: 6px 0 0;
+  color: #a33f35;
+  font-size: .78rem;
+  line-height: 1.4;
+}
+.field input[aria-invalid="true"] {
+  border-color: #a33f35;
+  box-shadow: 0 0 0 2px rgb(163 63 53 / 10%);
+}

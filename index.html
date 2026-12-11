@@ -328,11 +328,13 @@
           <div class="form-row">
             <div class="field">
               <label for="clientName">Nome completo *</label>
-              <input id="clientName" type="text" placeholder="Ex.: Mariana Silva" required autocomplete="name" />
+              <input id="clientName" type="text" placeholder="Ex.: Mariana Silva" required autocomplete="name" aria-describedby="clientNameError" />
+              <p id="clientNameError" class="field-error hidden"></p>
             </div>
             <div class="field">
               <label for="clientPhone">Telefone / WhatsApp</label>
-              <input id="clientPhone" type="tel" placeholder="(21) 99999-9999" autocomplete="tel" maxlength="15" />
+              <input id="clientPhone" type="tel" placeholder="(21) 99999-9999" autocomplete="tel" maxlength="19" aria-describedby="clientPhoneError" />
+              <p id="clientPhoneError" class="field-error hidden"></p>
             </div>
           </div>
 
@@ -348,7 +350,8 @@
             </div>
             <div id="notificationEmailField" class="field hidden">
               <label for="clientEmail">E-mail para confirmação *</label>
-              <input id="clientEmail" type="email" placeholder="voce@exemplo.com" autocomplete="email" />
+              <input id="clientEmail" type="email" placeholder="voce@exemplo.com" autocomplete="email" aria-describedby="clientEmailError" />
+              <p id="clientEmailError" class="field-error hidden"></p>
             </div>
           </div>
 
