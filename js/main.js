@@ -73,6 +73,7 @@ const MAINTENANCE_BY_BASE_ID = {
 const STUDIO_MAPS_URL = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(CONFIG.STUDIO_ADDRESS)}`;
 
 let recommendedProcedureId = null;
+let bookingReviewStage = false;
 const cardModeByBaseId = new Map();
 
 function findMaintenanceFor(baseProc) {
@@ -432,6 +433,12 @@ function closeDetailsModal() { closeActiveModal("procedureDetailsModal"); }
 function openBookingModal(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId);
   if (!proc) return;
+  bookingReviewStage = false;
+  document.getElementById("bookingDateStep")?.classList.remove("hidden");
+  document.getElementById("bookingContactFields")?.classList.remove("hidden");
+  document.getElementById("bookingReviewPanel")?.classList.add("hidden");
+  document.getElementById("reviewBackBtn")?.classList.add("hidden");
+  document.getElementById("confirmBookingBtn").textContent = "Revisar agendamento";
   const previousProc = state.selectedProc;
   const changedProcedure = Boolean(previousProc && previousProc.id !== proc.id);
   const hadPreviousTemporalChoice = state.selectedTime !== null || state.selectedDateIdx !== 0;
@@ -538,6 +545,22 @@ function renderLastBooking(booking, gcalUrl) {
 }
 
 
+function renderBookingReview(booking) {
+  const rows = [
+    ["Procedimento", booking.proc.name], ["Data", booking.dayLabel],
+    ["Horário", booking.time], ["Duração", booking.proc.durationLabel],
+    ["Valor", formatBRL(booking.proc.price)], ["Endereço", CONFIG.STUDIO_ADDRESS],
+    ["Confirmação", ({ whatsapp: "WhatsApp", email: "E-mail", both: "WhatsApp e e-mail" })[booking.notificationPreference]]
+  ];
+  const summary = document.getElementById("bookingReviewSummary");
+  summary.textContent = "";
+  rows.forEach(([label, value]) => {
+    const row = document.createElement("div"); row.className = "booking-review-item";
+    const name = document.createElement("span"); name.textContent = label;
+    const detail = document.createElement("strong"); detail.textContent = value;
+    row.append(name, detail); summary.appendChild(row);
+  });
+}
 function validateContactField(fieldName) {
   const nameInput = document.getElementById("clientName");
   const phoneInput = document.getElementById("clientPhone");
@@ -618,6 +641,16 @@ async function handleBookingSubmit(event) {
 
   errorEl.classList.add("hidden");
   const day = UPCOMING_DAYS[state.selectedDateIdx];
+  if (!bookingReviewStage) {
+    renderBookingReview({ proc: state.selectedProc, dayLabel: day.weekday + ", " + day.dayMonth, time: state.selectedTime, notificationPreference });
+    bookingReviewStage = true;
+    document.getElementById("bookingDateStep")?.classList.add("hidden");
+    document.getElementById("bookingContactFields")?.classList.add("hidden");
+    document.getElementById("bookingReviewPanel")?.classList.remove("hidden");
+    document.getElementById("reviewBackBtn")?.classList.remove("hidden");
+    document.getElementById("confirmBookingBtn").textContent = "Confirmar agendamento";
+    return;
+  }
   const normalizedEmail = notificationPreference === "whatsapp" ? "" : clientEmail.toLowerCase();
   const attemptKey = JSON.stringify([
     state.selectedProc.id,
@@ -664,7 +697,7 @@ async function handleBookingSubmit(event) {
       await renderSlots();
       return;
     }
-    errorEl.textContent = apiResult?.error || "Não foi possível registrar o agendamento na agenda da profissional.";
+    errorEl.textContent = "Não foi possível concluir a reserva por um problema de conexão. Seus dados foram preservados; tente novamente em instantes.";
     errorEl.classList.remove("hidden");
     return;
   }
@@ -692,7 +725,7 @@ async function handleBookingSubmit(event) {
     showToast("Agendamento criado, mas uma ou mais confirmações não foram enviadas. Verifique a configuração do canal.");
   }
   document.getElementById("meusAgendamentos").scrollIntoView({ behavior: "smooth" });
-  window.open(gcalUrl, "_blank", "noopener,noreferrer");
+
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -895,6 +928,14 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("bookingForm").addEventListener("submit", handleBookingSubmit);
+  document.getElementById("reviewBackBtn")?.addEventListener("click", () => {
+    bookingReviewStage = false;
+    document.getElementById("bookingDateStep")?.classList.remove("hidden");
+    document.getElementById("bookingContactFields")?.classList.remove("hidden");
+    document.getElementById("bookingReviewPanel")?.classList.add("hidden");
+    document.getElementById("reviewBackBtn")?.classList.add("hidden");
+    document.getElementById("confirmBookingBtn").textContent = "Revisar agendamento";
+  });
 
   document.addEventListener("keydown", (event) => {
     if (!activeModalId) return;
