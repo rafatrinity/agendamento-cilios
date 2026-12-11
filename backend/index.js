@@ -179,12 +179,16 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
     return { ok: false, status: 400, error: "Informe um e-mail válido para receber a confirmação." };
   }
 
-  const clientPhone = String(data.clientPhone || "").trim();
-  const phoneDigits = clientPhone.replace(/\D/g, "");
+  const rawClientPhone = String(data.clientPhone || "").trim();
+  const rawPhoneDigits = rawClientPhone.replace(/\\D/g, "");
+  const phoneDigits = rawPhoneDigits.length === 13 && rawPhoneDigits.startsWith("55")
+    ? rawPhoneDigits.slice(2)
+    : rawPhoneDigits;
   if ((notificationPreference === "whatsapp" || notificationPreference === "both") &&
-      !/^\d{10,13}$/.test(phoneDigits)) {
-    return { ok: false, status: 400, error: "Informe um telefone/WhatsApp válido com DDD." };
+      !/^\\d{2}9\\d{8}$/.test(phoneDigits)) {
+    return { ok: false, status: 400, error: "Informe um celular brasileiro válido com DDD." };
   }
+  const clientPhone = phoneDigits;
 
   const normalizedEmail = notificationPreference === "whatsapp" ? "" : clientEmail.toLowerCase();
   const requestHash = crypto
