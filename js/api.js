@@ -62,9 +62,8 @@ export async function syncToGoogleCalendarAPI(booking) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        procName: booking.proc.name,
-        durationMin: booking.proc.durationMin,
-        priceFormatted: formatBRL(booking.proc.price),
+        procId: booking.proc?.id,
+        requestId: booking.requestId,
         dateIso: booking.dateIso,
         time: booking.time,
         clientName: booking.clientName,
