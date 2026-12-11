@@ -285,7 +285,7 @@
           <div id="modalProcPrice" class="selected-price"></div>
         </div>
 
-        <div class="step-box">
+        <div id="bookingDateStep" class="step-box">
           <div class="step-title">
             <span class="step-num">1</span>
             <div>
@@ -306,7 +306,7 @@
         </div>
 
         <form id="bookingForm" class="step-box" novalidate>
-          <div class="step-title">
+          <div id="bookingContactStepTitle" class="step-title">
             <span class="step-num">2</span>
             <div>
               <strong>Seus dados</strong>
@@ -314,6 +314,7 @@
             </div>
           </div>
 
+          <div id="bookingContactFields">
           <div id="googleDisconnectedBox" class="google-inline-row">
             <button id="modalGoogleBtn" class="btn btn-google-sm" type="button">
               <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -367,8 +368,6 @@
             </div>
           </div>
 
-          <div id="formError" class="form-error hidden" role="alert"></div>
-
           <div class="confirmed-checklist">
             <strong>Cuidados antes do atendimento</strong>
             <ul>
@@ -377,9 +376,16 @@
               <li>Tolerância máxima de atraso de 10 minutos para não comprometer o atendimento.</li>
             </ul>
           </div>
-          <div class="modal-actions">
+          </div>
+          <div id="formError" class="form-error hidden" role="alert"></div>
+          <section id="bookingReviewPanel" class="booking-review-panel hidden" aria-live="polite" aria-labelledby="bookingReviewTitle">
+            <div class="step-title"><span class="step-num">3</span><div><strong id="bookingReviewTitle">Revise seu agendamento</strong><p>Confira os dados antes de confirmar a reserva.</p></div></div>
+            <div id="bookingReviewSummary" class="booking-review-summary"></div>
+          </section>
+          <div id="bookingModalActions" class="modal-actions">
             <button id="cancelModalBtn" class="btn btn-secondary" type="button">Cancelar</button>
-            <button id="confirmBookingBtn" class="btn btn-primary" type="submit">Confirmar e ir para o Google Agenda</button>
+            <button id="reviewBackBtn" class="btn btn-secondary hidden" type="button">Voltar e editar</button>
+            <button id="confirmBookingBtn" class="btn btn-primary" type="submit">Revisar agendamento</button>
           </div>
         </form>
       </div>

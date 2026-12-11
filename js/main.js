@@ -73,6 +73,7 @@ const MAINTENANCE_BY_BASE_ID = {
 const STUDIO_MAPS_URL = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(CONFIG.STUDIO_ADDRESS)}`;
 
 let recommendedProcedureId = null;
+let bookingReviewStage = false;
 const cardModeByBaseId = new Map();
 
 function findMaintenanceFor(baseProc) {
@@ -432,6 +433,7 @@ function closeDetailsModal() { closeActiveModal("procedureDetailsModal"); }
 function openBookingModal(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId);
   if (!proc) return;
+  setBookingReviewStage(false);
   const previousProc = state.selectedProc;
   const changedProcedure = Boolean(previousProc && previousProc.id !== proc.id);
   const hadPreviousTemporalChoice = state.selectedTime !== null || state.selectedDateIdx !== 0;
@@ -495,16 +497,23 @@ function updateNotificationFields() {
   });
 }
 
-function renderLastBooking(booking, gcalUrl) {
+function renderLastBooking(booking, gcalUrl, apiResult) {
   const section = document.getElementById("meusAgendamentos");
   const card = document.getElementById("lastBookingCard");
+
+  const notifications = Array.isArray(apiResult?.notifications) ? apiResult.notifications : [];
+  const notificationsSent = notifications.length > 0 && notifications.every((item) => item.status === "sent");
+  const notificationStatus = notificationsSent
+    ? "A confirmação foi enviada pelo canal escolhido."
+    : "Sua reserva está confirmada. Uma ou mais notificações não foram enviadas; isso não altera seu horário reservado.";
 
   section.classList.remove("hidden");
   card.innerHTML = `
     <div class="confirmed-top">
       <div><strong>${booking.proc.name}</strong> • ${formatBRL(booking.proc.price)}</div>
-      <span class="confirmed-badge">✓ Horário reservado</span>
+      <span class="confirmed-badge">✓ Agendamento confirmado</span>
     </div>
+    <p class="booking-notification-status">${notificationStatus}</p>
     <div class="confirmed-grid">
       <div class="confirmed-item">
         <span>Data e horário</span>
@@ -532,12 +541,41 @@ function renderLastBooking(booking, gcalUrl) {
       </ul>
     </div>
     <div class="confirmed-actions">
-      <a class="btn btn-google" href="${gcalUrl}" target="_blank" rel="noopener noreferrer">Abrir no Google Agenda</a>
+      <a class="btn btn-google" href="${gcalUrl}" target="_blank" rel="noopener noreferrer">Adicionar à minha agenda</a>
+      <a class="btn btn-details" href="${STUDIO_MAPS_URL}" target="_blank" rel="noopener noreferrer">Ver rota no Google Maps</a>
+      <a class="btn btn-secondary" href="https://wa.me/5521973844875?text=Ol%C3%A1%21%20Fiz%20um%20agendamento%20no%20Atelier%20C%C3%ADlios%20e%20gostaria%20de%20tirar%20uma%20d%C3%BAvida." target="_blank" rel="noopener noreferrer">Falar no WhatsApp</a>
     </div>
   `;
 }
 
 
+function setBookingReviewStage(isReview) {
+  bookingReviewStage = isReview;
+  document.getElementById("bookingDateStep")?.classList.toggle("hidden", isReview);
+  document.getElementById("bookingContactStepTitle")?.classList.toggle("hidden", isReview);
+  document.getElementById("bookingContactFields")?.classList.toggle("hidden", isReview);
+  document.getElementById("bookingReviewPanel")?.classList.toggle("hidden", !isReview);
+  document.getElementById("reviewBackBtn")?.classList.toggle("hidden", !isReview);
+  document.getElementById("bookingModalActions")?.classList.toggle("is-review", isReview);
+  document.getElementById("confirmBookingBtn").textContent = isReview ? "Confirmar agendamento" : "Revisar agendamento";
+}
+
+function renderBookingReview(booking) {
+  const rows = [
+    ["Procedimento", booking.proc.name], ["Data", booking.dayLabel],
+    ["Horário", booking.time], ["Duração", booking.proc.durationLabel],
+    ["Valor", formatBRL(booking.proc.price)], ["Endereço", CONFIG.STUDIO_ADDRESS],
+    ["Confirmação", ({ whatsapp: "WhatsApp", email: "E-mail", both: "WhatsApp e e-mail" })[booking.notificationPreference]]
+  ];
+  const summary = document.getElementById("bookingReviewSummary");
+  summary.textContent = "";
+  rows.forEach(([label, value]) => {
+    const row = document.createElement("div"); row.className = "booking-review-item";
+    const name = document.createElement("span"); name.textContent = label;
+    const detail = document.createElement("strong"); detail.textContent = value;
+    row.append(name, detail); summary.appendChild(row);
+  });
+}
 function validateContactField(fieldName) {
   const nameInput = document.getElementById("clientName");
   const phoneInput = document.getElementById("clientPhone");
@@ -618,6 +656,11 @@ async function handleBookingSubmit(event) {
 
   errorEl.classList.add("hidden");
   const day = UPCOMING_DAYS[state.selectedDateIdx];
+  if (!bookingReviewStage) {
+    renderBookingReview({ proc: state.selectedProc, dayLabel: day.weekday + ", " + day.dayMonth, time: state.selectedTime, notificationPreference });
+    setBookingReviewStage(true);
+    return;
+  }
   const normalizedEmail = notificationPreference === "whatsapp" ? "" : clientEmail.toLowerCase();
   const attemptKey = JSON.stringify([
     state.selectedProc.id,
@@ -659,12 +702,13 @@ async function handleBookingSubmit(event) {
     if (apiResult?.status === 409) {
       pendingBookingRequest = null;
       state.selectedTime = null;
+      setBookingReviewStage(false);
       errorEl.textContent = "Esse horário acabou de ser ocupado. Escolha outro horário disponível; seus dados foram preservados.";
       errorEl.classList.remove("hidden");
       await renderSlots();
       return;
     }
-    errorEl.textContent = apiResult?.error || "Não foi possível registrar o agendamento na agenda da profissional.";
+    errorEl.textContent = "Não foi possível concluir a reserva por um problema de conexão. Seus dados foram preservados; tente novamente em instantes.";
     errorEl.classList.remove("hidden");
     return;
   }
@@ -680,19 +724,17 @@ async function handleBookingSubmit(event) {
 
   const gcalUrl = buildGoogleCalendarLink(booking);
   closeBookingModal();
-  renderLastBooking(booking, gcalUrl);
+  renderLastBooking(booking, gcalUrl, apiResult);
   const requestedNotifications = apiResult?.notifications || [];
   const notificationsSent = requestedNotifications.length > 0 &&
     requestedNotifications.every((item) => item.status === "sent");
-  if (!apiResult?.ok) {
-    showToast("Não foi possível confirmar o envio automático. Confira sua conexão e o Google Agenda.");
-  } else if (notificationsSent) {
+  if (notificationsSent) {
     showToast("Agendamento confirmado! Sua confirmação foi enviada.");
   } else {
-    showToast("Agendamento criado, mas uma ou mais confirmações não foram enviadas. Verifique a configuração do canal.");
+    showToast("Agendamento confirmado. Confira o status da notificação na tela.");
   }
   document.getElementById("meusAgendamentos").scrollIntoView({ behavior: "smooth" });
-  window.open(gcalUrl, "_blank", "noopener,noreferrer");
+
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -895,6 +937,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("bookingForm").addEventListener("submit", handleBookingSubmit);
+  document.getElementById("reviewBackBtn")?.addEventListener("click", () => setBookingReviewStage(false));
 
   document.addEventListener("keydown", (event) => {
     if (!activeModalId) return;
