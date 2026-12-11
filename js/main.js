@@ -390,6 +390,51 @@ function renderLastBooking(booking, gcalUrl) {
   `;
 }
 
+
+function validateContactField(fieldName) {
+  const nameInput = document.getElementById("clientName");
+  const phoneInput = document.getElementById("clientPhone");
+  const emailInput = document.getElementById("clientEmail");
+  const preference = document.getElementById("notificationPreference")?.value || "whatsapp";
+  const needsWhatsApp = preference === "whatsapp" || preference === "both";
+  const needsEmail = preference === "email" || preference === "both";
+  const emailValue = state.googleUser?.email || emailInput?.value.trim() || "";
+  let message = "";
+
+  if (fieldName === "clientName" && nameInput.value.trim().length < 3) {
+    message = "Informe seu nome completo (mínimo de 3 caracteres).";
+  } else if (fieldName === "clientPhone" && needsWhatsApp) {
+    const digits = (phoneInput.value || "").replace(/\D/g, "");
+    if (!/^\d{2}9\d{8}$/.test(digits)) {
+      message = "Informe um celular brasileiro válido com DDD (ex.: (21) 99999-9999).";
+    }
+  } else if (fieldName === "clientEmail" && needsEmail &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)) {
+    message = "Informe um endereço de e-mail válido.";
+  }
+
+  const input = fieldName === "clientName" ? nameInput : fieldName === "clientPhone" ? phoneInput : emailInput;
+  const error = document.getElementById(`${fieldName}Error`);
+  if (input && error && input.dataset.touched === "true") {
+    input.setAttribute("aria-invalid", String(Boolean(message)));
+    error.textContent = message;
+    error.classList.toggle("hidden", !message);
+  }
+  return !message;
+}
+
+function validateContactForm() {
+  const fields = ["clientName", "clientPhone", "clientEmail"];
+  const invalid = fields.filter((fieldName) => {
+    const input = document.getElementById(fieldName);
+    if (input) input.dataset.touched = "true";
+    return !validateContactField(fieldName);
+  });
+  if (!invalid.length) return true;
+  document.getElementById(invalid[0])?.focus();
+  return false;
+}
+
 async function handleBookingSubmit(event) {
   event.preventDefault();
 
@@ -410,24 +455,13 @@ async function handleBookingSubmit(event) {
     errorEl.classList.remove("hidden");
     return;
   }
-  if (clientName.length < 3) {
-    errorEl.textContent = "Por favor, informe seu nome completo.";
-    errorEl.classList.remove("hidden");
-    return;
-  }
-  if ((notificationPreference === "whatsapp" || notificationPreference === "both") && digits.length < 10) {
-    errorEl.textContent = "Informe um telefone/WhatsApp válido com DDD.";
-    errorEl.classList.remove("hidden");
-    return;
-  }
   if (!["whatsapp", "email", "both"].includes(notificationPreference)) {
     errorEl.textContent = "Escolha como deseja receber a confirmação.";
     errorEl.classList.remove("hidden");
     return;
   }
-  if ((notificationPreference === "email" || notificationPreference === "both") &&
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)) {
-    errorEl.textContent = "Informe um endereço de e-mail válido para receber a confirmação.";
+  if (!validateContactForm()) {
+    errorEl.textContent = "Revise os campos destacados antes de continuar.";
     errorEl.classList.remove("hidden");
     return;
   }
@@ -668,8 +702,17 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  document.getElementById("clientPhone").addEventListener("input", (event) => {
-    event.target.value = maskPhone(event.target.value);
+  ["clientName", "clientPhone", "clientEmail"].forEach((fieldName) => {
+    const input = document.getElementById(fieldName);
+    if (!input) return;
+    input.addEventListener("blur", () => {
+      input.dataset.touched = "true";
+      validateContactField(fieldName);
+    });
+    input.addEventListener("input", () => {
+      if (fieldName === "clientPhone") input.value = maskPhone(input.value);
+      validateContactField(fieldName);
+    });
   });
 
   document.getElementById("notificationSwitch")?.addEventListener("click", (event) => {
