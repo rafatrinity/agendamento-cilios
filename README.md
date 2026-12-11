@@ -53,3 +53,19 @@ Configure os seguintes segredos/variáveis no serviço Cloud Run (nunca no front
 O template WhatsApp deve ser aprovado pela Meta e conter cinco parâmetros de corpo, nesta ordem: nome da cliente, procedimento, data, horário e endereço do estúdio. O domínio usado em `EMAIL_FROM` precisa estar validado no Resend. Sem as credenciais, o agendamento continua sendo registrado, mas o backend devolve `not_configured` para o canal correspondente.
 
 Após configurar as variáveis, faça novo deploy do serviço Cloud Run. Não coloque tokens ou chaves em arquivos do frontend, no Git ou em variáveis públicas do GitHub Pages.
+
+## Testes automatizados
+
+Os testes das regras críticas usam autenticação e `fetch` mockados. Eles não acessam Google Calendar, WhatsApp ou e-mail reais e não exigem credenciais.
+
+```bash
+# Backend: catálogo, expediente, conflito, duplicidade e notificações
+cd backend
+npm test
+
+# Frontend: disponibilidade real e tratamento de conflito
+cd ..
+node --test tests/frontend-availability.test.mjs
+```
+
+O workflow `.github/workflows/test.yml` executa as duas suítes em pull requests e em pushes para `master`.
