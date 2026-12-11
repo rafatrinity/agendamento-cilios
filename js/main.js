@@ -700,6 +700,12 @@ async function handleBookingSubmit(event) {
     if (apiResult?.status === 409) {
       pendingBookingRequest = null;
       state.selectedTime = null;
+      bookingReviewStage = false;
+      document.getElementById("bookingDateStep")?.classList.remove("hidden");
+      document.getElementById("bookingContactFields")?.classList.remove("hidden");
+      document.getElementById("bookingReviewPanel")?.classList.add("hidden");
+      document.getElementById("reviewBackBtn")?.classList.add("hidden");
+      document.getElementById("confirmBookingBtn").textContent = "Revisar agendamento";
       errorEl.textContent = "Esse horário acabou de ser ocupado. Escolha outro horário disponível; seus dados foram preservados.";
       errorEl.classList.remove("hidden");
       await renderSlots();
