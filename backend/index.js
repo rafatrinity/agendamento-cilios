@@ -180,12 +180,12 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
   }
 
   const rawClientPhone = String(data.clientPhone || "").trim();
-  const rawPhoneDigits = rawClientPhone.replace(/\\D/g, "");
+  const rawPhoneDigits = rawClientPhone.replace(/\D/g, "");
   const phoneDigits = rawPhoneDigits.length === 13 && rawPhoneDigits.startsWith("55")
     ? rawPhoneDigits.slice(2)
     : rawPhoneDigits;
   if ((notificationPreference === "whatsapp" || notificationPreference === "both") &&
-      !/^\\d{2}9\\d{8}$/.test(phoneDigits)) {
+      !/^\d{2}9\d{8}$/.test(phoneDigits)) {
     return { ok: false, status: 400, error: "Informe um celular brasileiro válido com DDD." };
   }
   const clientPhone = phoneDigits;
