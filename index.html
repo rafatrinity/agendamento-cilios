@@ -246,6 +246,10 @@
       </div>
       <div class="modal-body details-modal-body">
         <p id="detailsDescription" class="details-description"></p>
+        <div class="details-price-duration" aria-label="Valor e duração do procedimento">
+          <div><span>Valor</span><strong id="detailsPrice"></strong></div>
+          <div><span>Duração</span><strong id="detailsDuration"></strong></div>
+        </div>
         <div class="details-info-grid">
           <div><span>Indicado para</span><strong id="detailsIndication"></strong></div>
           <div><span>Durabilidade média</span><strong id="detailsRetention"></strong></div>
@@ -289,6 +293,7 @@
               <p>Selecione uma data e um dos horários disponíveis.</p>
             </div>
           </div>
+          <p id="bookingSelectionNotice" class="booking-selection-notice hidden" role="status" aria-live="polite"></p>
           <div class="calendar-toolbar">
             <button id="calendarPrevBtn" class="calendar-nav-btn" type="button" aria-label="Ver datas anteriores">‹</button>
             <span id="calendarRange" class="calendar-range"></span>
