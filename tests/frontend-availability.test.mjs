@@ -202,3 +202,22 @@ test("detalhes mostram preço e duração e horário selecionado é anunciado", 
   assert.match(mainSource, /button\.setAttribute\("aria-label"/);
   assert.doesNotMatch(mainSource, /timeline-slot-badge" aria-hidden="true"/);
 });
+
+
+test("layout responsivo preserva grade desktop, coluna mobile e alvos de toque", async () => {
+  const [indexSource, styleSource] = await Promise.all([
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+    readFile(new URL("../styles.css", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(indexSource, /href="#estudio">Localização<\/a>/);
+  assert.match(styleSource, /--anchor-offset:\s*132px/);
+  assert.match(styleSource, /scroll-padding-top:\s*var\(--anchor-offset\)/);
+  assert.match(styleSource, /\.hero-visual\s*\{[^}]*padding:\s*0 0 116px 22px/s);
+  assert.match(styleSource, /\.procedure-grid\s*\{[^}]*grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/s);
+  assert.match(styleSource, /@media \(max-width: 520px\)[\s\S]*?\.procedure-grid\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\)/);
+  assert.match(styleSource, /\.nav-links a\s*\{[^}]*min-height:\s*44px/s);
+  assert.match(styleSource, /\.filter-btn\s*\{[^}]*min-height:\s*44px/s);
+  assert.match(styleSource, /\.product-actions \.btn\s*\{[^}]*min-height:\s*44px/s);
+  assert.match(styleSource, /\.product-desc\s*\{\s*min-height:\s*0/);
+});
