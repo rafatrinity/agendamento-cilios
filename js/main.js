@@ -349,6 +349,8 @@ export async function renderSlots() {
 
   if (unavailable.size === BASE_SLOTS.length) {
     setNextAvailableStatus("Nenhum horário disponível nesta data. Use “Próximo horário disponível” ou escolha outra data nos próximos 30 dias.");
+  } else if (document.getElementById("nextAvailableStatus")?.textContent.startsWith("Nenhum horário disponível nesta data.")) {
+    setNextAvailableStatus("");
   }
 
   setAvailabilityStatus("ready");
@@ -790,6 +792,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!chip) return;
     state.selectedDateIdx = Number(chip.dataset.dateIdx);
     state.selectedTime = null;
+    setNextAvailableStatus("");
     renderDates();
     renderSlots();
   });
