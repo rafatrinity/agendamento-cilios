@@ -223,3 +223,17 @@ test("layout responsivo preserva grade desktop, coluna mobile e alvos de toque",
   assert.match(styleSource, /\.card-mode-btn\s*\{[^}]*min-height:\s*44px/s);
   assert.doesNotMatch(styleSource, /scroll-margin-top:\s*var\(--anchor-offset\)/);
 });
+
+
+test("revisão oculta etapa de dados e distribui as três ações", async () => {
+  const [indexSource, mainSource, styleSource] = await Promise.all([
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../styles.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(indexSource, /id="bookingContactStepTitle"/);
+  assert.match(indexSource, /id="bookingModalActions"/);
+  assert.match(mainSource, /bookingContactStepTitle.*classList\.toggle\("hidden", isReview\)/);
+  assert.match(mainSource, /bookingModalActions.*classList\.toggle\("is-review", isReview\)/);
+  assert.match(styleSource, /\.modal-actions\.is-review\s*\{[^}]*grid-template-columns:[^}]*1\.2fr/s);
+});

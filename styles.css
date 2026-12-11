@@ -3073,3 +3073,12 @@ img {
     text-align: left;
   }
 }
+
+#bookingModal .modal-actions.is-review {
+  grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1.2fr);
+}
+@media (max-width: 600px) {
+  #bookingModal .modal-actions.is-review {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

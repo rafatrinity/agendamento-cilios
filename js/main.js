@@ -433,12 +433,7 @@ function closeDetailsModal() { closeActiveModal("procedureDetailsModal"); }
 function openBookingModal(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId);
   if (!proc) return;
-  bookingReviewStage = false;
-  document.getElementById("bookingDateStep")?.classList.remove("hidden");
-  document.getElementById("bookingContactFields")?.classList.remove("hidden");
-  document.getElementById("bookingReviewPanel")?.classList.add("hidden");
-  document.getElementById("reviewBackBtn")?.classList.add("hidden");
-  document.getElementById("confirmBookingBtn").textContent = "Revisar agendamento";
+  setBookingReviewStage(false);
   const previousProc = state.selectedProc;
   const changedProcedure = Boolean(previousProc && previousProc.id !== proc.id);
   const hadPreviousTemporalChoice = state.selectedTime !== null || state.selectedDateIdx !== 0;
@@ -554,6 +549,17 @@ function renderLastBooking(booking, gcalUrl, apiResult) {
 }
 
 
+function setBookingReviewStage(isReview) {
+  bookingReviewStage = isReview;
+  document.getElementById("bookingDateStep")?.classList.toggle("hidden", isReview);
+  document.getElementById("bookingContactStepTitle")?.classList.toggle("hidden", isReview);
+  document.getElementById("bookingContactFields")?.classList.toggle("hidden", isReview);
+  document.getElementById("bookingReviewPanel")?.classList.toggle("hidden", !isReview);
+  document.getElementById("reviewBackBtn")?.classList.toggle("hidden", !isReview);
+  document.getElementById("bookingModalActions")?.classList.toggle("is-review", isReview);
+  document.getElementById("confirmBookingBtn").textContent = isReview ? "Confirmar agendamento" : "Revisar agendamento";
+}
+
 function renderBookingReview(booking) {
   const rows = [
     ["Procedimento", booking.proc.name], ["Data", booking.dayLabel],
@@ -652,12 +658,7 @@ async function handleBookingSubmit(event) {
   const day = UPCOMING_DAYS[state.selectedDateIdx];
   if (!bookingReviewStage) {
     renderBookingReview({ proc: state.selectedProc, dayLabel: day.weekday + ", " + day.dayMonth, time: state.selectedTime, notificationPreference });
-    bookingReviewStage = true;
-    document.getElementById("bookingDateStep")?.classList.add("hidden");
-    document.getElementById("bookingContactFields")?.classList.add("hidden");
-    document.getElementById("bookingReviewPanel")?.classList.remove("hidden");
-    document.getElementById("reviewBackBtn")?.classList.remove("hidden");
-    document.getElementById("confirmBookingBtn").textContent = "Confirmar agendamento";
+    setBookingReviewStage(true);
     return;
   }
   const normalizedEmail = notificationPreference === "whatsapp" ? "" : clientEmail.toLowerCase();
@@ -701,12 +702,7 @@ async function handleBookingSubmit(event) {
     if (apiResult?.status === 409) {
       pendingBookingRequest = null;
       state.selectedTime = null;
-      bookingReviewStage = false;
-      document.getElementById("bookingDateStep")?.classList.remove("hidden");
-      document.getElementById("bookingContactFields")?.classList.remove("hidden");
-      document.getElementById("bookingReviewPanel")?.classList.add("hidden");
-      document.getElementById("reviewBackBtn")?.classList.add("hidden");
-      document.getElementById("confirmBookingBtn").textContent = "Revisar agendamento";
+      setBookingReviewStage(false);
       errorEl.textContent = "Esse horário acabou de ser ocupado. Escolha outro horário disponível; seus dados foram preservados.";
       errorEl.classList.remove("hidden");
       await renderSlots();
@@ -941,14 +937,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("bookingForm").addEventListener("submit", handleBookingSubmit);
-  document.getElementById("reviewBackBtn")?.addEventListener("click", () => {
-    bookingReviewStage = false;
-    document.getElementById("bookingDateStep")?.classList.remove("hidden");
-    document.getElementById("bookingContactFields")?.classList.remove("hidden");
-    document.getElementById("bookingReviewPanel")?.classList.add("hidden");
-    document.getElementById("reviewBackBtn")?.classList.add("hidden");
-    document.getElementById("confirmBookingBtn").textContent = "Revisar agendamento";
-  });
+  document.getElementById("reviewBackBtn")?.addEventListener("click", () => setBookingReviewStage(false));
 
   document.addEventListener("keydown", (event) => {
     if (!activeModalId) return;
