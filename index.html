@@ -4,7 +4,80 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#faf7f4" />
-  <meta name="description" content="Atelier Cílios — lash design e agendamento online em Icaraí, Niterói." />
+  <meta name="description" content="Atelier Cílios — lash design e agendamento online em Engenho do Mato, Niterói." />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="canonical" href="https://rafatrinity.github.io/agendamento-cilios/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Atelier Cílios — Lash Design &amp; Estética" />
+  <meta property="og:description" content="Atelier Cílios — lash design e agendamento online em Engenho do Mato, Niterói." />
+  <meta property="og:url" content="https://rafatrinity.github.io/agendamento-cilios/" />
+  <meta property="og:image" content="https://rafatrinity.github.io/agendamento-cilios/images/volume-brasileiro.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Atelier Cílios — Lash Design &amp; Estética" />
+  <meta name="twitter:description" content="Atelier Cílios — lash design e agendamento online em Engenho do Mato, Niterói." />
+  <meta name="twitter:image" content="https://rafatrinity.github.io/agendamento-cilios/images/volume-brasileiro.jpg" />
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BeautySalon",
+      "name": "Atelier Cílios",
+      "description": "Atelier Cílios — lash design e agendamento online em Engenho do Mato, Niterói.",
+      "url": "https://rafatrinity.github.io/agendamento-cilios/",
+      "priceRange": "R$ 100 - R$ 230",
+      "address": {
+        "@type": "PostalAddress",
+        "streetAddress": "RG Mall - Engenho do Mato, Região Oceânica",
+        "addressLocality": "Niterói",
+        "addressRegion": "RJ",
+        "addressCountry": "BR"
+      },
+      "openingHoursSpecification": [
+        {
+          "@type": "OpeningHoursSpecification",
+          "dayOfWeek": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday"
+          ],
+          "opens": "09:00",
+          "closes": "19:00"
+        }
+      ],
+      "hasOfferCatalog": {
+        "@type": "OfferCatalog",
+        "name": "Extensão de Cílios",
+        "itemListElement": [
+          {
+            "@type": "Offer",
+            "itemOffered": { "@type": "Service", "name": "Fio a Fio Clássico" },
+            "price": "150",
+            "priceCurrency": "BRL"
+          },
+          {
+            "@type": "Offer",
+            "itemOffered": { "@type": "Service", "name": "Volume Brasileiro" },
+            "price": "180",
+            "priceCurrency": "BRL"
+          },
+          {
+            "@type": "Offer",
+            "itemOffered": { "@type": "Service", "name": "Volume Egípcio" },
+            "price": "200",
+            "priceCurrency": "BRL"
+          },
+          {
+            "@type": "Offer",
+            "itemOffered": { "@type": "Service", "name": "Volume Russo" },
+            "price": "230",
+            "priceCurrency": "BRL"
+          }
+        ]
+      }
+    }
+  </script>
   <title>Atelier Cílios — Lash Design &amp; Estética</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -92,7 +165,10 @@
 
         <div class="hero-visual">
           <div class="hero-image-frame">
-            <img src="images/volume-brasileiro.jpg" alt="Detalhe de extensão de cílios com acabamento delicado" fetchpriority="high" />
+            <picture>
+              <source type="image/webp" srcset="images/volume-brasileiro-400.webp 400w, images/volume-brasileiro-800.webp 800w, images/volume-brasileiro-1152.webp 1152w" sizes="(max-width: 768px) 92vw, 540px" />
+              <img src="images/volume-brasileiro.jpg" width="1152" height="864" alt="Detalhe de extensão de cílios com acabamento delicado" fetchpriority="high" />
+            </picture>
             <div class="hero-image-shade" aria-hidden="true"></div>
             <div class="image-caption">
               <span>Beleza nos detalhes</span>
@@ -277,7 +353,7 @@
 
       <div class="modal-body">
         <div class="selected-summary">
-          <img id="modalThumb" src="" alt="" />
+          <picture><source id="modalThumbWebp" type="image/webp" srcset="" /><img id="modalThumb" src="" alt="" width="74" height="57" /></picture>
           <div class="selected-info">
             <strong id="modalProcName"></strong>
             <span id="modalProcMeta"></span>

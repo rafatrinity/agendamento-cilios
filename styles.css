@@ -472,6 +472,17 @@ img {
   object-position: center;
 }
 
+.hero-image-frame picture,
+.product-media picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.selected-summary picture {
+  flex-shrink: 0;
+}
+
 .hero-image-shade {
   position: absolute;
   inset: 35% 0 0;
