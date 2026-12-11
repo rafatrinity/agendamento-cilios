@@ -4,6 +4,8 @@ export const CONFIG = {
   STUDIO_NAME: "Atelier Cílios",
   STUDIO_ADDRESS: "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ",
   FREEBUSY_API_URL: "https://agendamento-cilios-freebusy-72i374rkrq-rj.a.run.app",
+  BOOKING_WINDOW_DAYS: 30,
+  MIN_BOOKING_LEAD_MINUTES: 60,
   SCOPES: "https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email"
 };
 
@@ -100,32 +102,74 @@ export const PROCEDURES = [
 
 export const BASE_SLOTS = ["09:00", "10:30", "13:30", "15:30", "17:30"];
 
+export const BOOKING_RULES = Object.freeze({
+  timeZone: "America/Sao_Paulo",
+  openMinutes: 9 * 60,
+  closeMinutes: 19 * 60
+});
+
 export function formatBRL(value) {
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
-export function getUpcomingDays(count = 5) {
-  const days = [];
-  const base = new Date();
-  let added = 0;
-  let offset = 0;
-  while (added < count) {
-    const d = new Date(base);
-    d.setDate(base.getDate() + offset);
-    if (d.getDay() !== 0) {
-      days.push({
-        offset: added,
-        dateObj: d,
-        iso: d.toISOString().split("T")[0],
-        weekday: d.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", ""),
-        dayMonth: d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })
-      });
-      added++;
-    }
-    offset++;
+function timeToMinutes(time) {
+  const [hour, minute] = String(time).split(":").map(Number);
+  return hour * 60 + minute;
+}
+
+export function getSlotUnavailableReason(dateIso, time, durationMin, nowMs = Date.now()) {
+  const startMinutes = timeToMinutes(time);
+  const endMinutes = startMinutes + durationMin;
+
+  if (startMinutes < BOOKING_RULES.openMinutes || endMinutes > BOOKING_RULES.closeMinutes) {
+    return "closing";
   }
+
+
+  const startMs = Date.parse(`${dateIso}T${time}:00-03:00`);
+  if (!Number.isFinite(startMs) || startMs <= nowMs) return "past";
+  if (startMs < nowMs + CONFIG.MIN_BOOKING_LEAD_MINUTES * 60_000) return "lead";
+  return null;
+}
+
+export function getUpcomingDays(windowDays = CONFIG.BOOKING_WINDOW_DAYS, now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: BOOKING_RULES.timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(now);
+  const values = Object.fromEntries(parts.map((part) => [part.type, Number(part.value)]));
+  const days = [];
+
+  for (let offset = 0; offset <= windowDays; offset += 1) {
+    // Meio-dia UTC mantém o dia civil estável ao formatar os rótulos.
+    const date = new Date(Date.UTC(values.year, values.month - 1, values.day + offset, 12));
+    if (date.getUTCDay() === 0) continue;
+
+    const iso = [
+      date.getUTCFullYear(),
+      String(date.getUTCMonth() + 1).padStart(2, "0"),
+      String(date.getUTCDate()).padStart(2, "0")
+    ].join("-");
+
+    days.push({
+      offset,
+      dateObj: date,
+      iso,
+      weekday: date.toLocaleDateString("pt-BR", { weekday: "short", timeZone: "UTC" }).replace(".", ""),
+      dayMonth: date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "UTC" }),
+      fullLabel: date.toLocaleDateString("pt-BR", {
+        weekday: "long",
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC"
+      })
+    });
+  }
+
   return days;
 }
 
-export const UPCOMING_DAYS = getUpcomingDays(5);
-
+export const UPCOMING_DAYS = getUpcomingDays();

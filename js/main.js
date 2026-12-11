@@ -1,4 +1,4 @@
-import { CONFIG, PROCEDURES, BASE_SLOTS, UPCOMING_DAYS, formatBRL } from "./data.js";
+import { CONFIG, PROCEDURES, BASE_SLOTS, UPCOMING_DAYS, formatBRL, getSlotUnavailableReason } from "./data.js";
 import { state } from "./state.js";
 import { showToast, maskPhone } from "./ui.js";
 import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI } from "./api.js";
@@ -166,12 +166,96 @@ function renderCatalog() {
 
 function renderDates() {
   const strip = document.getElementById("dateStrip");
+  if (!strip) return;
   strip.innerHTML = UPCOMING_DAYS.map((day, idx) => `
-    <button class="date-chip ${idx === state.selectedDateIdx ? "active" : ""}" type="button" data-date-idx="${idx}" aria-pressed="${idx === state.selectedDateIdx}">
+    <button class="date-chip ${idx === state.selectedDateIdx ? "active" : ""}" type="button" data-date-idx="${idx}" aria-pressed="${idx === state.selectedDateIdx}" aria-label="${day.fullLabel}">
       <span>${day.weekday}</span>
       <strong>${day.dayMonth}</strong>
     </button>
   `).join("");
+
+  const range = document.getElementById("calendarRange");
+  if (range && UPCOMING_DAYS.length) {
+    range.textContent = `${UPCOMING_DAYS[0].dayMonth} a ${UPCOMING_DAYS.at(-1).dayMonth} · próximos ${CONFIG.BOOKING_WINDOW_DAYS} dias`;
+  }
+  updateCalendarNav();
+}
+
+function updateCalendarNav() {
+  const strip = document.getElementById("dateStrip");
+  const prev = document.getElementById("calendarPrevBtn");
+  const next = document.getElementById("calendarNextBtn");
+  if (!strip || !prev || !next) return;
+  const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
+  prev.disabled = strip.scrollLeft <= 1;
+  next.disabled = strip.scrollLeft >= maxScroll - 1;
+}
+
+function scrollCalendar(direction) {
+  const strip = document.getElementById("dateStrip");
+  if (!strip) return;
+  strip.scrollBy({ left: direction * Math.max(220, strip.clientWidth * 0.8), behavior: "smooth" });
+}
+
+function setNextAvailableStatus(message) {
+  const status = document.getElementById("nextAvailableStatus");
+  if (status) status.textContent = message;
+}
+
+let nextAvailableSearchId = 0;
+
+async function findNextAvailableSlot() {
+  const button = document.getElementById("nextAvailableBtn");
+  const proc = state.selectedProc;
+  if (!button || !proc || button.disabled) return;
+
+  const searchId = ++nextAvailableSearchId;
+  button.disabled = true;
+  button.textContent = "Procurando...";
+  setNextAvailableStatus("Consultando a agenda nos próximos 30 dias...");
+
+  try {
+    for (let idx = 0; idx < UPCOMING_DAYS.length; idx += 1) {
+      const day = UPCOMING_DAYS[idx];
+      const candidateTimes = BASE_SLOTS.filter((time) =>
+        !getSlotUnavailableReason(day.iso, time, proc.durationMin)
+      );
+      if (!candidateTimes.length) continue;
+
+      const intervals = await fetchProBusyIntervals(day.iso);
+      if (searchId !== nextAvailableSearchId || state.selectedProc !== proc) return;
+
+      const time = candidateTimes.find((candidate) =>
+        !hasBusyOverlap(day.iso, candidate, proc.durationMin, intervals) &&
+        !state.bookings.some((booking) => booking.dateIso === day.iso && booking.time === candidate)
+      );
+      if (!time) continue;
+
+      state.selectedDateIdx = idx;
+      state.selectedTime = time;
+      renderDates();
+      document.querySelector(`[data-date-idx="${idx}"]`)?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+        inline: "center"
+      });
+      await renderSlots();
+      if (searchId !== nextAvailableSearchId) return;
+      setNextAvailableStatus(`Próximo horário disponível: ${day.fullLabel}, às ${time}.`);
+      return;
+    }
+
+    setNextAvailableStatus("Não há horários disponíveis nos próximos 30 dias para este procedimento. Tente novamente mais tarde ou fale com o estúdio pelos canais oficiais.");
+  } catch {
+    if (searchId === nextAvailableSearchId) {
+      setNextAvailableStatus("Não foi possível concluir a busca na agenda. Tente novamente em alguns instantes.");
+    }
+  } finally {
+    if (searchId === nextAvailableSearchId) {
+      button.disabled = false;
+      button.textContent = "Próximo horário disponível";
+    }
+  }
 }
 
 let availabilityRequestId = 0;
@@ -225,31 +309,48 @@ export async function renderSlots() {
     return;
   }
 
-  const proBusy = new Set();
+  const unavailable = new Map();
+  const reasonLabels = {
+    past: "Horário passado",
+    lead: "Antecedência mínima",
+    closing: "Ultrapassa o fechamento",
+    busy: "Indisponível"
+  };
   BASE_SLOTS.forEach((time) => {
-    if (hasBusyOverlap(day.iso, time, durationMin, intervals)) proBusy.add(time);
+    const reason = getSlotUnavailableReason(day.iso, time, durationMin);
+    if (reason) unavailable.set(time, reasonLabels[reason]);
+    else if (hasBusyOverlap(day.iso, time, durationMin, intervals)) unavailable.set(time, reasonLabels.busy);
   });
 
   state.bookings.forEach((booking) => {
-    if (booking.dateIso === day.iso) proBusy.add(booking.time);
+    if (booking.dateIso === day.iso && !unavailable.has(booking.time)) {
+      unavailable.set(booking.time, reasonLabels.busy);
+    }
   });
 
-  if (state.selectedTime && proBusy.has(state.selectedTime)) {
+  if (state.selectedTime && unavailable.has(state.selectedTime)) {
     state.selectedTime = null;
   }
 
   grid.innerHTML = BASE_SLOTS.map((time) => {
-    const disabled = proBusy.has(time);
-    const label = disabled ? "Indisponível" : "Disponível";
+    const disabled = unavailable.has(time);
+    const label = disabled ? unavailable.get(time) : "Disponível";
+    const badge = disabled ? "Indisponível" : state.selectedTime === time ? "Selecionado" : "Selecionar";
     const isActive = !disabled && state.selectedTime === time;
 
     return `
-      <button class="slot-btn ${isActive ? "active" : ""}" type="button" data-time="${time}" ${disabled ? "disabled" : ""} aria-pressed="${isActive}">
+      <button class="slot-btn ${isActive ? "active" : ""}" type="button" data-time="${time}" data-status-label="${label}" data-badge-label="${badge}" ${disabled ? "disabled" : ""} aria-pressed="${isActive}">
         ${time}
         <small>${label}</small>
       </button>
     `;
   }).join("");
+
+  if (unavailable.size === BASE_SLOTS.length) {
+    setNextAvailableStatus("Nenhum horário disponível nesta data. Use “Próximo horário disponível” ou escolha outra data nos próximos 30 dias.");
+  } else if (document.getElementById("nextAvailableStatus")?.textContent.startsWith("Nenhum horário disponível nesta data.")) {
+    setNextAvailableStatus("");
+  }
 
   setAvailabilityStatus("ready");
   applyTimelineLayout();
@@ -307,6 +408,8 @@ function openBookingModal(procId) {
   closeDetailsModal();
   state.selectedProc = proc;
   state.selectedTime = null;
+  nextAvailableSearchId += 1;
+  setNextAvailableStatus("");
   pendingBookingRequest = null;
   document.getElementById("formError").classList.add("hidden");
 
@@ -323,6 +426,7 @@ function openBookingModal(procId) {
 }
 
 function closeBookingModal() {
+  nextAvailableSearchId += 1;
   pendingBookingRequest = null;
   document.getElementById("bookingModal").classList.add("hidden");
 }
@@ -687,9 +791,15 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!chip) return;
     state.selectedDateIdx = Number(chip.dataset.dateIdx);
     state.selectedTime = null;
+    setNextAvailableStatus("");
     renderDates();
     renderSlots();
   });
+
+  document.getElementById("calendarPrevBtn")?.addEventListener("click", () => scrollCalendar(-1));
+  document.getElementById("calendarNextBtn")?.addEventListener("click", () => scrollCalendar(1));
+  document.getElementById("dateStrip")?.addEventListener("scroll", updateCalendarNav, { passive: true });
+  document.getElementById("nextAvailableBtn")?.addEventListener("click", findNextAvailableSlot);
 
   document.getElementById("slotGrid").addEventListener("click", (event) => {
     if (event.target.closest('[data-action="retry-availability"]')) {
@@ -788,8 +898,8 @@ function applyTimelineLayout() {
     const isActive = button.classList.contains("active");
 
     button.innerHTML = `
-      <span class="timeline-slot-status">${isDisabled ? "Indisponível" : "Disponível"}</span>
-      <span class="timeline-slot-badge" aria-hidden="true">${isDisabled ? "Ocupado" : isActive ? "Selecionado" : "Selecionar"}</span>
+      <span class="timeline-slot-status">${button.dataset.statusLabel || (isDisabled ? "Indisponível" : "Disponível")}</span>
+      <span class="timeline-slot-badge" aria-hidden="true">${button.dataset.badgeLabel || (isDisabled ? "Indisponível" : isActive ? "Selecionado" : "Selecionar")}</span>
     `;
 
     const row = document.createElement("div");

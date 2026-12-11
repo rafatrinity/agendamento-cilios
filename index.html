@@ -289,7 +289,14 @@
               <p>Selecione uma data e um dos horários disponíveis.</p>
             </div>
           </div>
-          <div id="dateStrip" class="date-strip" aria-label="Selecionar data"></div>
+          <div class="calendar-toolbar">
+            <button id="calendarPrevBtn" class="calendar-nav-btn" type="button" aria-label="Ver datas anteriores">‹</button>
+            <span id="calendarRange" class="calendar-range"></span>
+            <button id="calendarNextBtn" class="calendar-nav-btn" type="button" aria-label="Ver datas seguintes">›</button>
+          </div>
+          <div id="dateStrip" class="date-strip" aria-label="Selecionar data nos próximos 30 dias"></div>
+          <button id="nextAvailableBtn" class="btn btn-details next-available-btn" type="button">Próximo horário disponível</button>
+          <p id="nextAvailableStatus" class="next-available-status" role="status" aria-live="polite"></p>
           <div id="slotGrid" class="slot-grid" aria-label="Selecionar horário"></div>
         </div>
 

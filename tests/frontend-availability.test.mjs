@@ -9,6 +9,7 @@ import {
 } from "../js/api.js";
 import { state } from "../js/state.js";
 import { maskPhone } from "../js/ui.js";
+import { getUpcomingDays, getSlotUnavailableReason } from "../js/data.js";
 
 const originalFetch = globalThis.fetch;
 
@@ -126,4 +127,39 @@ test("troca de canal revalida telefone e e-mail já tocados", async () => {
   assert.match(updateFields, /\["clientPhone", "clientEmail"\]/);
   assert.match(updateFields, /dataset\.touched === "true"/);
   assert.match(updateFields, /validateContactField\(fieldName\)/);
+});
+
+test("calendário cobre 30 dias em America/Sao_Paulo sem domingos nem virada UTC", () => {
+  // 02:30 UTC ainda é 23:30 do dia anterior em São Paulo.
+  const days = getUpcomingDays(30, new Date("2026-12-11T02:30:00Z"));
+
+  assert.equal(days[0].iso, "2026-12-10");
+  assert.equal(days.at(-1).iso, "2027-01-09");
+  assert.equal(days.length, 27);
+  assert.ok(days.every((day) => day.dateObj.getUTCDay() !== 0));
+});
+
+test("frontend bloqueia passado, antecedência e fechamento sem pausa fixa", () => {
+  const now = Date.parse("2026-12-10T08:30:00-03:00");
+
+  assert.equal(getSlotUnavailableReason("2026-12-10", "09:00", 60, now), "lead");
+  assert.equal(getSlotUnavailableReason("2026-12-10", "09:30", 60, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "10:30", 90, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "10:30", 120, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "10:30", 150, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "17:30", 90, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "17:30", 150, now), "closing");
+});
+
+test("interface oferece navegação de 30 dias e busca do próximo horário", async () => {
+  const [indexSource, mainSource] = await Promise.all([
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(indexSource, /id="calendarPrevBtn"/);
+  assert.match(indexSource, /id="calendarNextBtn"/);
+  assert.match(indexSource, /id="nextAvailableBtn"/);
+  assert.match(mainSource, /async function findNextAvailableSlot/);
+  assert.match(mainSource, /Não há horários disponíveis nos próximos 30 dias/);
 });
