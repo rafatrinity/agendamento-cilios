@@ -3023,3 +3023,53 @@ img {
 .booking-selection-notice { margin: 0; padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 0 10px 10px 0; color: var(--text-muted); background: var(--surface-soft); font-size: .76rem; line-height: 1.5; }
 .modal-backdrop[role="dialog"] :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (max-width: 520px) { .details-price-duration { gap: 8px; } .details-price-duration > div { padding: 12px; } }
+
+
+/* Booking review and post-confirmation states */
+.booking-review-panel {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+  border: 1px solid var(--border, #e7ddd5);
+  border-radius: 16px;
+  background: var(--surface, #fff);
+}
+.booking-review-summary {
+  display: grid;
+  border-top: 1px solid var(--border, #e7ddd5);
+}
+.booking-review-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border, #e7ddd5);
+}
+.booking-review-item span {
+  color: var(--text-muted);
+  font-size: .82rem;
+}
+.booking-review-item strong {
+  max-width: 62%;
+  text-align: right;
+  font-size: .88rem;
+}
+.booking-notification-status {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg, #faf7f4);
+  color: var(--text);
+  font-size: .9rem;
+}
+@media (max-width: 600px) {
+  .booking-review-item {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .booking-review-item strong {
+    max-width: 100%;
+    text-align: left;
+  }
+}
