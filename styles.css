@@ -3007,3 +3007,13 @@ img {
   border-color: #a33f35;
   box-shadow: 0 0 0 2px rgb(163 63 53 / 10%);
 }
+
+/* Issue #25 — foco, rolagem e estados dos modais. */
+.consult-floating-widget.is-modal-open { display: none; }
+.details-price-duration { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.details-price-duration > div { display: grid; gap: 5px; padding: 15px 17px; border: 1px solid var(--border); border-radius: 16px; background: #faf7f4; }
+.details-price-duration span { color: var(--text-muted); font-size: .7rem; font-weight: 600; }
+.details-price-duration strong { color: var(--text); font-size: .95rem; }
+.booking-selection-notice { margin: 0; padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 0 10px 10px 0; color: var(--text-muted); background: var(--surface-soft); font-size: .76rem; line-height: 1.5; }
+.modal-backdrop[role="dialog"] :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 520px) { .details-price-duration { gap: 8px; } .details-price-duration > div { padding: 12px; } }
