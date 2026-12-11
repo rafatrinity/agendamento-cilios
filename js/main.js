@@ -339,7 +339,7 @@ export async function renderSlots() {
     const isActive = !disabled && state.selectedTime === time;
 
     return `
-      <button class="slot-btn ${isActive ? "active" : ""}" type="button" data-time="${time}" data-status-label="${label}" data-badge-label="${badge}" ${disabled ? "disabled" : ""} aria-pressed="${isActive}">
+      <button class="slot-btn ${isActive ? "active" : ""}" type="button" data-time="${time}" data-status-label="${label}" data-badge-label="${badge}" ${disabled ? "disabled" : ""} aria-label="${time}, ${isActive ? "Selecionado" : label}" aria-pressed="${isActive}">
         ${time}
         <small>${label}</small>
       </button>
@@ -382,10 +382,38 @@ function chooseRecommendation(procId) {
   }
 }
 
+let activeModalId = null;
+let modalReturnFocus = null;
+const MODAL_FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function showModal(modalId) {
+  const modal = document.getElementById(modalId);
+  if (!modal) return;
+  if (!activeModalId) modalReturnFocus = document.activeElement;
+  if (activeModalId && activeModalId !== modalId) document.getElementById(activeModalId)?.classList.add("hidden");
+  activeModalId = modalId;
+  modal.classList.remove("hidden");
+  document.getElementById("consultFloatingWidget")?.classList.add("is-modal-open");
+  const body = modal.querySelector(".modal-body");
+  if (body) body.scrollTop = 0;
+  const initialFocus = modal.querySelector("[data-modal-initial-focus]") || modal.querySelector(".modal-header .icon-close") || modal.querySelector(MODAL_FOCUSABLE_SELECTOR);
+  requestAnimationFrame(() => initialFocus?.focus());
+}
+
+function closeActiveModal(expectedModalId = null) {
+  if (!activeModalId || (expectedModalId && activeModalId !== expectedModalId)) return;
+  document.getElementById(activeModalId)?.classList.add("hidden");
+  activeModalId = null;
+  const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
+  if (!anotherModalIsOpen) document.getElementById("consultFloatingWidget")?.classList.remove("is-modal-open");
+  const target = modalReturnFocus;
+  modalReturnFocus = null;
+  if (target?.isConnected && !target.closest(".hidden")) requestAnimationFrame(() => target.focus());
+}
+
 function openDetailsModal(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId);
   if (!proc) return;
-
   const presentation = getPresentation(proc);
   document.getElementById("detailsBadge").textContent = proc.badge;
   document.getElementById("detailsTitle").textContent = proc.name;
@@ -393,42 +421,46 @@ function openDetailsModal(procId) {
   document.getElementById("detailsIndication").textContent = presentation.indication;
   document.getElementById("detailsRetention").textContent = presentation.retention;
   document.getElementById("detailsMaintenance").textContent = presentation.maintenance;
+  document.getElementById("detailsPrice").textContent = formatBRL(proc.price);
+  document.getElementById("detailsDuration").textContent = proc.durationLabel;
   document.getElementById("detailsBookBtn").dataset.procId = proc.id;
-  document.getElementById("procedureDetailsModal").classList.remove("hidden");
+  showModal("procedureDetailsModal");
 }
 
-function closeDetailsModal() {
-  document.getElementById("procedureDetailsModal").classList.add("hidden");
-}
+function closeDetailsModal() { closeActiveModal("procedureDetailsModal"); }
 
 function openBookingModal(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId);
   if (!proc) return;
-
-  closeDetailsModal();
+  const previousProc = state.selectedProc;
+  const changedProcedure = Boolean(previousProc && previousProc.id !== proc.id);
   state.selectedProc = proc;
+  state.selectedDateIdx = 0;
   state.selectedTime = null;
   nextAvailableSearchId += 1;
   setNextAvailableStatus("");
   pendingBookingRequest = null;
   document.getElementById("formError").classList.add("hidden");
-
+  const notice = document.getElementById("bookingSelectionNotice");
+  if (notice) {
+    notice.textContent = changedProcedure ? "Você mudou de procedimento. Escolha novamente a data e o horário para " + proc.name + "." : "";
+    notice.classList.toggle("hidden", !changedProcedure);
+  }
   document.getElementById("modalTitle").textContent = proc.name;
   document.getElementById("modalThumb").src = proc.image;
   document.getElementById("modalThumb").alt = proc.name;
   document.getElementById("modalProcName").textContent = proc.name;
-  document.getElementById("modalProcMeta").textContent = `Duração estimada: ${proc.durationLabel}`;
+  document.getElementById("modalProcMeta").textContent = "Duração estimada: " + proc.durationLabel;
   document.getElementById("modalProcPrice").textContent = formatBRL(proc.price);
-
   renderDates();
-  document.getElementById("bookingModal").classList.remove("hidden");
+  showModal("bookingModal");
   renderSlots();
 }
 
 function closeBookingModal() {
   nextAvailableSearchId += 1;
   pendingBookingRequest = null;
-  document.getElementById("bookingModal").classList.add("hidden");
+  closeActiveModal("bookingModal");
 }
 
 function updateNotificationFields() {
@@ -818,6 +850,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const isSelected = button === slot;
       button.classList.toggle("active", isSelected);
       button.setAttribute("aria-pressed", String(isSelected));
+      button.setAttribute("aria-label", button.dataset.time + ", " + (isSelected ? "Selecionado" : button.dataset.statusLabel || "Disponível"));
       const badge = button.querySelector(".timeline-slot-badge");
       if (badge && !button.disabled) badge.textContent = isSelected ? "Selecionado" : "Selecionar";
     });
@@ -861,9 +894,29 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("bookingForm").addEventListener("submit", handleBookingSubmit);
 
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    closeDetailsModal();
-    closeBookingModal();
+    if (!activeModalId) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeActiveModal();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const modal = document.getElementById(activeModalId);
+    const focusable = Array.from(modal?.querySelectorAll(MODAL_FOCUSABLE_SELECTOR) || []).filter((element) => element.getClientRects().length > 0);
+    if (!focusable.length) {
+      event.preventDefault();
+      modal?.querySelector(".modal-card")?.focus();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+      event.preventDefault();
+      first.focus();
+    }
   });
 
   const currentYear = document.getElementById("currentYear");
@@ -899,7 +952,7 @@ function applyTimelineLayout() {
 
     button.innerHTML = `
       <span class="timeline-slot-status">${button.dataset.statusLabel || (isDisabled ? "Indisponível" : "Disponível")}</span>
-      <span class="timeline-slot-badge" aria-hidden="true">${button.dataset.badgeLabel || (isDisabled ? "Indisponível" : isActive ? "Selecionado" : "Selecionar")}</span>
+      <span class="timeline-slot-badge">${button.dataset.badgeLabel || (isDisabled ? "Indisponível" : isActive ? "Selecionado" : "Selecionar")}</span>
     `;
 
     const row = document.createElement("div");
