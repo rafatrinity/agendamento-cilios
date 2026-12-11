@@ -567,3 +567,36 @@ test("reenvio simultâneo com o mesmo requestId cria no máximo um evento", asyn
     assert.equal(eventInsertCount, 1);
   });
 });
+
+
+test("valida celular brasileiro com DDD e normaliza o código do país", () => {
+  const base = {
+    procId: "fio-a-fio", dateIso: "2026-12-11", time: "14:00",
+    clientName: "Maria Silva", notificationPreference: "whatsapp",
+  };
+  const national = validateAndResolveBooking({ ...base, clientPhone: "(21) 99999-8888" }, FIXED_NOW);
+  assert.equal(national.ok, true);
+  assert.equal(national.booking.clientPhone, "21999998888");
+  const international = validateAndResolveBooking({ ...base, clientPhone: "+55 21 99999-8888" }, FIXED_NOW);
+  assert.equal(international.ok, true);
+  assert.equal(international.booking.clientPhone, "21999998888");
+});
+
+test("rejeita telefone fixo, celular sem DDD e número móvel inválido para WhatsApp", () => {
+  const base = {
+    procId: "fio-a-fio", dateIso: "2026-12-11", time: "14:00",
+    clientName: "Maria Silva", notificationPreference: "whatsapp",
+  };
+  for (const clientPhone of ["2133334444", "999998888", "2199998888", "00999998888"]) {
+    assert.equal(validateAndResolveBooking({ ...base, clientPhone }, FIXED_NOW).ok, false);
+  }
+});
+
+test("e-mail é obrigatório e validado quando a preferência é e-mail", () => {
+  const base = {
+    procId: "fio-a-fio", dateIso: "2026-12-11", time: "14:00",
+    clientName: "Maria Silva", clientPhone: "", notificationPreference: "email",
+  };
+  assert.equal(validateAndResolveBooking({ ...base, clientEmail: "maria@" }, FIXED_NOW).ok, false);
+  assert.equal(validateAndResolveBooking({ ...base, clientEmail: "maria@example.com" }, FIXED_NOW).ok, true);
+});
