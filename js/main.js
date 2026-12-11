@@ -175,6 +175,7 @@ function renderDates() {
 }
 
 let availabilityRequestId = 0;
+let pendingBookingRequest = null;
 
 function setAvailabilityStatus(status) {
   state.availabilityStatus = status;
@@ -306,6 +307,7 @@ function openBookingModal(procId) {
   closeDetailsModal();
   state.selectedProc = proc;
   state.selectedTime = null;
+  pendingBookingRequest = null;
   document.getElementById("formError").classList.add("hidden");
 
   document.getElementById("modalTitle").textContent = proc.name;
@@ -321,6 +323,7 @@ function openBookingModal(procId) {
 }
 
 function closeBookingModal() {
+  pendingBookingRequest = null;
   document.getElementById("bookingModal").classList.add("hidden");
 }
 
@@ -431,8 +434,24 @@ async function handleBookingSubmit(event) {
 
   errorEl.classList.add("hidden");
   const day = UPCOMING_DAYS[state.selectedDateIdx];
+  const normalizedEmail = notificationPreference === "whatsapp" ? "" : clientEmail.toLowerCase();
+  const attemptKey = JSON.stringify([
+    state.selectedProc.id,
+    day.iso,
+    state.selectedTime,
+    clientName,
+    digits,
+    normalizedEmail,
+    notificationPreference
+  ]);
+  if (!pendingBookingRequest || pendingBookingRequest.key !== attemptKey) {
+    pendingBookingRequest = {
+      key: attemptKey,
+      requestId: crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    };
+  }
   const booking = {
-    requestId: crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    requestId: pendingBookingRequest.requestId,
     proc: state.selectedProc,
     dateIso: day.iso,
     dayLabel: `${day.weekday}, ${day.dayMonth}`,
@@ -454,6 +473,7 @@ async function handleBookingSubmit(event) {
 
   if (CONFIG.FREEBUSY_API_URL && !apiResult?.ok) {
     if (apiResult?.status === 409) {
+      pendingBookingRequest = null;
       state.selectedTime = null;
       errorEl.textContent = "Esse horário acabou de ser ocupado. Escolha outro horário disponível; seus dados foram preservados.";
       errorEl.classList.remove("hidden");
@@ -465,6 +485,7 @@ async function handleBookingSubmit(event) {
     return;
   }
 
+  pendingBookingRequest = null;
   state.bookings.push(booking);
 
   try {

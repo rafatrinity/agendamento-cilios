@@ -145,7 +145,7 @@ test("POST /book cria evento com dados do catálogo e evita duplicação no reen
         ok: true,
         status: 200,
         async json() {
-          return { calendars: {} };
+          return { calendars: { [process.env.CALENDAR_ID || "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com"]: { busy: [] } } };
         },
       };
     }
@@ -207,7 +207,7 @@ test("CORS bloqueia origem não autorizada e rate limit retorna 429", async () =
     ok: true,
     status: 200,
     async json() {
-      return { calendars: {} };
+      return { calendars: { [process.env.CALENDAR_ID || "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com"]: { busy: [] } } };
     },
   });
 
@@ -224,5 +224,101 @@ test("CORS bloqueia origem não autorizada e rate limit retorna 429", async () =
     const r3 = await fetch(`${baseUrl}/freebusy?date=2026-12-11`);
     assert.equal(r3.status, 429);
     assert.ok(Number(r3.headers.get("retry-after")) >= 1);
+  });
+});
+
+test("POST /book bloqueia criação quando freeBusy retorna calendário ausente ou malformado", async () => {
+  let createEventCalled = false;
+  const fetchMock = async (url) => {
+    if (String(url).includes("/freeBusy")) {
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return { calendars: {} };
+        },
+      };
+    }
+    if (String(url).includes("/events")) {
+      createEventCalled = true;
+    }
+    throw new Error(`URL inesperada: ${url}`);
+  };
+
+  await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+    const res = await fetch(`${baseUrl}/book`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        procId: "fio-a-fio",
+        dateIso: "2026-12-11",
+        time: "10:30",
+        clientName: "Maria Silva",
+        clientPhone: "21999998888",
+        notificationPreference: "whatsapp",
+      }),
+    });
+
+    assert.equal(res.status, 502);
+    assert.equal(createEventCalled, false);
+  });
+});
+
+test("POST /book rejeita com 409 quando o mesmo requestId é reutilizado com dados diferentes", async () => {
+  let eventInsertCount = 0;
+  const fetchMock = async (url) => {
+    if (String(url).includes("/freeBusy")) {
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return { calendars: { [process.env.CALENDAR_ID || "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com"]: { busy: [] } } };
+        },
+      };
+    }
+    if (String(url).includes("/events")) {
+      eventInsertCount += 1;
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return { id: "evt-999", htmlLink: "https://calendar.google.com/event?eid=999" };
+        },
+      };
+    }
+    throw new Error(`URL inesperada: ${url}`);
+  };
+
+  await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+    const first = await fetch(`${baseUrl}/book`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        requestId: "req-reused-1",
+        procId: "fio-a-fio",
+        dateIso: "2026-12-12",
+        time: "09:00",
+        clientName: "Ana Paula",
+        clientPhone: "21988887777",
+        notificationPreference: "whatsapp",
+      }),
+    });
+    assert.equal(first.status, 201);
+
+    const reusedWithDifferentPayload = await fetch(`${baseUrl}/book`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        requestId: "req-reused-1",
+        procId: "volume-russo",
+        dateIso: "2026-12-12",
+        time: "14:00",
+        clientName: "Ana Paula",
+        clientPhone: "21988887777",
+        notificationPreference: "whatsapp",
+      }),
+    });
+    assert.equal(reusedWithDifferentPayload.status, 409);
+    assert.equal(eventInsertCount, 1);
   });
 });

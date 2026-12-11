@@ -186,12 +186,23 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
     return { ok: false, status: 400, error: "Informe um telefone/WhatsApp válido com DDD." };
   }
 
+  const normalizedEmail = notificationPreference === "whatsapp" ? "" : clientEmail.toLowerCase();
+  const requestHash = crypto
+    .createHash("sha256")
+    .update(JSON.stringify({
+      procId: proc.id,
+      dateIso,
+      time,
+      clientName,
+      phoneDigits,
+      clientEmail: normalizedEmail,
+      notificationPreference,
+    }))
+    .digest("hex");
+
   const requestId = typeof data.requestId === "string" && data.requestId.trim()
     ? data.requestId.trim().slice(0, 128)
-    : crypto
-        .createHash("sha256")
-        .update(`${proc.id}|${dateIso}|${time}|${phoneDigits || clientEmail.toLowerCase()}`)
-        .digest("hex");
+    : requestHash;
 
   return {
     ok: true,
@@ -210,6 +221,7 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
       clientEmail,
       notificationPreference,
       requestId,
+      requestHash,
     },
   };
 }
@@ -260,16 +272,21 @@ async function queryFreeBusy(dateIso, token, fetchImpl = fetch) {
     throw err;
   }
 
-  const fbData = await fbRes.json();
-  const calInfo = fbData.calendars?.[CALENDAR_ID] || {};
-  if (calInfo.errors?.length) {
+  const fbData = await fbRes.json().catch(() => null);
+  const calInfo = fbData?.calendars?.[CALENDAR_ID];
+  if (calInfo?.errors?.length) {
     const err = new Error("Sem acesso à agenda");
     err.status = 403;
     err.details = calInfo.errors;
     throw err;
   }
+  if (!calInfo || !Array.isArray(calInfo.busy)) {
+    const err = new Error("Resposta inválida ao consultar agenda.");
+    err.status = 502;
+    throw err;
+  }
 
-  return Array.isArray(calInfo.busy) ? calInfo.busy : [];
+  return calInfo.busy;
 }
 
 async function sendEmailConfirmation(booking, fetchImpl = fetch) {
@@ -395,7 +412,7 @@ function createAppServer(options = {}) {
     maxRequests: Number(options.bookMaxPerMin || process.env.RATE_LIMIT_BOOK_MAX || 10),
   });
 
-  const inFlightRequests = new Set();
+  const inFlightRequests = new Map();
   const completedRequests = new Map();
   const IDEMPOTENCY_TTL_MS = 2 * 60_000;
 
@@ -459,13 +476,20 @@ function createAppServer(options = {}) {
       const now = nowFn();
       const cached = completedRequests.get(booking.requestId);
       if (cached && now < cached.expiresAt) {
+        if (cached.requestHash !== booking.requestHash) {
+          return sendJson(req, res, 409, { error: "Identificador de solicitação já utilizado para outro agendamento." });
+        }
         return sendJson(req, res, 200, cached.payload);
       }
       if (inFlightRequests.has(booking.requestId)) {
-        return sendJson(req, res, 409, { error: "Esta solicitação já está sendo processada." });
+        const inFlightHash = inFlightRequests.get(booking.requestId);
+        const msg = inFlightHash !== booking.requestHash
+          ? "Identificador de solicitação já utilizado para outro agendamento."
+          : "Esta solicitação já está sendo processada.";
+        return sendJson(req, res, 409, { error: msg });
       }
 
-      inFlightRequests.add(booking.requestId);
+      inFlightRequests.set(booking.requestId, booking.requestHash);
       try {
         const client = await auth.getClient();
         const { token } = await client.getAccessToken();
@@ -527,6 +551,7 @@ function createAppServer(options = {}) {
         };
         completedRequests.set(booking.requestId, {
           payload: responsePayload,
+          requestHash: booking.requestHash,
           expiresAt: nowFn() + IDEMPOTENCY_TTL_MS,
         });
         if (completedRequests.size > 500) {
