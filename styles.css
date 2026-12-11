@@ -566,7 +566,7 @@ img {
 .catalog-section {
   padding: clamp(64px, 8vw, 104px) 0;
   background: #fff;
-  scroll-margin-top: var(--anchor-offset);
+  scroll-margin-top: 0;
 }
 
 .section-head {
@@ -1051,7 +1051,7 @@ img {
   padding: clamp(66px, 8vw, 105px) 0;
   overflow: hidden;
   background: var(--surface-soft);
-  scroll-margin-top: var(--anchor-offset);
+  scroll-margin-top: 0;
 }
 
 .experience-inner {
@@ -1153,7 +1153,7 @@ img {
   padding: 45px 0 20px;
   color: #f8f2ed;
   background: #292321;
-  scroll-margin-top: var(--anchor-offset);
+  scroll-margin-top: 0;
 }
 
 .footer .brand {
@@ -2978,8 +2978,8 @@ img {
 }
 
 .card-mode-btn {
-  min-height: 28px;
-  padding: 4px 10px;
+  min-height: 44px;
+  padding: 8px 12px;
   border: 0;
   border-radius: 999px;
   color: var(--text-muted);

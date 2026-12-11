@@ -220,4 +220,6 @@ test("layout responsivo preserva grade desktop, coluna mobile e alvos de toque",
   assert.match(styleSource, /\.filter-btn\s*\{[^}]*min-height:\s*44px/s);
   assert.match(styleSource, /\.product-actions \.btn\s*\{[^}]*min-height:\s*44px/s);
   assert.match(styleSource, /\.product-desc\s*\{\s*min-height:\s*0/);
+  assert.match(styleSource, /\.card-mode-btn\s*\{[^}]*min-height:\s*44px/s);
+  assert.doesNotMatch(styleSource, /scroll-margin-top:\s*var\(--anchor-offset\)/);
 });
