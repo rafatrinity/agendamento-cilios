@@ -237,3 +237,10 @@ test("revisão oculta etapa de dados e distribui as três ações", async () => 
   assert.match(mainSource, /bookingModalActions.*classList\.toggle\("is-review", isReview\)/);
   assert.match(styleSource, /\.modal-actions\.is-review\s*\{[^}]*grid-template-columns:[^}]*1\.2fr/s);
 });
+
+test("modais mobile cobrem a maior altura do viewport sem faixa inferior", async () => {
+  const styleSource = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(styleSource, /@media \(max-width: 780px\)[\s\S]*\.modal-backdrop\s*\{[^}]*height:\s*100lvh/);
+  assert.match(styleSource, /#bookingModal \.modal-card\s*\{[^}]*height:\s*100%/s);
+  assert.match(styleSource, /#procedureDetailsModal \.details-modal-card\s*\{[^}]*max-height:\s*min\(91lvh, 920px\)/s);
+});

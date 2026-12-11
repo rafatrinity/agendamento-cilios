@@ -3082,3 +3082,20 @@ img {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Modais mobile devem cobrir também a área revelada pela barra dinâmica do navegador. */
+@media (max-width: 780px) {
+  .modal-backdrop {
+    height: 100vh;
+    height: 100lvh;
+  }
+
+  #bookingModal .modal-card {
+    height: 100%;
+    max-height: none;
+  }
+
+  #procedureDetailsModal .details-modal-card {
+    max-height: min(91lvh, 920px);
+  }
+}
