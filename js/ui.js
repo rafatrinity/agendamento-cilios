@@ -10,7 +10,15 @@ export function showToast(message) {
 
 export function maskPhone(value) {
   const rawDigits = value.replace(/\D/g, "");
-  const nationalDigits = (value.trim().startsWith("+") || rawDigits.length > 11) &&
+  const hasCountryCodeMarker = value.trim().startsWith("+");
+
+  // Preserva o marcador enquanto a cliente digita +55; sem isso, a máscara
+  // apagaria o "+" no primeiro input e trataria 55 como DDD.
+  if (hasCountryCodeMarker && (rawDigits === "" || rawDigits === "5" || rawDigits === "55")) {
+    return `+${rawDigits}`;
+  }
+
+  const nationalDigits = (hasCountryCodeMarker || rawDigits.length > 11) &&
       rawDigits.startsWith("55")
     ? rawDigits.slice(2)
     : rawDigits;
