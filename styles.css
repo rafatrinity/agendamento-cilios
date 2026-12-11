@@ -20,6 +20,7 @@
   --shadow-soft: 0 8px 26px rgba(54, 39, 33, 0.055);
   --serif: 'Cormorant Garamond', Georgia, serif;
   --sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --anchor-offset: 96px;
 }
 
 * {
@@ -30,7 +31,7 @@
 
 html {
   scroll-behavior: smooth;
-  scroll-padding-top: 100px;
+  scroll-padding-top: var(--anchor-offset);
 }
 
 body {
@@ -156,6 +157,9 @@ img {
 
 .nav-links a {
   position: relative;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
   padding: 8px 0;
   color: var(--text-muted);
   font-size: 0.79rem;
@@ -251,7 +255,7 @@ img {
 }
 
 .btn-google-sm {
-  min-height: 39px;
+  min-height: 44px;
   padding: 8px 14px;
   font-size: 0.73rem;
 }
@@ -447,7 +451,7 @@ img {
 
 .hero-visual {
   position: relative;
-  padding: 0 0 44px 22px;
+  padding: 0 0 116px 22px;
 }
 
 .hero-image-frame {
@@ -562,7 +566,7 @@ img {
 .catalog-section {
   padding: clamp(64px, 8vw, 104px) 0;
   background: #fff;
-  scroll-margin-top: 80px;
+  scroll-margin-top: 0;
 }
 
 .section-head {
@@ -742,7 +746,7 @@ img {
 
 .filter-btn {
   flex: 0 0 auto;
-  min-height: 35px;
+  min-height: 44px;
   padding: 8px 15px;
   border: 0;
   border-radius: 999px;
@@ -900,7 +904,7 @@ img {
 }
 
 .product-desc {
-  min-height: 62px;
+  min-height: 0;
   margin-bottom: 12px;
   color: var(--text-muted);
   font-size: 0.68rem;
@@ -964,7 +968,7 @@ img {
 
 .product-actions .btn {
   min-width: 0;
-  min-height: 39px;
+  min-height: 44px;
   padding: 9px 8px;
   font-size: 0.65rem;
 }
@@ -1047,7 +1051,7 @@ img {
   padding: clamp(66px, 8vw, 105px) 0;
   overflow: hidden;
   background: var(--surface-soft);
-  scroll-margin-top: 80px;
+  scroll-margin-top: 0;
 }
 
 .experience-inner {
@@ -1149,7 +1153,7 @@ img {
   padding: 45px 0 20px;
   color: #f8f2ed;
   background: #292321;
-  scroll-margin-top: 80px;
+  scroll-margin-top: 0;
 }
 
 .footer .brand {
@@ -1968,11 +1972,12 @@ img {
   }
 
   .nav-links a {
+    min-height: 44px;
     font-size: 0.68rem;
   }
 
   .btn-google-sm {
-    min-height: 36px;
+    min-height: 44px;
     padding: 7px 11px;
     font-size: 0.65rem;
   }
@@ -2019,7 +2024,11 @@ img {
   .hero-visual {
     width: min(100%, 560px);
     margin-inline: auto;
-    padding: 0 0 30px;
+    padding: 0 0 96px;
+  }
+
+  :root {
+    --anchor-offset: 132px;
   }
 
   .hero-image-frame {
@@ -2095,7 +2104,7 @@ img {
   }
 
   .product-desc {
-    min-height: 69px;
+    min-height: 0;
     font-size: 0.64rem;
   }
 
@@ -2104,7 +2113,7 @@ img {
   }
 
   .product-actions .btn {
-    min-height: 37px;
+    min-height: 44px;
   }
 
   .experience-inner {
@@ -2163,6 +2172,7 @@ img {
   }
 
   .nav-links a {
+    min-height: 44px;
     font-size: 0.62rem;
   }
 
@@ -2172,7 +2182,7 @@ img {
   }
 
   .btn-google-sm {
-    min-height: 34px;
+    min-height: 44px;
     padding: 6px 9px;
     font-size: 0.58rem;
   }
@@ -2293,7 +2303,7 @@ img {
   }
 
   .product-desc {
-    min-height: 88px;
+    min-height: 0;
     margin-bottom: 9px;
     font-size: 0.58rem;
     line-height: 1.55;
@@ -2331,7 +2341,7 @@ img {
   }
 
   .product-actions .btn {
-    min-height: 34px;
+    min-height: 44px;
     padding: 7px 5px;
     font-size: 0.58rem;
   }
@@ -2692,11 +2702,7 @@ img {
 }
 
 
-/* Correções de layout: catálogo em coluna única, consultoria ancorada e booking em tela cheia. */
-.procedure-grid {
-  grid-template-columns: minmax(0, 1fr);
-}
-
+/* Correções de layout: catálogo responsivo, consultoria ancorada e booking em tela cheia. */
 .product-actions {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -2781,10 +2787,6 @@ img {
 }
 
 @media (max-width: 1050px), (max-width: 780px), (max-width: 520px) {
-  .procedure-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .product-actions {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2942,8 +2944,12 @@ img {
   }
 
   .filter-btn {
-    min-height: 36px;
+    min-height: 44px;
     font-size: .64rem;
+  }
+
+  .procedure-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -2972,8 +2978,8 @@ img {
 }
 
 .card-mode-btn {
-  min-height: 28px;
-  padding: 4px 10px;
+  min-height: 44px;
+  padding: 8px 12px;
   border: 0;
   border-radius: 999px;
   color: var(--text-muted);
