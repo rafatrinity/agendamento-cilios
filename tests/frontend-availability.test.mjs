@@ -163,3 +163,41 @@ test("interface oferece navegação de 30 dias e busca do próximo horário", as
   assert.match(mainSource, /async function findNextAvailableSlot/);
   assert.match(mainSource, /Não há horários disponíveis nos próximos 30 dias/);
 });
+
+test("modais gerenciam foco, fechamento e consultoria flutuante", async () => {
+  const [mainSource, indexSource, styleSource] = await Promise.all([
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+    readFile(new URL("../styles.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(mainSource, /function showModal\(modalId\)/);
+  assert.match(mainSource, /function closeActiveModal/);
+  assert.match(mainSource, /MODAL_FOCUSABLE_SELECTOR/);
+  assert.match(mainSource, /event\.key === "Escape"/);
+  assert.match(mainSource, /event\.key !== "Tab"/);
+  assert.match(mainSource, /modalReturnFocus/);
+  assert.match(styleSource, /consult-floating-widget\.is-modal-open/);
+  assert.match(indexSource, /id="bookingSelectionNotice"/);
+});
+
+test("trocar procedimento limpa seleção temporal e preserva contato", async () => {
+  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  const block = mainSource.match(/function openBookingModal\(procId\) \{([\s\S]*?)\n\}\n\nfunction closeBookingModal/)?.[1] || "";
+  assert.match(block, /state\.selectedDateIdx = 0/);
+  assert.match(block, /state\.selectedTime = null/);
+  assert.match(block, /bookingSelectionNotice/);
+  assert.doesNotMatch(block, /clientName.*\.value\s*=\s*["\x27]/);
+  assert.doesNotMatch(block, /clientPhone.*\.value\s*=\s*["\x27]/);
+  assert.doesNotMatch(block, /clientEmail.*\.value\s*=\s*["\x27]/);
+});
+
+test("detalhes mostram preço e duração e horário selecionado é anunciado", async () => {
+  const [mainSource, indexSource] = await Promise.all([
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+  ]);
+  assert.match(indexSource, /id="detailsPrice"/);
+  assert.match(indexSource, /id="detailsDuration"/);
+  assert.match(mainSource, /button\.setAttribute\("aria-label"/);
+  assert.doesNotMatch(mainSource, /timeline-slot-badge" aria-hidden="true"/);
+});
