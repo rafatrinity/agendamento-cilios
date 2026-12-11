@@ -502,15 +502,23 @@ function updateNotificationFields() {
   });
 }
 
-function renderLastBooking(booking, gcalUrl) {
+function renderLastBooking(booking, gcalUrl, apiResult) {
   const section = document.getElementById("meusAgendamentos");
   const card = document.getElementById("lastBookingCard");
+
+  const notifications = Array.isArray(apiResult?.notifications) ? apiResult.notifications : [];
+  const notificationsSent = notifications.length > 0 && notifications.every((item) => item.status === "sent");
+  const notificationStatus = notificationsSent
+    ? "A confirmação foi enviada pelo canal escolhido."
+    : "Sua reserva está confirmada. Uma ou mais notificações não foram enviadas; isso não altera seu horário reservado.";
 
   section.classList.remove("hidden");
   card.innerHTML = `
     <div class="confirmed-top">
       <div><strong>${booking.proc.name}</strong> • ${formatBRL(booking.proc.price)}</div>
-      <span class="confirmed-badge">✓ Horário reservado</span>
+      <span class="confirmed-badge">✓ Agendamento confirmado</span>
+    </div>
+    <p class="booking-notification-status">${notificationStatus}</p>
     </div>
     <div class="confirmed-grid">
       <div class="confirmed-item">
@@ -539,7 +547,8 @@ function renderLastBooking(booking, gcalUrl) {
       </ul>
     </div>
     <div class="confirmed-actions">
-      <a class="btn btn-google" href="${gcalUrl}" target="_blank" rel="noopener noreferrer">Abrir no Google Agenda</a>
+      <a class="btn btn-google" href="${gcalUrl}" target="_blank" rel="noopener noreferrer">Adicionar à minha agenda</a>
+      <a class="btn btn-details" href="${STUDIO_MAPS_URL}" target="_blank" rel="noopener noreferrer">Ver rota no Google Maps</a>
     </div>
   `;
 }
@@ -713,7 +722,7 @@ async function handleBookingSubmit(event) {
 
   const gcalUrl = buildGoogleCalendarLink(booking);
   closeBookingModal();
-  renderLastBooking(booking, gcalUrl);
+  renderLastBooking(booking, gcalUrl, apiResult);
   const requestedNotifications = apiResult?.notifications || [];
   const notificationsSent = requestedNotifications.length > 0 &&
     requestedNotifications.every((item) => item.status === "sent");
