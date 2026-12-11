@@ -731,7 +731,7 @@ async function handleBookingSubmit(event) {
   } else if (notificationsSent) {
     showToast("Agendamento confirmado! Sua confirmação foi enviada.");
   } else {
-    showToast("Agendamento criado, mas uma ou mais confirmações não foram enviadas. Verifique a configuração do canal.");
+    showToast("Agendamento confirmado. Confira o status da notificação na tela.");
   }
   document.getElementById("meusAgendamentos").scrollIntoView({ behavior: "smooth" });
 
