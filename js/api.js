@@ -48,8 +48,7 @@ export function buildGoogleCalendarLink(booking) {
     text: `${booking.proc.name} — ${CONFIG.STUDIO_NAME}`,
     dates: `${fmt(start)}/${fmt(end)}`,
     details: `Cliente: ${booking.clientName}\nTelefone: ${booking.clientPhone}\nValor: ${formatBRL(booking.proc.price)}`,
-    location: CONFIG.STUDIO_ADDRESS,
-    add: CONFIG.PROFESSIONAL_CALENDAR_ID
+    location: CONFIG.STUDIO_ADDRESS
   });
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
