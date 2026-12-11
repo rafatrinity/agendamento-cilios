@@ -125,7 +125,10 @@ function renderCatalog() {
     return `
       <article class="product-card ${isRecommended ? "is-recommended" : ""}" data-proc-card="${proc.id}">
         <div class="product-media">
-          <img src="${activeProc.image}" alt="${activeProc.name}" loading="lazy" />
+          <picture>
+            <source type="image/webp" srcset="${activeProc.image.replace(/\.jpg$/i, "")}-400.webp 400w, ${activeProc.image.replace(/\.jpg$/i, "")}-800.webp 800w, ${activeProc.image.replace(/\.jpg$/i, "")}-1152.webp 1152w" sizes="(max-width: 640px) 100vw, 280px" />
+            <img src="${activeProc.image}" width="1152" height="864" alt="${activeProc.name}" loading="lazy" />
+          </picture>
           <span class="product-tag">${activeProc.badge}</span>
           <div class="volume-meter" aria-label="Volume ${presentation.volumeLabel}">
             <span class="volume-label">${presentation.volumeLabel}</span>
@@ -453,6 +456,7 @@ function openBookingModal(procId) {
   }
   document.getElementById("modalTitle").textContent = proc.name;
   document.getElementById("modalThumb").src = proc.image;
+  document.getElementById("modalThumbWebp").srcset = proc.image.replace(/\.jpg$/i, "-400.webp");
   document.getElementById("modalThumb").alt = proc.name;
   document.getElementById("modalProcName").textContent = proc.name;
   document.getElementById("modalProcMeta").textContent = "Duração estimada: " + proc.durationLabel;
