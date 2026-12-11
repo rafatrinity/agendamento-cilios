@@ -322,3 +322,248 @@ test("POST /book rejeita com 409 quando o mesmo requestId é reutilizado com dad
     assert.equal(eventInsertCount, 1);
   });
 });
+
+const CALENDAR_ID_FOR_TESTS =
+  process.env.CALENDAR_ID ||
+  "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com";
+
+function freeBusyResponse(busy = []) {
+  return {
+    ok: true,
+    status: 200,
+    async json() {
+      return { calendars: { [CALENDAR_ID_FOR_TESTS]: { busy } } };
+    },
+  };
+}
+
+function validBookingPayload(overrides = {}) {
+  return {
+    requestId: "req-test-30",
+    procId: "fio-a-fio",
+    dateIso: "2026-12-11",
+    time: "10:30",
+    clientName: "Maria Silva",
+    clientPhone: "21999998888",
+    notificationPreference: "whatsapp",
+    ...overrides,
+  };
+}
+
+async function postBooking(baseUrl, payload) {
+  return fetch(`${baseUrl}/book`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+test("catálogo do servidor contém preço e duração esperados para todos os procedimentos", () => {
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.values(PROCEDURES_CATALOG).map((proc) => [
+        proc.id,
+        [proc.price, proc.durationMin],
+      ])
+    ),
+    {
+      "fio-a-fio": [150, 90],
+      "volume-brasileiro": [180, 120],
+      "volume-egipcio": [200, 120],
+      "volume-russo": [230, 150],
+      "manutencao-fio-a-fio": [100, 60],
+      "manutencao-brasileiro": [120, 60],
+      "manutencao-egipcio": [135, 75],
+      "manutencao-russo": [150, 90],
+    }
+  );
+});
+
+test("regras de passado respeitam America/Sao_Paulo na virada do dia em UTC", () => {
+  // 02:30 UTC de 11/12 ainda é 23:30 de 10/12 em São Paulo.
+  const nowMs = Date.parse("2026-12-11T02:30:00Z");
+  const payload = {
+    procId: "fio-a-fio",
+    clientName: "Maria Silva",
+    clientPhone: "21999998888",
+    notificationPreference: "whatsapp",
+  };
+
+  const nextLocalDay = validateAndResolveBooking(
+    { ...payload, dateIso: "2026-12-11", time: "09:00" },
+    nowMs
+  );
+  assert.equal(nextLocalDay.ok, true);
+  assert.equal(nextLocalDay.booking.start.toISOString(), "2026-12-11T12:00:00.000Z");
+
+  const previousLocalDay = validateAndResolveBooking(
+    { ...payload, dateIso: "2026-12-10", time: "17:30" },
+    nowMs
+  );
+  assert.equal(previousLocalDay.ok, false);
+
+  const exactlyNow = validateAndResolveBooking(
+    { ...payload, dateIso: "2026-12-11", time: "09:00" },
+    Date.parse("2026-12-11T12:00:00Z")
+  );
+  assert.equal(exactlyNow.ok, false);
+});
+
+test("falha HTTP do freeBusy impede criação do evento", async () => {
+  let createEventCalled = false;
+  const fetchMock = async (url) => {
+    if (String(url).includes("/freeBusy")) {
+      return {
+        ok: false,
+        status: 503,
+        async text() {
+          return "calendar unavailable";
+        },
+      };
+    }
+    if (String(url).includes("/events")) createEventCalled = true;
+    throw new Error(`URL inesperada: ${url}`);
+  };
+
+  await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+    const res = await postBooking(baseUrl, validBookingPayload());
+    assert.equal(res.status, 503);
+    assert.equal(createEventCalled, false);
+  });
+});
+
+test("falha ao criar evento não é apresentada como reserva confirmada", async () => {
+  const fetchMock = async (url) => {
+    if (String(url).includes("/freeBusy")) return freeBusyResponse();
+    if (String(url).includes("/events")) {
+      return {
+        ok: false,
+        status: 500,
+        async text() {
+          return "calendar insert failed";
+        },
+      };
+    }
+    throw new Error(`URL inesperada: ${url}`);
+  };
+
+  await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+    const res = await postBooking(baseUrl, validBookingPayload());
+    const body = await res.json();
+    assert.equal(res.status, 500);
+    assert.notEqual(body.ok, true);
+    assert.equal(body.eventId, undefined);
+  });
+});
+
+test("falhas de WhatsApp e e-mail não desfazem uma reserva já criada", async () => {
+  const envKeys = [
+    "RESEND_API_KEY",
+    "EMAIL_FROM",
+    "META_ACCESS_TOKEN",
+    "META_PHONE_NUMBER_ID",
+    "META_TEMPLATE_NAME",
+  ];
+  const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+  Object.assign(process.env, {
+    RESEND_API_KEY: "test-resend-key",
+    EMAIL_FROM: "Atelier Cílios <teste@example.com>",
+    META_ACCESS_TOKEN: "test-meta-token",
+    META_PHONE_NUMBER_ID: "123456789",
+    META_TEMPLATE_NAME: "confirmacao_cilios",
+  });
+
+  const fetchMock = async (url) => {
+    const target = String(url);
+    if (target.includes("/freeBusy")) return freeBusyResponse();
+    if (target.includes("/events")) {
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return { id: "evt-notifications-failed", htmlLink: "https://example.com/event" };
+        },
+      };
+    }
+    if (target.includes("api.resend.com") || target.includes("graph.facebook.com")) {
+      return {
+        ok: false,
+        status: 502,
+        async text() {
+          return "provider unavailable";
+        },
+      };
+    }
+    throw new Error(`URL inesperada: ${url}`);
+  };
+
+  try {
+    await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+      const res = await postBooking(
+        baseUrl,
+        validBookingPayload({
+          notificationPreference: "both",
+          clientEmail: "maria@example.com",
+        })
+      );
+      const body = await res.json();
+
+      assert.equal(res.status, 201);
+      assert.equal(body.ok, true);
+      assert.equal(body.eventId, "evt-notifications-failed");
+      assert.deepEqual(
+        body.notifications.map((item) => [item.channel, item.status]).sort(),
+        [
+          ["email", "failed"],
+          ["whatsapp", "failed"],
+        ]
+      );
+    });
+  } finally {
+    for (const key of envKeys) {
+      if (previousEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = previousEnv[key];
+    }
+  }
+});
+
+test("reenvio simultâneo com o mesmo requestId cria no máximo um evento", async () => {
+  let eventInsertCount = 0;
+  let releaseFreeBusy;
+  const freeBusyGate = new Promise((resolve) => {
+    releaseFreeBusy = resolve;
+  });
+
+  const fetchMock = async (url) => {
+    if (String(url).includes("/freeBusy")) {
+      await freeBusyGate;
+      return freeBusyResponse();
+    }
+    if (String(url).includes("/events")) {
+      eventInsertCount += 1;
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return { id: "evt-concurrent", htmlLink: "https://example.com/event" };
+        },
+      };
+    }
+    throw new Error(`URL inesperada: ${url}`);
+  };
+
+  await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+    const payload = validBookingPayload({ requestId: "req-concurrent-30" });
+    const firstPromise = postBooking(baseUrl, payload);
+
+    // Dá tempo para a primeira requisição registrar o requestId em andamento.
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const second = await postBooking(baseUrl, payload);
+    assert.equal(second.status, 409);
+
+    releaseFreeBusy();
+    const first = await firstPromise;
+    assert.equal(first.status, 201);
+    assert.equal(eventInsertCount, 1);
+  });
+});
