@@ -139,13 +139,14 @@ test("calendário cobre 30 dias em America/Sao_Paulo sem domingos nem virada UTC
   assert.ok(days.every((day) => day.dateObj.getUTCDay() !== 0));
 });
 
-test("frontend bloqueia passado, antecedência, pausa e fechamento conforme duração", () => {
+test("frontend bloqueia passado, antecedência e fechamento sem pausa fixa", () => {
   const now = Date.parse("2026-12-10T08:30:00-03:00");
 
   assert.equal(getSlotUnavailableReason("2026-12-10", "09:00", 60, now), "lead");
   assert.equal(getSlotUnavailableReason("2026-12-10", "09:30", 60, now), null);
   assert.equal(getSlotUnavailableReason("2026-12-11", "10:30", 90, now), null);
-  assert.equal(getSlotUnavailableReason("2026-12-11", "10:30", 120, now), "break");
+  assert.equal(getSlotUnavailableReason("2026-12-11", "10:30", 120, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "10:30", 150, now), null);
   assert.equal(getSlotUnavailableReason("2026-12-11", "17:30", 90, now), null);
   assert.equal(getSlotUnavailableReason("2026-12-11", "17:30", 150, now), "closing");
 });

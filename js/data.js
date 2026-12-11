@@ -105,8 +105,7 @@ export const BASE_SLOTS = ["09:00", "10:30", "13:30", "15:30", "17:30"];
 export const BOOKING_RULES = Object.freeze({
   timeZone: "America/Sao_Paulo",
   openMinutes: 9 * 60,
-  closeMinutes: 19 * 60,
-  breaks: Object.freeze([{ start: "12:00", end: "13:30" }])
+  closeMinutes: 19 * 60
 });
 
 export function formatBRL(value) {
@@ -126,10 +125,6 @@ export function getSlotUnavailableReason(dateIso, time, durationMin, nowMs = Dat
     return "closing";
   }
 
-  const overlapsBreak = BOOKING_RULES.breaks.some((pause) =>
-    startMinutes < timeToMinutes(pause.end) && endMinutes > timeToMinutes(pause.start)
-  );
-  if (overlapsBreak) return "break";
 
   const startMs = Date.parse(`${dateIso}T${time}:00-03:00`);
   if (!Number.isFinite(startMs) || startMs <= nowMs) return "past";

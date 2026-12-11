@@ -601,7 +601,7 @@ test("e-mail é obrigatório e validado quando a preferência é e-mail", () => 
   assert.equal(validateAndResolveBooking({ ...base, clientEmail: "maria@example.com" }, FIXED_NOW).ok, true);
 });
 
-test("backend aplica janela de 30 dias, antecedência mínima e pausa", () => {
+test("backend aplica janela de 30 dias e antecedência mínima sem pausa fixa", () => {
   const base = {
     clientName: "Maria Silva",
     clientPhone: "21999998888",
@@ -628,5 +628,8 @@ test("backend aplica janela de 30 dias, antecedência mínima e pausa", () => {
   }, FIXED_NOW).ok, true);
   assert.equal(validateAndResolveBooking({
     ...base, procId: "volume-brasileiro", dateIso: "2026-12-11", time: "10:30",
-  }, FIXED_NOW).ok, false);
+  }, FIXED_NOW).ok, true);
+  assert.equal(validateAndResolveBooking({
+    ...base, procId: "volume-russo", dateIso: "2026-12-11", time: "10:30",
+  }, FIXED_NOW).ok, true);
 });

@@ -313,7 +313,6 @@ export async function renderSlots() {
   const reasonLabels = {
     past: "Horário passado",
     lead: "Antecedência mínima",
-    break: "Pausa do estúdio",
     closing: "Ultrapassa o fechamento",
     busy: "Indisponível"
   };

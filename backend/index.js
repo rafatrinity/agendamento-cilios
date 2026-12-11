@@ -5,7 +5,6 @@ const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "RG Mall - Engenho do Mato,
 const TIME_ZONE = "America/Sao_Paulo";
 const OPEN_MINUTES = 9 * 60;  // 09:00
 const CLOSE_MINUTES = 19 * 60; // 19:00
-const BREAKS = Object.freeze([{ startMinutes: 12 * 60, endMinutes: 13 * 60 + 30 }]);
 
 function nonNegativeIntegerEnv(name, fallback) {
   const value = Number(process.env[name]);
@@ -18,7 +17,6 @@ function getBookingRules() {
     minLeadMinutes: nonNegativeIntegerEnv("MIN_BOOKING_LEAD_MINUTES", 60),
     openMinutes: OPEN_MINUTES,
     closeMinutes: CLOSE_MINUTES,
-    breaks: BREAKS,
   };
 }
 
@@ -203,13 +201,6 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
     };
   }
 
-  if (BREAKS.some((pause) => startMinutes < pause.endMinutes && endMinutes > pause.startMinutes)) {
-    return {
-      ok: false,
-      status: 400,
-      error: "Horário indisponível durante a pausa do estúdio (12:00 às 13:30).",
-    };
-  }
 
   const start = new Date(`${dateIso}T${time}:00-03:00`);
   const end = new Date(start.getTime() + proc.durationMin * 60000);
