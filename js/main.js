@@ -434,6 +434,7 @@ function openBookingModal(procId) {
   if (!proc) return;
   const previousProc = state.selectedProc;
   const changedProcedure = Boolean(previousProc && previousProc.id !== proc.id);
+  const hadPreviousTemporalChoice = state.selectedTime !== null || state.selectedDateIdx !== 0;
   state.selectedProc = proc;
   state.selectedDateIdx = 0;
   state.selectedTime = null;
@@ -443,8 +444,10 @@ function openBookingModal(procId) {
   document.getElementById("formError").classList.add("hidden");
   const notice = document.getElementById("bookingSelectionNotice");
   if (notice) {
-    notice.textContent = changedProcedure ? "Você mudou de procedimento. Escolha novamente a data e o horário para " + proc.name + "." : "";
-    notice.classList.toggle("hidden", !changedProcedure);
+    notice.textContent = changedProcedure
+      ? "Você mudou de procedimento. Escolha novamente a data e o horário para " + proc.name + "."
+      : hadPreviousTemporalChoice ? "Ao reabrir o agendamento, escolha novamente a data e o horário." : "";
+    notice.classList.toggle("hidden", !changedProcedure && !hadPreviousTemporalChoice);
   }
   document.getElementById("modalTitle").textContent = proc.name;
   document.getElementById("modalThumb").src = proc.image;
