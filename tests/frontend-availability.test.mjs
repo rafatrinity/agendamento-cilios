@@ -186,6 +186,7 @@ test("trocar procedimento limpa seleção temporal e preserva contato", async ()
   assert.match(block, /state\.selectedDateIdx = 0/);
   assert.match(block, /state\.selectedTime = null/);
   assert.match(block, /bookingSelectionNotice/);
+  assert.match(block, /hadPreviousTemporalChoice/);
   assert.doesNotMatch(block, /clientName.*\.value\s*=\s*["\x27]/);
   assert.doesNotMatch(block, /clientPhone.*\.value\s*=\s*["\x27]/);
   assert.doesNotMatch(block, /clientEmail.*\.value\s*=\s*["\x27]/);
