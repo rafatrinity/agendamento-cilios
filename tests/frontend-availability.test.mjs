@@ -215,7 +215,7 @@ test("layout responsivo preserva grade desktop, coluna mobile e alvos de toque",
   assert.match(styleSource, /scroll-padding-top:\s*var\(--anchor-offset\)/);
   assert.match(styleSource, /\.hero-visual\s*\{[^}]*padding:\s*0 0 116px 22px/s);
   assert.match(styleSource, /\.procedure-grid\s*\{[^}]*grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/s);
-  assert.match(styleSource, /@media \(max-width: 520px\)[\s\S]*?\.procedure-grid\s*\{\s*grid-template-columns:\s*minmax\(0, 1fr\)/);
+  assert.match(styleSource, /@media \(max-width: 520px\)[\s\S]*?\.filter-btn \{[\s\S]*?min-height:\s*44px;[\s\S]*?\.procedure-grid \{\s*grid-template-columns:\s*minmax\(0, 1fr\)/);
   assert.match(styleSource, /\.nav-links a\s*\{[^}]*min-height:\s*44px/s);
   assert.match(styleSource, /\.filter-btn\s*\{[^}]*min-height:\s*44px/s);
   assert.match(styleSource, /\.product-actions \.btn\s*\{[^}]*min-height:\s*44px/s);
