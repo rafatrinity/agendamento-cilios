@@ -519,7 +519,6 @@ function renderLastBooking(booking, gcalUrl, apiResult) {
       <span class="confirmed-badge">✓ Agendamento confirmado</span>
     </div>
     <p class="booking-notification-status">${notificationStatus}</p>
-    </div>
     <div class="confirmed-grid">
       <div class="confirmed-item">
         <span>Data e horário</span>
@@ -726,9 +725,7 @@ async function handleBookingSubmit(event) {
   const requestedNotifications = apiResult?.notifications || [];
   const notificationsSent = requestedNotifications.length > 0 &&
     requestedNotifications.every((item) => item.status === "sent");
-  if (!apiResult?.ok) {
-    showToast("Não foi possível confirmar o envio automático. Confira sua conexão e o Google Agenda.");
-  } else if (notificationsSent) {
+  if (notificationsSent) {
     showToast("Agendamento confirmado! Sua confirmação foi enviada.");
   } else {
     showToast("Agendamento confirmado. Confira o status da notificação na tela.");
