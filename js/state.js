@@ -7,6 +7,7 @@ export const state = {
   accessToken: null,
   tokenClient: null,
   bookings: [],
-  proBusyCache: {}
+  proBusyCache: {},
+  availabilityStatus: "idle"
 };
 

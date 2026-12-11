@@ -1479,6 +1479,26 @@ img {
   grid-template-columns: none;
 }
 
+#slotGrid .slot-loading,
+#slotGrid .slot-error {
+  margin: 8px 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text-muted);
+  background: #fcf7f4;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+#slotGrid .slot-error p {
+  margin: 0 0 12px;
+}
+
+#slotGrid .slot-retry-btn {
+  min-height: 44px;
+}
+
 #slotGrid .timeline-row {
   display: grid;
   grid-template-columns: 52px 24px minmax(0, 1fr);

@@ -70,7 +70,7 @@ export function connectGoogleAccount() {
   initGoogleIdentity();
   google.accounts.id.prompt((notification) => {
     if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
-      const discBox = document.getElementById("googleDisconnected");
+      const discBox = document.getElementById("googleDisconnectedBox");
       if (discBox && !document.getElementById("gsiFallbackBtn")) {
         const wrap = document.createElement("div");
         wrap.id = "gsiFallbackBtn";
