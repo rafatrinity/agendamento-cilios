@@ -268,10 +268,7 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
   const clientPhone = phoneDigits;
 
   const normalizedEmail = notificationPreference === "whatsapp" ? "" : clientEmail.toLowerCase();
-  const intakeVisit = ["first", "maintenance", "unsure"].includes(String(data.intakeVisit || ""))
-    ? String(data.intakeVisit)
-    : "";
-  const intakeSensitivity = ["yes", "no", "unsure"].includes(String(data.intakeSensitivity || ""))
+  const intakeSensitivity = ["yes", "no"].includes(String(data.intakeSensitivity || ""))
     ? String(data.intakeSensitivity)
     : "";
   const intakeRemoval = ["yes", "no"].includes(String(data.intakeRemoval || ""))
@@ -289,7 +286,6 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
       phoneDigits,
       clientEmail: normalizedEmail,
       notificationPreference,
-      intakeVisit,
       intakeSensitivity,
       intakeRemoval,
       intakeNotes,
@@ -763,15 +759,9 @@ function createAppServer(options = {}) {
           return sendJson(req, res, 409, { error: "Horário indisponível. Escolha outro horário." });
         }
 
-        const intakeVisitLabels = {
-          first: "Primeira vez",
-          maintenance: "Manutenção",
-          unsure: "Não tenho certeza",
-        };
         const intakeSensitivityLabels = {
           yes: "Sim",
           no: "Não",
-          unsure: "Não sei",
         };
         const intakeRemovalLabels = { yes: "Sim", no: "Não" };
         const intakeNotes = booking.intakeNotes.replace(/\s+/g, " ").trim() || "nenhuma";
