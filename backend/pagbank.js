@@ -181,11 +181,22 @@ function verifyPagBankWebhookAuthenticity(rawBody, authenticityToken, options = 
 // status e valores. Nunca inclui cliente, cartão ou payload bruto.
 function summarizePagBankWebhook(payload) {
   const charges = payload && Array.isArray(payload.charges) ? payload.charges : [];
+  // Notificação avulsa de cobrança (CHAR_...) pode trazer status, valor e
+  // método na raiz, sem charges[]. Nesse caso a raiz é a própria cobrança.
+  const rootCharge = charges.length === 0
+    && payload
+    && typeof payload.id === "string"
+    && payload.id.startsWith("CHAR_")
+    ? [payload]
+    : charges;
   return {
     id: payload && payload.id ? String(payload.id) : null,
     referenceId: payload && payload.reference_id ? String(payload.reference_id) : null,
     status: payload && payload.status ? String(payload.status) : null,
-    charges: charges.map((charge) => ({
+    // Só os nomes dos campos de topo, para o formato da notificação ser
+    // observável no log sem expor valores nem dados do cliente.
+    payloadKeys: payload && typeof payload === "object" ? Object.keys(payload) : [],
+    charges: rootCharge.map((charge) => ({
       id: charge && charge.id ? String(charge.id) : null,
       status: charge && charge.status ? String(charge.status) : null,
       amountCents: charge && charge.amount && Number.isFinite(charge.amount.value)

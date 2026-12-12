@@ -957,3 +957,41 @@ test("POST /pagbank/sandbox/webhook sem configuração retorna 503", async () =>
     assert.equal(res.status, 503);
   });
 });
+
+test("POST /pagbank/sandbox/webhook resume notificação avulsa CHAR_ com campos na raiz", async () => {
+  const crypto = require("crypto");
+  const token = "token-de-teste";
+  const payload = {
+    id: "CHAR_A0F4E9AF-A140-45E9-8098-CC9D5AB22BD3",
+    reference_id: "teste-webhook-charge",
+    status: "PAID",
+    amount: { value: 1000, currency: "BRL" },
+    payment_method: { type: "CREDIT_CARD" },
+    customer: { name: "Cliente Teste", email: "cliente.teste@example.com" },
+  };
+  const rawBody = JSON.stringify(payload);
+  const authenticity = crypto.createHash("sha256").update(`${token}-${rawBody}`).digest("hex");
+
+  await withServer(
+    { pagbankEnv: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: token } },
+    async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/pagbank/sandbox/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-authenticity-token": authenticity,
+        },
+        body: rawBody,
+      });
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.ok, true);
+      assert.equal(body.charges.length, 1);
+      assert.equal(body.charges[0].id, payload.id);
+      assert.equal(body.charges[0].status, "PAID");
+      assert.equal(body.charges[0].amountCents, 1000);
+      assert.equal(body.charges[0].method, "CREDIT_CARD");
+      assert.equal(JSON.stringify(body).includes("cliente.teste@example.com"), false);
+    }
+  );
+});
