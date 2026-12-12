@@ -1,0 +1,170 @@
+"use strict";
+
+// Cliente PagBank restrito ao Sandbox (issue #51, Etapa A).
+//
+// Regras de segurança deste módulo:
+// - A URL base é fixa no Sandbox. Não existe caminho de código para produção:
+//   qualquer PAGBANK_ENVIRONMENT diferente de "sandbox" desabilita o cliente.
+// - O token vem de PAGBANK_ACCESS_TOKEN, injetado no Cloud Run como
+//   referência ao Secret Manager (pagbank-sandbox-token). Ele nunca é
+//   incluído em respostas, erros ou logs gerados aqui.
+// - Erros da API são sanitizados: só status HTTP e código do erro são
+//   propagados, sem ecoar corpo da resposta nem credenciais.
+
+const PAGBANK_SANDBOX_BASE_URL = "https://sandbox.api.pagseguro.com";
+const VERIFY_ORDER_ID = "ORDE_00000000-0000-0000-0000-000000000000";
+const ORDER_ID_PATTERN = /^ORDE_[0-9a-fA-F-]{36}$/;
+const DEFAULT_TIMEOUT_MS = 8_000;
+
+function getPagBankConfig(env = process.env) {
+  const environment = String(env.PAGBANK_ENVIRONMENT || "sandbox").trim().toLowerCase();
+  const accessToken = String(env.PAGBANK_ACCESS_TOKEN || "").trim();
+
+  if (environment !== "sandbox") {
+    return {
+      configured: false,
+      environment,
+      baseUrl: null,
+      accessToken: "",
+      reason: "unsupported_environment",
+    };
+  }
+  if (!accessToken) {
+    return {
+      configured: false,
+      environment,
+      baseUrl: PAGBANK_SANDBOX_BASE_URL,
+      accessToken: "",
+      reason: "missing_access_token",
+    };
+  }
+  return {
+    configured: true,
+    environment,
+    baseUrl: PAGBANK_SANDBOX_BASE_URL,
+    accessToken,
+    reason: null,
+  };
+}
+
+function publicPagBankStatus(config) {
+  return {
+    configured: Boolean(config && config.configured),
+    environment: config ? config.environment : "sandbox",
+    reason: config ? config.reason : "missing_access_token",
+  };
+}
+
+class PagBankApiError extends Error {
+  constructor(status, code) {
+    super(`PagBank Sandbox respondeu HTTP ${status}${code ? ` (${code})` : ""}.`);
+    this.name = "PagBankApiError";
+    this.status = status;
+    this.code = code || null;
+  }
+}
+
+function createPagBankClient(options = {}) {
+  const fetchImpl = options.fetchImpl || fetch;
+  const config = options.config || getPagBankConfig(options.env || process.env);
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : DEFAULT_TIMEOUT_MS;
+
+  if (config.baseUrl !== PAGBANK_SANDBOX_BASE_URL) {
+    throw new Error("Cliente PagBank restrito ao Sandbox: URL base inválida.");
+  }
+  if (!config.accessToken) {
+    throw new Error("PAGBANK_ACCESS_TOKEN não configurado.");
+  }
+
+  async function request(path, { method = "GET", body } = {}) {
+    const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined;
+    const response = await fetchImpl(`${config.baseUrl}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${config.accessToken}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "User-Agent": "agendamento-cilios-backend/1.0",
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    });
+
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+
+    if (!response.ok) {
+      const code = payload && Array.isArray(payload.error_messages)
+        ? payload.error_messages[0] && payload.error_messages[0].code
+        : null;
+      throw new PagBankApiError(response.status, code ? String(code) : null);
+    }
+    return payload;
+  }
+
+  return {
+    environment: config.environment,
+    baseUrl: config.baseUrl,
+
+    // Leitura inofensiva: consultar um pedido inexistente retorna 404
+    // quando o token é aceito e 401/403 quando não é. Nenhuma cobrança
+    // é criada e nenhum dado de cliente é enviado.
+    async verifyAuthentication() {
+      try {
+        await request(`/orders/${VERIFY_ORDER_ID}`);
+        return { authenticated: true, environment: config.environment, httpStatus: 200 };
+      } catch (err) {
+        if (err instanceof PagBankApiError && err.status === 404) {
+          return { authenticated: true, environment: config.environment, httpStatus: 404 };
+        }
+        if (err instanceof PagBankApiError && (err.status === 401 || err.status === 403)) {
+          return { authenticated: false, environment: config.environment, httpStatus: err.status };
+        }
+        throw err;
+      }
+    },
+
+    async getOrder(orderId) {
+      if (!ORDER_ID_PATTERN.test(String(orderId || ""))) {
+        throw new Error("Identificador de pedido PagBank inválido.");
+      }
+      return request(`/orders/${orderId}`);
+    },
+  };
+}
+
+// Status público e sanitizado para diagnóstico: informa se o segredo foi
+// injetado e se a autenticação Sandbox funciona, sem expor o token.
+async function getPagBankSandboxStatus(options = {}) {
+  const config = options.config || getPagBankConfig(options.env || process.env);
+  const status = publicPagBankStatus(config);
+  if (!config.configured) {
+    return { ...status, authenticated: false };
+  }
+  const client = options.client || createPagBankClient({
+    fetchImpl: options.fetchImpl,
+    config,
+    timeoutMs: options.timeoutMs,
+  });
+  const verification = await client.verifyAuthentication();
+  return {
+    ...status,
+    authenticated: verification.authenticated,
+    httpStatus: verification.httpStatus,
+  };
+}
+
+module.exports = {
+  PAGBANK_SANDBOX_BASE_URL,
+  PagBankApiError,
+  createPagBankClient,
+  getPagBankConfig,
+  getPagBankSandboxStatus,
+  publicPagBankStatus,
+};
