@@ -235,7 +235,7 @@ test("POST /book cria evento com dados do catálogo e evita duplicação no reen
     assert.equal(firstJson.eventId, "evt-123");
     assert.match(capturedEventBody.summary, /^Volume Egípcio - Ana Paula$/);
     assert.match(capturedEventBody.description, /R\$ 200,00/);
-    assert.match(capturedEventBody.description, /Primeira vez\/manutenção: Manutenção/);
+    assert.doesNotMatch(capturedEventBody.description, /Primeira vez\/manutenção/);
     assert.match(capturedEventBody.description, /Sensibilidade\/alergia conhecida: Sim/);
     assert.match(capturedEventBody.description, /Remoção de extensão: Não/);
     assert.match(capturedEventBody.description, /Observações: Prefiro efeito discreto\.\nUso:/);
