@@ -180,6 +180,25 @@ test("modais gerenciam foco, fechamento e consultoria flutuante", async () => {
   assert.match(indexSource, /id="bookingSelectionNotice"/);
 });
 
+test("intake usa perguntas curtas, observação limitada e remoção antes da agenda", async () => {
+  const [indexSource, mainSource, apiSource] = await Promise.all([
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../js/api.js", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(indexSource, /Primeira vez|Manutenção/);
+  assert.match(indexSource, /sensibilidade ou alergia conhecida/i);
+  assert.match(indexSource, /id="intakeNotes"[^>]*maxlength="300"/);
+  assert.match(indexSource, /Há extensão atual para remover/);
+  assert.match(mainSource, /intakeRemoval/);
+  assert.match(mainSource, /Consulte novamente a disponibilidade/);
+  assert.match(apiSource, /intakeVisit/);
+  assert.match(apiSource, /intakeSensitivity/);
+  assert.match(apiSource, /intakeRemoval/);
+  assert.match(apiSource, /intakeNotes/);
+});
+
 test("trocar procedimento limpa seleção temporal e preserva contato", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
   const block = mainSource.match(/function openBookingModal\(procId\) \{([\s\S]*?)\n\}\n\nfunction closeBookingModal/)?.[1] || "";

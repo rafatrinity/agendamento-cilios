@@ -243,6 +243,17 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
   const clientPhone = phoneDigits;
 
   const normalizedEmail = notificationPreference === "whatsapp" ? "" : clientEmail.toLowerCase();
+  const intakeVisit = ["first", "maintenance", "unsure"].includes(String(data.intakeVisit || ""))
+    ? String(data.intakeVisit)
+    : "";
+  const intakeSensitivity = ["yes", "no", "unsure"].includes(String(data.intakeSensitivity || ""))
+    ? String(data.intakeSensitivity)
+    : "";
+  const intakeRemoval = ["yes", "no"].includes(String(data.intakeRemoval || ""))
+    ? String(data.intakeRemoval)
+    : "no";
+  const intakeNotes = String(data.intakeNotes || "").trim().slice(0, 300);
+
   const requestHash = crypto
     .createHash("sha256")
     .update(JSON.stringify({
@@ -253,6 +264,10 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
       phoneDigits,
       clientEmail: normalizedEmail,
       notificationPreference,
+      intakeVisit,
+      intakeSensitivity,
+      intakeRemoval,
+      intakeNotes,
     }))
     .digest("hex");
 
@@ -276,6 +291,10 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
       clientPhone,
       clientEmail,
       notificationPreference,
+      intakeVisit,
+      intakeSensitivity,
+      intakeRemoval,
+      intakeNotes,
       requestId,
       requestHash,
     },
@@ -566,7 +585,7 @@ function createAppServer(options = {}) {
             body: JSON.stringify({
               summary: `${booking.procName} - ${booking.clientName}`,
               location: STUDIO_ADDRESS,
-              description: `Procedimento: ${booking.procName} (${booking.procId})\nCliente: ${booking.clientName}\nWhatsApp: ${booking.clientPhone}\nE-mail: ${booking.clientEmail}\nValor: ${booking.priceFormatted}\nConfirmação: ${booking.notificationPreference}`,
+              description: `Procedimento: ${booking.procName} (${booking.procId})\nCliente: ${booking.clientName}\nWhatsApp: ${booking.clientPhone}\nE-mail: ${booking.clientEmail}\nValor: ${booking.priceFormatted}\nConfirmação: ${booking.notificationPreference}\nIntake mínimo: primeira vez/manutenção: ${booking.intakeVisit || "não informado"}; sensibilidade/alergia conhecida: ${booking.intakeSensitivity || "não informado"}; remoção de extensão: ${booking.intakeRemoval}; observações: ${booking.intakeNotes || "nenhuma"}\nUso: preparo do atendimento. Dados sensíveis e observações são restritos à agenda da profissional.`,
               start: { dateTime: booking.start.toISOString(), timeZone: TIME_ZONE },
               end: { dateTime: booking.end.toISOString(), timeZone: TIME_ZONE },
             }),

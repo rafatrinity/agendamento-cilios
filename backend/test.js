@@ -58,6 +58,30 @@ test("deriva nome, preço e duração do catálogo do servidor ignorando valores
   assert.equal(result.booking.priceFormatted, "R$ 230,00");
 });
 
+test("intake mínimo aceita respostas fechadas e limita observações", () => {
+  const result = validateAndResolveBooking(
+    {
+      procId: "fio-a-fio",
+      dateIso: "2026-12-11",
+      time: "10:00",
+      clientName: "Maria Silva",
+      clientPhone: "21999998888",
+      notificationPreference: "whatsapp",
+      intakeVisit: "first",
+      intakeSensitivity: "yes",
+      intakeRemoval: "yes",
+      intakeNotes: "Prefiro um efeito discreto.",
+    },
+    FIXED_NOW
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(result.booking.intakeVisit, "first");
+  assert.equal(result.booking.intakeSensitivity, "yes");
+  assert.equal(result.booking.intakeRemoval, "yes");
+  assert.equal(result.booking.intakeNotes, "Prefiro um efeito discreto.");
+});
+
 test("rejeita procedimento inexistente, data inválida, passado, domingo e pós-fechamento", () => {
   const cases = [
     { procId: "inexistente", dateIso: "2026-12-11", time: "10:00" },
