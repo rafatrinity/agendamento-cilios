@@ -690,3 +690,123 @@ test("backend aplica janela de 30 dias e antecedência mínima sem pausa fixa", 
     ...base, procId: "volume-russo", dateIso: "2026-12-11", time: "10:30",
   }, FIXED_NOW).ok, true);
 });
+
+const {
+  PAGBANK_SANDBOX_BASE_URL,
+  createPagBankClient,
+  getPagBankConfig,
+  getPagBankSandboxStatus,
+} = require("./pagbank");
+
+test("PagBank: configuração é exclusiva do Sandbox e exige token", () => {
+  assert.equal(getPagBankConfig({}).configured, false);
+  assert.equal(getPagBankConfig({}).reason, "missing_access_token");
+
+  const production = getPagBankConfig({
+    PAGBANK_ENVIRONMENT: "production",
+    PAGBANK_ACCESS_TOKEN: "token-de-teste",
+  });
+  assert.equal(production.configured, false);
+  assert.equal(production.baseUrl, null);
+  assert.equal(production.reason, "unsupported_environment");
+
+  const sandbox = getPagBankConfig({
+    PAGBANK_ENVIRONMENT: "sandbox",
+    PAGBANK_ACCESS_TOKEN: "token-de-teste",
+  });
+  assert.equal(sandbox.configured, true);
+  assert.equal(sandbox.baseUrl, PAGBANK_SANDBOX_BASE_URL);
+});
+
+test("PagBank: verifyAuthentication usa leitura inofensiva e não expõe o token", async () => {
+  const calls = [];
+  const fetchMock = async (url, options) => {
+    calls.push({ url: String(url), options });
+    return {
+      ok: false,
+      status: 404,
+      async json() {
+        return { error_messages: [{ code: "NOT_FOUND", description: "Not Found" }] };
+      },
+    };
+  };
+
+  const status = await getPagBankSandboxStatus({
+    fetchImpl: fetchMock,
+    env: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-secreto-de-teste" },
+  });
+
+  assert.equal(status.configured, true);
+  assert.equal(status.environment, "sandbox");
+  assert.equal(status.authenticated, true);
+  assert.equal(status.httpStatus, 404);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url.startsWith(`${PAGBANK_SANDBOX_BASE_URL}/orders/ORDE_`), true);
+  assert.equal(calls[0].options.method, "GET");
+  assert.equal(calls[0].options.headers.Authorization, "Bearer token-secreto-de-teste");
+  assert.equal(JSON.stringify(status).includes("token-secreto-de-teste"), false);
+});
+
+test("PagBank: token recusado retorna authenticated=false sem vazar credencial", async () => {
+  const fetchMock = async () => ({
+    ok: false,
+    status: 401,
+    async json() {
+      return { error_messages: [{ code: "UNAUTHORIZED", description: "token-secreto-de-teste" }] };
+    },
+  });
+
+  const status = await getPagBankSandboxStatus({
+    fetchImpl: fetchMock,
+    env: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-secreto-de-teste" },
+  });
+
+  assert.equal(status.authenticated, false);
+  assert.equal(status.httpStatus, 401);
+  assert.equal(JSON.stringify(status).includes("token-secreto-de-teste"), false);
+});
+
+test("PagBank: cliente rejeita URL base fora do Sandbox e pedido inválido", async () => {
+  assert.throws(
+    () => createPagBankClient({
+      config: {
+        configured: true,
+        environment: "production",
+        baseUrl: "https://api.pagseguro.com",
+        accessToken: "token-de-teste",
+        reason: null,
+      },
+    }),
+    /restrito ao Sandbox/
+  );
+
+  const client = createPagBankClient({
+    fetchImpl: async () => { throw new Error("não deveria chamar a rede"); },
+    env: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-de-teste" },
+  });
+  await assert.rejects(() => client.getOrder("pedido-invalido"), /inválido/);
+});
+
+test("GET /pagbank/sandbox/status retorna diagnóstico sanitizado", async () => {
+  await withServer(
+    {
+      pagbankStatusFn: async () => ({
+        configured: true,
+        environment: "sandbox",
+        reason: null,
+        authenticated: true,
+        httpStatus: 404,
+      }),
+    },
+    async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/pagbank/sandbox/status`);
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.ok, true);
+      assert.equal(body.pagbank.configured, true);
+      assert.equal(body.pagbank.environment, "sandbox");
+      assert.equal(body.pagbank.authenticated, true);
+      assert.equal(JSON.stringify(body).toLowerCase().includes("token"), false);
+    }
+  );
+});
