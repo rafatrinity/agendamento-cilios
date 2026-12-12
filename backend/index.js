@@ -1,6 +1,6 @@
 const http = require("http");
 const crypto = require("crypto");
-const { getPagBankSandboxStatus } = require("./pagbank");
+const { getPagBankConfig, getPagBankSandboxStatus } = require("./pagbank");
 const CALENDAR_ID = process.env.CALENDAR_ID || "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com";
 const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ";
 const TIME_ZONE = "America/Sao_Paulo";
@@ -521,16 +521,27 @@ function createAppServer(options = {}) {
       // Nunca retorna o token nem cria cobrança.
       try {
         const now = nowFn();
-        if (!pagbankStatusCache || now >= pagbankStatusCache.expiresAt) {
-          const status = await pagbankStatusFn();
-          pagbankStatusCache = { status, expiresAt: now + 60_000 };
+        if (pagbankStatusCache && now < pagbankStatusCache.expiresAt) {
+          return sendJson(req, res, 200, { ok: true, pagbank: pagbankStatusCache.status });
         }
-        return sendJson(req, res, 200, { ok: true, pagbank: pagbankStatusCache.status });
+        const status = await pagbankStatusFn();
+        if (status && status.authenticated) {
+          pagbankStatusCache = { status, expiresAt: now + 60_000 };
+        } else {
+          pagbankStatusCache = null;
+        }
+        return sendJson(req, res, 200, { ok: true, pagbank: status });
       } catch (err) {
+        pagbankStatusCache = null;
+        const config = getPagBankConfig(options.pagbankEnv || process.env);
         console.error("Erro ao verificar PagBank Sandbox:", err && err.message ? err.message : err);
         return sendJson(req, res, 502, {
           ok: false,
-          pagbank: { configured: true, environment: "sandbox", authenticated: false },
+          pagbank: {
+            configured: config.configured,
+            environment: config.environment,
+            authenticated: false,
+          },
           error: "Não foi possível verificar a autenticação PagBank Sandbox.",
         });
       }

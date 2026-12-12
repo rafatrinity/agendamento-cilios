@@ -810,3 +810,81 @@ test("GET /pagbank/sandbox/status retorna diagnóstico sanitizado", async () => 
     }
   );
 });
+
+test("PagBank: cliente envia AbortSignal de timeout para fetchImpl", async () => {
+  let receivedSignal = null;
+  const fetchMock = async (_url, options) => {
+    receivedSignal = options.signal;
+    return {
+      ok: false,
+      status: 404,
+      async json() {
+        return { error_messages: [{ code: "NOT_FOUND" }] };
+      },
+    };
+  };
+
+  const status = await getPagBankSandboxStatus({
+    fetchImpl: fetchMock,
+    env: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-de-teste" },
+    timeoutMs: 2500,
+  });
+
+  assert.equal(status.authenticated, true);
+  assert.equal(receivedSignal instanceof AbortSignal, true);
+});
+
+test("GET /pagbank/sandbox/status não cacheia authenticated=false e usa config no erro 502", async () => {
+  let calls = 0;
+  let authResult = false;
+
+  await withServer(
+    {
+      pagbankEnv: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-de-teste" },
+      pagbankStatusFn: async () => {
+        calls += 1;
+        return {
+          configured: true,
+          environment: "sandbox",
+          reason: null,
+          authenticated: authResult,
+          httpStatus: authResult ? 404 : 401,
+        };
+      },
+    },
+    async (baseUrl) => {
+      const r1 = await fetch(`${baseUrl}/pagbank/sandbox/status`);
+      assert.equal(r1.status, 200);
+      assert.equal((await r1.json()).pagbank.authenticated, false);
+
+      const r2 = await fetch(`${baseUrl}/pagbank/sandbox/status`);
+      assert.equal(r2.status, 200);
+      assert.equal((await r2.json()).pagbank.authenticated, false);
+      assert.equal(calls, 2);
+
+      authResult = true;
+      const r3 = await fetch(`${baseUrl}/pagbank/sandbox/status`);
+      assert.equal((await r3.json()).pagbank.authenticated, true);
+      const r4 = await fetch(`${baseUrl}/pagbank/sandbox/status`);
+      assert.equal((await r4.json()).pagbank.authenticated, true);
+      assert.equal(calls, 3);
+    }
+  );
+
+  await withServer(
+    {
+      pagbankEnv: {},
+      pagbankStatusFn: async () => {
+        throw new Error("timeout simulado");
+      },
+    },
+    async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/pagbank/sandbox/status`);
+      assert.equal(res.status, 502);
+      const body = await res.json();
+      assert.equal(body.ok, false);
+      assert.equal(body.pagbank.configured, false);
+      assert.equal(body.pagbank.authenticated, false);
+    }
+  );
+});

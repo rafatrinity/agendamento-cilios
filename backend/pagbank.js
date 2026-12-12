@@ -14,6 +14,7 @@
 const PAGBANK_SANDBOX_BASE_URL = "https://sandbox.api.pagseguro.com";
 const VERIFY_ORDER_ID = "ORDE_00000000-0000-0000-0000-000000000000";
 const ORDER_ID_PATTERN = /^ORDE_[0-9a-fA-F-]{36}$/;
+const DEFAULT_TIMEOUT_MS = 8_000;
 
 function getPagBankConfig(env = process.env) {
   const environment = String(env.PAGBANK_ENVIRONMENT || "sandbox").trim().toLowerCase();
@@ -66,6 +67,7 @@ class PagBankApiError extends Error {
 function createPagBankClient(options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
   const config = options.config || getPagBankConfig(options.env || process.env);
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : DEFAULT_TIMEOUT_MS;
 
   if (config.baseUrl !== PAGBANK_SANDBOX_BASE_URL) {
     throw new Error("Cliente PagBank restrito ao Sandbox: URL base inválida.");
@@ -75,6 +77,9 @@ function createPagBankClient(options = {}) {
   }
 
   async function request(path, { method = "GET", body } = {}) {
+    const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined;
     const response = await fetchImpl(`${config.baseUrl}${path}`, {
       method,
       headers: {
@@ -84,6 +89,7 @@ function createPagBankClient(options = {}) {
         "User-Agent": "agendamento-cilios-backend/1.0",
       },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     });
 
     let payload = null;
@@ -141,7 +147,11 @@ async function getPagBankSandboxStatus(options = {}) {
   if (!config.configured) {
     return { ...status, authenticated: false };
   }
-  const client = options.client || createPagBankClient({ fetchImpl: options.fetchImpl, config });
+  const client = options.client || createPagBankClient({
+    fetchImpl: options.fetchImpl,
+    config,
+    timeoutMs: options.timeoutMs,
+  });
   const verification = await client.verifyAuthentication();
   return {
     ...status,
