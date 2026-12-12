@@ -187,7 +187,7 @@ test("intake mantém apenas sensibilidade, remoção e observações", async () 
     readFile(new URL("../js/api.js", import.meta.url), "utf8"),
   ]);
 
-  assert.doesNotMatch(indexSource, /intakeVisit|Primeira vez|Manutenção/);
+  assert.doesNotMatch(indexSource, /intakeVisit|É a sua primeira vez ou você precisa de manutenção/i);
   assert.match(indexSource, /sensibilidade ou alergia conhecida/i);
   assert.match(indexSource, /name="intakeSensitivity" value="no"/);
   assert.match(indexSource, /name="intakeSensitivity" value="yes"/);
@@ -212,23 +212,6 @@ test("modal de manutenção não depende mais de contexto redundante e remoção
   )?.[1] || "";
 
   assert.doesNotMatch(openBooking, /intakeVisit|Primeira vez|Manutenção/);
-  assert.match(removalListener, /state\.selectedTime = null/);
-  assert.match(removalListener, /setBookingReviewStage\(false\)/);
-  assert.doesNotMatch(removalListener, /delete state\.proBusyCache/);
-});
-
-test("manutenção pré-seleciona contexto sem sobrescrever escolha e remoção preserva cache", async () => {
-  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
-  const openBooking = mainSource.match(
-    /function openBookingModal\(procId\) \{([\s\S]*?)\n\}\n\nfunction closeBookingModal/
-  )?.[1] || "";
-  const removalListener = mainSource.match(
-    /document\.querySelectorAll\('input\[name="intakeRemoval"\]'\)\.forEach\(\(radio\) => \{([\s\S]*?)\n  \}\);/
-  )?.[1] || "";
-
-  assert.match(openBooking, /proc\.category === "manutencao"/);
-  assert.match(openBooking, /!document\.querySelector\('input\[name="intakeVisit"\]:checked'\)/);
-  assert.match(openBooking, /radio\.checked = radio\.value === "maintenance"/);
   assert.match(removalListener, /state\.selectedTime = null/);
   assert.match(removalListener, /setBookingReviewStage\(false\)/);
   assert.doesNotMatch(removalListener, /delete state\.proBusyCache/);
