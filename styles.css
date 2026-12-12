@@ -2857,10 +2857,6 @@ img {
   scrollbar-width: none;
 }
 
-.filter-tabs::-webkit-scrollbar {
-  display: none;
-}
-
 .filter-btn {
   position: relative;
   flex: 0 0 auto;
