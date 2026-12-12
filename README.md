@@ -1,64 +1,75 @@
-# Atelier Cílios — Agendamento Sincronizado com Google Agenda
+# Atelier Cílios — Agendamento
 
-Projeto web estático (HTML + CSS + JS) pronto para hospedagem no **GitHub Pages** ou **Google Cloud (Cloud Run / Firebase Hosting)**.
+Site de agendamento do Atelier Cílios (lash design). O frontend é um site
+estático hospedado no **GitHub Pages**; o backend é um serviço Node.js sem
+framework, hospedado no **Cloud Run**, que valida o agendamento contra o
+catálogo e a agenda da profissional no Google Calendar.
 
-## Estrutura de Arquivos
+## Como funciona
 
-- `index.html`: Estrutura da vitrine de procedimentos e modal de agendamento.
-- `styles.css`: Layout responsivo em estilo loja virtual.
-- `app.js`: Lógica de horários, validação de nome/telefone e integração com Google Identity Services + Google Calendar API v3.
-- `images/`: Imagens padronizadas dos procedimentos (`fio-a-fio-classico.jpg`, `volume-brasileiro.jpg`, `volume-egipcio.jpg`, `volume-russo.jpg`).
+1. O frontend (`index.html` + `styles.css` + `js/`) exibe os procedimentos
+   e consulta a disponibilidade real no backend (`GET /freebusy`).
+2. O cliente escolhe data e horário e confirma o agendamento
+   (`POST /book`). O backend revalida catálogo, horário, conflito e
+   duplicidade no servidor e cria o evento no Google Calendar.
+3. Depois de criar o evento, o backend tenta enviar as notificações
+   selecionadas (WhatsApp e/ou e-mail) e informa o status de cada canal
+   na resposta, em `notifications`. Se a notificação falhar, o agendamento
+   continua registrado.
+4. O login com Google no frontend é opcional e serve só para preencher
+   nome e e-mail da cliente; o agendamento em si não depende dele.
 
-## Como ativar o Google Agenda real antes de publicar
+## Estrutura
 
-1. Acesse o **Google Cloud Console** e crie um projeto.
-2. Ative a **Google Calendar API**.
-3. Em **APIs e Serviços → Credenciais**, crie um **ID do cliente OAuth 2.0 (Aplicativo da Web)**.
-4. Adicione sua URL de produção (ex.: `https://seu-usuario.github.io`) em **Origens JavaScript autorizadas**.
-5. Abra `app.js` e preencha no objeto `CONFIG`:
-   - `GOOGLE_CLIENT_ID`: o ID OAuth gerado.
-   - `PROFESSIONAL_CALENDAR_ID`: o e-mail/ID da agenda fixa da profissional.
+| Caminho | O que é |
+| --- | --- |
+| `index.html` | Estrutura da vitrine de procedimentos e do modal de agendamento |
+| `styles.css` | Estilos do site (layout responsivo) |
+| `js/data.js` | Catálogo, horários, regras de agendamento e configurações públicas do frontend |
+| `js/api.js` | Chamadas ao backend (`/freebusy`, `/book`) e link para o Google Agenda |
+| `js/main.js` | Lógica da vitrine, do calendário e do fluxo de agendamento |
+| `js/auth.js` | Login opcional com Google (Google Identity Services) |
+| `js/state.js`, `js/ui.js` | Estado da página e utilitários de interface (toast) |
+| `images/` | Fotos dos procedimentos (JPG original + WebP responsivo) |
+| `backend/index.js` | Servidor HTTP: `/freebusy`, `/book`, catálogo, notificações |
+| `backend/package.json`, `backend/package-lock.json` | Dependências do backend (instalação reproduzível) |
+| `backend/Dockerfile` | Imagem do backend para o Cloud Run |
+| `backend/test.js` | Testes do backend (catálogo, horário, conflito, duplicidade, notificações) |
+| `tests/frontend-availability.test.mjs` | Testes do frontend (disponibilidade real e conflito) |
+| `.github/workflows/test.yml` | CI: executa as duas suítes em PRs e em pushes para `master` |
+| `docs/plano-limpeza-css.md` | Plano de limpeza dos overrides duplicados de `styles.css` |
 
-## Publicando no GitHub Pages
+## Execução local
+
+Pré-requisitos: Node.js 20+ (o CI usa Node 22).
 
 ```bash
-git init
-git add .
-git commit -m "Página de agendamento Atelier Cílios"
-git branch -M main
-git remote add origin https://github.com/SEU_USUARIO/SEU_REPOSITORIO.git
-git push -u origin main
+# Frontend (site estático, sem build)
+python3 -m http.server 5500
+# abrir http://localhost:5500
+
+# Backend
+cd backend
+npm ci
+node index.js
+# escuta em http://localhost:8080 (ou na porta de PORT)
 ```
 
-Depois, ative **Settings → Pages → Deploy from a branch (`main` / root)**.
+Para o backend consultar o Google Calendar localmente, use uma conta de
+serviço com acesso de leitura/escrita à agenda da profissional e aponte
+`GOOGLE_APPLICATION_CREDENTIALS` para o arquivo JSON da chave. **Nunca
+commite esse arquivo nem nenhuma chave/token no repositório.** Em
+produção (Cloud Run), o backend usa a conta de serviço anexada ao serviço.
 
+Para apontar o frontend local para um backend local, ajuste
+`FREEBUSY_API_URL` em `js/data.js` para `http://localhost:8080`
+(a origem já está na lista de origens permitidas do backend).
 
-## Confirmações automáticas por WhatsApp e e-mail
+## Testes
 
-O endpoint `POST /book` aceita `notificationPreference` (`whatsapp`, `email` ou `both`) e `clientEmail`. O evento é criado no Google Agenda; em seguida, o backend tenta enviar as notificações selecionadas. A resposta informa o status individual em `notifications`.
-
-Configure os seguintes segredos/variáveis no serviço Cloud Run (nunca no frontend):
-
-| Variável | Finalidade |
-| --- | --- |
-| `META_ACCESS_TOKEN` | Token de acesso da WhatsApp Cloud API |
-| `META_PHONE_NUMBER_ID` | ID do número remetente |
-| `META_TEMPLATE_NAME` | Nome do template aprovado (ex.: `confirmacao_cilios`) |
-| `META_TEMPLATE_LANGUAGE` | Idioma do template (padrão `pt_BR`) |
-| `META_API_VERSION` | Versão da Graph API (padrão `v27.0`) |
-| `WHATSAPP_DEFAULT_COUNTRY_CODE` | Código do país para telefones locais (padrão `55`) |
-| `RESEND_API_KEY` | Chave da API Resend |
-| `EMAIL_FROM` | Remetente verificado no Resend, por exemplo `Atelier Cílios <agendamentos@seudominio.com>` |
-| `BOOKING_WINDOW_DAYS` | Janela máxima de agendamento em dias corridos (padrão `30`) |
-| `MIN_BOOKING_LEAD_MINUTES` | Antecedência mínima em minutos (padrão `60`) |
-
-O template WhatsApp deve ser aprovado pela Meta e conter cinco parâmetros de corpo, nesta ordem: nome da cliente, procedimento, data, horário e endereço do estúdio. O domínio usado em `EMAIL_FROM` precisa estar validado no Resend. Sem as credenciais, o agendamento continua sendo registrado, mas o backend devolve `not_configured` para o canal correspondente.
-
-Após configurar as variáveis, faça novo deploy do serviço Cloud Run. Não coloque tokens ou chaves em arquivos do frontend, no Git ou em variáveis públicas do GitHub Pages.
-
-## Testes automatizados
-
-Os testes das regras críticas usam autenticação e `fetch` mockados. Eles não acessam Google Calendar, WhatsApp ou e-mail reais e não exigem credenciais.
+Os testes usam autenticação e `fetch` mockados. Não acessam Google
+Calendar, WhatsApp ou e-mail reais e não exigem credenciais. Não criam
+agendamento real.
 
 ```bash
 # Backend: catálogo, expediente, conflito, duplicidade e notificações
@@ -70,4 +81,94 @@ cd ..
 node --test tests/frontend-availability.test.mjs
 ```
 
-O workflow `.github/workflows/test.yml` executa as duas suítes em pull requests e em pushes para `master`.
+O workflow `.github/workflows/test.yml` executa as duas suítes em pull
+requests e em pushes para `master`.
+
+## Configuração do frontend
+
+O frontend não usa variáveis de ambiente; as configurações públicas ficam
+em `js/data.js` (`CONFIG`):
+
+| Campo | Finalidade |
+| --- | --- |
+| `FREEBUSY_API_URL` | URL base do backend (produção: serviço Cloud Run) |
+| `GOOGLE_CLIENT_ID` | ID do cliente OAuth do Google Identity Services (login opcional) |
+| `PROFESSIONAL_CALENDAR_ID` | ID da agenda da profissional (usado como referência) |
+| `STUDIO_NAME`, `STUDIO_ADDRESS` | Nome e endereço exibidos na página |
+| `BOOKING_WINDOW_DAYS` | Janela máxima de agendamento em dias corridos (30) |
+| `MIN_BOOKING_LEAD_MINUTES` | Antecedência mínima em minutos (60) |
+
+## Variáveis de ambiente do backend
+
+Configure no serviço Cloud Run (nunca no frontend, nunca no Git).
+Nenhuma delas contém segredo neste repositório; os valores reais ficam
+só na configuração do serviço.
+
+| Variável | Finalidade | Padrão |
+| --- | --- | --- |
+| `CALENDAR_ID` | Agenda da profissional no Google Calendar | ID da agenda em `backend/index.js` |
+| `STUDIO_ADDRESS` | Endereço do estúdio usado nas notificações | RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ |
+| `PORT` | Porta do servidor | `8080` |
+| `ALLOWED_ORIGINS` | Origens extras permitidas no CORS, separadas por vírgula | Origens do GitHub Pages e localhost já incluídas no código |
+| `BOOKING_WINDOW_DAYS` | Janela máxima de agendamento em dias corridos | `30` |
+| `MIN_BOOKING_LEAD_MINUTES` | Antecedência mínima em minutos | `60` |
+| `RATE_LIMIT_FREEBUSY_MAX` | Máximo de consultas `/freebusy` por minuto por IP | `40` |
+| `RATE_LIMIT_BOOK_MAX` | Máximo de agendamentos `/book` por minuto por IP | `10` |
+| `WHATSAPP_DEFAULT_COUNTRY_CODE` | Código do país para telefones locais | `55` |
+| `META_ACCESS_TOKEN` | Token da WhatsApp Cloud API | sem padrão (sem ele, o canal retorna `not_configured`) |
+| `META_PHONE_NUMBER_ID` | ID do número remetente | sem padrão |
+| `META_TEMPLATE_NAME` | Nome do template WhatsApp aprovado | `confirmacao_cilios` |
+| `META_TEMPLATE_LANGUAGE` | Idioma do template | `pt_BR` |
+| `META_API_VERSION` | Versão da Graph API | `v27.0` |
+| `RESEND_API_KEY` | Chave da API Resend | sem padrão (sem ela, o canal retorna `not_configured`) |
+| `EMAIL_FROM` | Remetente verificado no Resend | sem padrão |
+| `GOOGLE_APPLICATION_CREDENTIALS` | Caminho do JSON da conta de serviço (só local; no Cloud Run usa a conta anexada) | sem padrão |
+
+### Confirmações automáticas por WhatsApp e e-mail
+
+O endpoint `POST /book` aceita `notificationPreference` (`whatsapp`,
+`email` ou `both`) e `clientEmail`. O template WhatsApp atual
+(`confirmacao_cilios`) deve ser aprovado pela Meta e conter cinco
+parâmetros de corpo, nesta ordem: nome da cliente, procedimento, data,
+horário e endereço do estúdio. O domínio usado em `EMAIL_FROM` precisa
+estar validado no Resend. Sem as credenciais, o agendamento continua
+sendo registrado, mas o backend devolve `not_configured` para o canal
+correspondente.
+
+A mudança do destinatário da notificação de WhatsApp para a profissional
+(ver issue #42) ainda não foi implementada; o comportamento documentado
+acima é o do código atual.
+
+## Deploy
+
+### Frontend (GitHub Pages)
+
+O site é publicado a partir da branch `master`, raiz do repositório
+(**Settings → Pages → Deploy from a branch**, `master` / root). Cada
+merge em `master` é publicado automaticamente.
+
+### Backend (Cloud Run)
+
+Serviço atual (produção): projeto `beauty-amanda-souza`, serviço
+`agendamento-cilios-freebusy`, região `southamerica-east1`.
+
+```bash
+# Na raiz do repositório, com o gcloud autenticado no projeto
+gcloud run deploy agendamento-cilios-freebusy \
+  --source backend \
+  --region southamerica-east1 \
+  --project beauty-amanda-souza
+```
+
+Após alterar variáveis de ambiente, faça novo deploy do serviço.
+O deploy do backend é um passo separado do merge do PR e precisa de
+autorização própria. Não coloque tokens ou chaves em arquivos do
+frontend, no Git ou em variáveis públicas do GitHub Pages.
+
+## Manutenção
+
+- O plano de limpeza dos overrides duplicados de `styles.css` está em
+  `docs/plano-limpeza-css.md`. Não altere o visual aprovado durante a
+  limpeza.
+- Os testes das regras críticas de agendamento estão na issue #30 (P0),
+  separados desta manutenção.
