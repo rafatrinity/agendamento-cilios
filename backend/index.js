@@ -574,6 +574,18 @@ function createAppServer(options = {}) {
           return sendJson(req, res, 409, { error: "Horário indisponível. Escolha outro horário." });
         }
 
+        const intakeVisitLabels = {
+          first: "Primeira vez",
+          maintenance: "Manutenção",
+          unsure: "Não tenho certeza",
+        };
+        const intakeSensitivityLabels = {
+          yes: "Sim",
+          no: "Não",
+          unsure: "Não sei",
+        };
+        const intakeRemovalLabels = { yes: "Sim", no: "Não" };
+        const intakeNotes = booking.intakeNotes.replace(/\s+/g, " ").trim() || "nenhuma";
         const eventRes = await fetchImpl(
           `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CALENDAR_ID)}/events`,
           {
@@ -585,7 +597,18 @@ function createAppServer(options = {}) {
             body: JSON.stringify({
               summary: `${booking.procName} - ${booking.clientName}`,
               location: STUDIO_ADDRESS,
-              description: `Procedimento: ${booking.procName} (${booking.procId})\nCliente: ${booking.clientName}\nWhatsApp: ${booking.clientPhone}\nE-mail: ${booking.clientEmail}\nValor: ${booking.priceFormatted}\nConfirmação: ${booking.notificationPreference}\nIntake mínimo: primeira vez/manutenção: ${booking.intakeVisit || "não informado"}; sensibilidade/alergia conhecida: ${booking.intakeSensitivity || "não informado"}; remoção de extensão: ${booking.intakeRemoval}; observações: ${booking.intakeNotes || "nenhuma"}\nUso: preparo do atendimento. Dados sensíveis e observações são restritos à agenda da profissional.`,
+              description: `Procedimento: ${booking.procName} (${booking.procId})
+Cliente: ${booking.clientName}
+WhatsApp: ${booking.clientPhone}
+E-mail: ${booking.clientEmail}
+Valor: ${booking.priceFormatted}
+Confirmação: ${booking.notificationPreference}
+Intake mínimo:
+Primeira vez/manutenção: ${intakeVisitLabels[booking.intakeVisit] || "Não informado"}
+Sensibilidade/alergia conhecida: ${intakeSensitivityLabels[booking.intakeSensitivity] || "Não informado"}
+Remoção de extensão: ${intakeRemovalLabels[booking.intakeRemoval] || "Não"}
+Observações: ${intakeNotes}
+Uso: preparo do atendimento. Dados sensíveis e observações são restritos à agenda da profissional.`,
               start: { dateTime: booking.start.toISOString(), timeZone: TIME_ZONE },
               end: { dateTime: booking.end.toISOString(), timeZone: TIME_ZONE },
             }),

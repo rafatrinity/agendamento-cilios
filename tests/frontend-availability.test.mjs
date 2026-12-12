@@ -199,6 +199,23 @@ test("intake usa perguntas curtas, observação limitada e remoção antes da ag
   assert.match(apiSource, /intakeNotes/);
 });
 
+test("manutenção pré-seleciona contexto sem sobrescrever escolha e remoção preserva cache", async () => {
+  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  const openBooking = mainSource.match(
+    /function openBookingModal\(procId\) \{([\s\S]*?)\n\}\n\nfunction closeBookingModal/
+  )?.[1] || "";
+  const removalListener = mainSource.match(
+    /document\.querySelectorAll\('input\[name="intakeRemoval"\]'\)\.forEach\(\(radio\) => \{([\s\S]*?)\n  \}\);/
+  )?.[1] || "";
+
+  assert.match(openBooking, /proc\.category === "manutencao"/);
+  assert.match(openBooking, /!document\.querySelector\('input\[name="intakeVisit"\]:checked'\)/);
+  assert.match(openBooking, /radio\.checked = radio\.value === "maintenance"/);
+  assert.match(removalListener, /state\.selectedTime = null/);
+  assert.match(removalListener, /setBookingReviewStage\(false\)/);
+  assert.doesNotMatch(removalListener, /delete state\.proBusyCache/);
+});
+
 test("trocar procedimento limpa seleção temporal e preserva contato", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
   const block = mainSource.match(/function openBookingModal\(procId\) \{([\s\S]*?)\n\}\n\nfunction closeBookingModal/)?.[1] || "";

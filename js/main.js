@@ -444,6 +444,12 @@ function closeDetailsModal() { closeActiveModal("procedureDetailsModal"); }
 function openBookingModal(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId);
   if (!proc) return;
+  const intakeVisitOptions = document.querySelectorAll('input[name="intakeVisit"]');
+  if (proc.category === "manutencao" && !document.querySelector('input[name="intakeVisit"]:checked')) {
+    intakeVisitOptions.forEach((radio) => {
+      radio.checked = radio.value === "maintenance";
+    });
+  }
   setBookingReviewStage(false);
   const previousProc = state.selectedProc;
   const changedProcedure = Boolean(previousProc && previousProc.id !== proc.id);
@@ -942,10 +948,6 @@ document.addEventListener("DOMContentLoaded", () => {
       const hadTemporalChoice = state.selectedTime !== null;
       state.selectedTime = null;
       state.availabilityStatus = "idle";
-      if (state.selectedDateIdx >= 0) {
-        const day = UPCOMING_DAYS[state.selectedDateIdx];
-        if (day) delete state.proBusyCache[day.iso];
-      }
       setBookingReviewStage(false);
       if (hadTemporalChoice) {
         const notice = document.getElementById("bookingSelectionNotice");

@@ -82,6 +82,31 @@ test("intake mínimo aceita respostas fechadas e limita observações", () => {
   assert.equal(result.booking.intakeNotes, "Prefiro um efeito discreto.");
 });
 
+test("intake sanitiza respostas fora das opções e trunca observações acima de 300 caracteres", () => {
+  const result = validateAndResolveBooking(
+    {
+      procId: "fio-a-fio",
+      dateIso: "2026-12-11",
+      time: "10:00",
+      clientName: "Maria Silva",
+      clientPhone: "21999998888",
+      notificationPreference: "whatsapp",
+      intakeVisit: "other",
+      intakeSensitivity: "allergic",
+      intakeRemoval: "maybe",
+      intakeNotes: "x".repeat(350),
+    },
+    FIXED_NOW
+  );
+
+  assert.equal(result.ok, true);
+  assert.equal(result.booking.intakeVisit, "");
+  assert.equal(result.booking.intakeSensitivity, "");
+  assert.equal(result.booking.intakeRemoval, "no");
+  assert.equal(result.booking.intakeNotes.length, 300);
+  assert.equal(result.booking.intakeNotes, "x".repeat(300));
+});
+
 test("rejeita procedimento inexistente, data inválida, passado, domingo e pós-fechamento", () => {
   const cases = [
     { procId: "inexistente", dateIso: "2026-12-11", time: "10:00" },
@@ -198,6 +223,10 @@ test("POST /book cria evento com dados do catálogo e evita duplicação no reen
       clientName: "Ana Paula",
       clientPhone: "21988887777",
       notificationPreference: "whatsapp",
+      intakeVisit: "maintenance",
+      intakeSensitivity: "yes",
+      intakeRemoval: "no",
+      intakeNotes: "Prefiro\n  efeito discreto.",
     };
 
     const first = await fetch(`${baseUrl}/book`, {
@@ -211,6 +240,10 @@ test("POST /book cria evento com dados do catálogo e evita duplicação no reen
     assert.equal(firstJson.eventId, "evt-123");
     assert.match(capturedEventBody.summary, /^Volume Egípcio - Ana Paula$/);
     assert.match(capturedEventBody.description, /R\$ 200,00/);
+    assert.match(capturedEventBody.description, /Primeira vez\/manutenção: Manutenção/);
+    assert.match(capturedEventBody.description, /Sensibilidade\/alergia conhecida: Sim/);
+    assert.match(capturedEventBody.description, /Remoção de extensão: Não/);
+    assert.match(capturedEventBody.description, /Observações: Prefiro efeito discreto\.\nUso:/);
     assert.equal(
       Date.parse(capturedEventBody.end.dateTime) - Date.parse(capturedEventBody.start.dateTime),
       120 * 60000
