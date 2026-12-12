@@ -58,7 +58,7 @@ test("deriva nome, preço e duração do catálogo do servidor ignorando valores
   assert.equal(result.booking.priceFormatted, "R$ 230,00");
 });
 
-test("intake mínimo aceita respostas fechadas e limita observações", () => {
+test("intake mínimo aceita sensibilidade e remoção e limita observações", () => {
   const result = validateAndResolveBooking(
     {
       procId: "fio-a-fio",
@@ -67,7 +67,6 @@ test("intake mínimo aceita respostas fechadas e limita observações", () => {
       clientName: "Maria Silva",
       clientPhone: "21999998888",
       notificationPreference: "whatsapp",
-      intakeVisit: "first",
       intakeSensitivity: "yes",
       intakeRemoval: "yes",
       intakeNotes: "Prefiro um efeito discreto.",
@@ -76,7 +75,6 @@ test("intake mínimo aceita respostas fechadas e limita observações", () => {
   );
 
   assert.equal(result.ok, true);
-  assert.equal(result.booking.intakeVisit, "first");
   assert.equal(result.booking.intakeSensitivity, "yes");
   assert.equal(result.booking.intakeRemoval, "yes");
   assert.equal(result.booking.intakeNotes, "Prefiro um efeito discreto.");
@@ -91,7 +89,6 @@ test("intake sanitiza respostas fora das opções e trunca observações acima d
       clientName: "Maria Silva",
       clientPhone: "21999998888",
       notificationPreference: "whatsapp",
-      intakeVisit: "other",
       intakeSensitivity: "allergic",
       intakeRemoval: "maybe",
       intakeNotes: "x".repeat(350),
@@ -100,7 +97,6 @@ test("intake sanitiza respostas fora das opções e trunca observações acima d
   );
 
   assert.equal(result.ok, true);
-  assert.equal(result.booking.intakeVisit, "");
   assert.equal(result.booking.intakeSensitivity, "");
   assert.equal(result.booking.intakeRemoval, "no");
   assert.equal(result.booking.intakeNotes.length, 300);
@@ -223,7 +219,6 @@ test("POST /book cria evento com dados do catálogo e evita duplicação no reen
       clientName: "Ana Paula",
       clientPhone: "21988887777",
       notificationPreference: "whatsapp",
-      intakeVisit: "maintenance",
       intakeSensitivity: "yes",
       intakeRemoval: "no",
       intakeNotes: "Prefiro\n  efeito discreto.",
@@ -240,7 +235,7 @@ test("POST /book cria evento com dados do catálogo e evita duplicação no reen
     assert.equal(firstJson.eventId, "evt-123");
     assert.match(capturedEventBody.summary, /^Volume Egípcio - Ana Paula$/);
     assert.match(capturedEventBody.description, /R\$ 200,00/);
-    assert.match(capturedEventBody.description, /Primeira vez\/manutenção: Manutenção/);
+    assert.doesNotMatch(capturedEventBody.description, /Primeira vez\/manutenção/);
     assert.match(capturedEventBody.description, /Sensibilidade\/alergia conhecida: Sim/);
     assert.match(capturedEventBody.description, /Remoção de extensão: Não/);
     assert.match(capturedEventBody.description, /Observações: Prefiro efeito discreto\.\nUso:/);

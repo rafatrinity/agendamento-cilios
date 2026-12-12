@@ -209,11 +209,10 @@ function setNextAvailableStatus(message) {
 let nextAvailableSearchId = 0;
 
 function collectBookingIntake() {
-  const visit = document.querySelector('input[name="intakeVisit"]:checked')?.value || "";
   const sensitivity = document.querySelector('input[name="intakeSensitivity"]:checked')?.value || "";
   const removal = document.querySelector('input[name="intakeRemoval"]:checked')?.value || "no";
   const notes = document.getElementById("intakeNotes")?.value?.trim().slice(0, 300) || "";
-  return { visit, sensitivity, removal, notes };
+  return { sensitivity, removal, notes };
 }
 
 async function findNextAvailableSlot() {
@@ -444,12 +443,6 @@ function closeDetailsModal() { closeActiveModal("procedureDetailsModal"); }
 function openBookingModal(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId);
   if (!proc) return;
-  const intakeVisitOptions = document.querySelectorAll('input[name="intakeVisit"]');
-  if (proc.category === "manutencao" && !document.querySelector('input[name="intakeVisit"]:checked')) {
-    intakeVisitOptions.forEach((radio) => {
-      radio.checked = radio.value === "maintenance";
-    });
-  }
   setBookingReviewStage(false);
   const previousProc = state.selectedProc;
   const changedProcedure = Boolean(previousProc && previousProc.id !== proc.id);
@@ -579,14 +572,12 @@ function setBookingReviewStage(isReview) {
 }
 
 function renderBookingReview(booking) {
-  const visitLabels = { first: "Primeira vez", maintenance: "Manutenção", unsure: "Não tenho certeza" };
-  const sensitivityLabels = { no: "Não", yes: "Sim", unsure: "Não sei" };
+  const sensitivityLabels = { no: "Não", yes: "Sim" };
   const rows = [
     ["Procedimento", booking.proc.name], ["Data", booking.dayLabel],
     ["Horário", booking.time], ["Duração", booking.proc.durationLabel],
     ["Valor", formatBRL(booking.proc.price)], ["Endereço", CONFIG.STUDIO_ADDRESS],
     ["Confirmação", ({ whatsapp: "WhatsApp", email: "E-mail", both: "WhatsApp e e-mail" })[booking.notificationPreference]],
-    ["Primeira vez/manutenção", visitLabels[booking.intake.visit] || "Não informado"],
     ["Sensibilidade/alergia", sensitivityLabels[booking.intake.sensitivity] || "Não informado"],
     ["Remoção de extensão", booking.intake.removal === "yes" ? "Sim" : "Não"],
   ];

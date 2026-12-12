@@ -69,7 +69,6 @@ export async function syncToGoogleCalendarAPI(booking) {
         clientPhone: booking.clientPhone,
         clientEmail: booking.clientEmail || "",
         notificationPreference: booking.notificationPreference || "whatsapp",
-        intakeVisit: booking.intake?.visit || "",
         intakeSensitivity: booking.intake?.sensitivity || "",
         intakeRemoval: booking.intake?.removal || "no",
         intakeNotes: booking.intake?.notes || ""
