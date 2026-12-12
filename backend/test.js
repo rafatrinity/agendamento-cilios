@@ -888,3 +888,72 @@ test("GET /pagbank/sandbox/status não cacheia authenticated=false e usa config 
     }
   );
 });
+
+test("POST /pagbank/sandbox/webhook valida autenticidade, reconfirma e deduplica", async () => {
+  const crypto = require("crypto");
+  const token = "token-de-teste";
+  const payload = {
+    id: "ORDE_0964CDBB-5641-4309-8EC5-DECE2903BB34",
+    reference_id: "teste-webhook",
+    customer: { name: "Cliente Teste", email: "cliente.teste@example.com" },
+    charges: [{
+      id: "CHAR_A0F4E9AF-A140-45E9-8098-CC9D5AB22BD3",
+      status: "PAID",
+      amount: { value: 1000, currency: "BRL" },
+      payment_method: { type: "CREDIT_CARD" },
+    }],
+  };
+  const rawBody = JSON.stringify(payload);
+  const authenticity = crypto.createHash("sha256").update(`${token}-${rawBody}`).digest("hex");
+  let orderLookups = 0;
+
+  await withServer(
+    {
+      pagbankEnv: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: token },
+      pagbankWebhookOrderFn: async (orderId) => {
+        orderLookups += 1;
+        assert.equal(orderId, payload.id);
+        return payload;
+      },
+    },
+    async (baseUrl) => {
+      const post = (headers) => fetch(`${baseUrl}/pagbank/sandbox/webhook`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: rawBody,
+      });
+
+      const forged = await post({ "x-authenticity-token": "0".repeat(64) });
+      assert.equal(forged.status, 401);
+
+      const missing = await post({});
+      assert.equal(missing.status, 401);
+      assert.equal(orderLookups, 0);
+
+      const first = await post({ "x-authenticity-token": authenticity });
+      assert.equal(first.status, 200);
+      const firstBody = await first.json();
+      assert.equal(firstBody.ok, true);
+      assert.equal(firstBody.duplicate, false);
+      assert.equal(firstBody.charges[0].status, "PAID");
+      assert.equal(JSON.stringify(firstBody).includes("cliente.teste@example.com"), false);
+      assert.equal(orderLookups, 1);
+
+      const redelivery = await post({ "x-authenticity-token": authenticity });
+      assert.equal(redelivery.status, 200);
+      assert.equal((await redelivery.json()).duplicate, true);
+      assert.equal(orderLookups, 1);
+    }
+  );
+});
+
+test("POST /pagbank/sandbox/webhook sem configuração retorna 503", async () => {
+  await withServer({ pagbankEnv: {} }, async (baseUrl) => {
+    const res = await fetch(`${baseUrl}/pagbank/sandbox/webhook`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    assert.equal(res.status, 503);
+  });
+});

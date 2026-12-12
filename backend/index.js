@@ -1,6 +1,12 @@
 const http = require("http");
 const crypto = require("crypto");
-const { getPagBankConfig, getPagBankSandboxStatus } = require("./pagbank");
+const {
+  createPagBankClient,
+  getPagBankConfig,
+  getPagBankSandboxStatus,
+  summarizePagBankWebhook,
+  verifyPagBankWebhookAuthenticity,
+} = require("./pagbank");
 const CALENDAR_ID = process.env.CALENDAR_ID || "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com";
 const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ";
 const TIME_ZONE = "America/Sao_Paulo";
@@ -110,6 +116,24 @@ function readJsonBody(req) {
         reject(new Error("JSON inválido"));
       }
     });
+    req.on("error", reject);
+  });
+}
+
+function readRawBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > 1e6) {
+        reject(new Error("Payload muito grande"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
     req.on("error", reject);
   });
 }
@@ -494,6 +518,21 @@ function createAppServer(options = {}) {
   const pagbankStatusFn = options.pagbankStatusFn
     || (() => getPagBankSandboxStatus({ fetchImpl, env: options.pagbankEnv || process.env }));
   let pagbankStatusCache = null;
+  const pagbankWebhookLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.pagbankWebhookMaxPerMin || 60),
+  });
+  // Dedupe em memória de notificações já processadas (Etapa A, sem banco):
+  // reentregas do mesmo pedido com os mesmos status são reconhecidas e
+  // respondidas sem reprocessar. Reinício do serviço limpa o registro, o
+  // que é seguro porque o estado é sempre reconfirmado na API.
+  const pagbankWebhookSeen = new Map();
+  const PAGBANK_WEBHOOK_DEDUPE_TTL_MS = 24 * 60 * 60_000;
+  const pagbankWebhookOrderFn = options.pagbankWebhookOrderFn
+    || ((orderId) => createPagBankClient({
+      fetchImpl,
+      env: options.pagbankEnv || process.env,
+    }).getOrder(orderId));
 
   const inFlightRequests = new Map();
   const completedRequests = new Map();
@@ -545,6 +584,87 @@ function createAppServer(options = {}) {
           error: "Não foi possível verificar a autenticação PagBank Sandbox.",
         });
       }
+    }
+
+    if (req.method === "POST" && url.pathname === "/pagbank/sandbox/webhook") {
+      const limit = pagbankWebhookLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { error: "Muitas notificações em sequência." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+
+      // Webhook de teste da Etapa A (issue #51): valida a autenticidade,
+      // deduplica reentregas e reconfirma o estado do pedido na API antes
+      // de registrar. Não altera agendamentos nem cria cobrança. O payload
+      // bruto e dados do cliente nunca são logados ou retornados.
+      const pagbankEnv = options.pagbankEnv || process.env;
+      const config = getPagBankConfig(pagbankEnv);
+      if (!config.configured) {
+        return sendJson(req, res, 503, { ok: false, error: "PagBank Sandbox não configurado." });
+      }
+      let rawBody;
+      try {
+        rawBody = await readRawBody(req);
+      } catch {
+        return sendJson(req, res, 400, { ok: false, error: "Payload inválido." });
+      }
+      const authentic = verifyPagBankWebhookAuthenticity(
+        rawBody,
+        req.headers["x-authenticity-token"],
+        { env: pagbankEnv }
+      );
+      if (!authentic) {
+        console.warn("Webhook PagBank Sandbox recusado: autenticidade inválida.");
+        return sendJson(req, res, 401, { ok: false, error: "Autenticidade inválida." });
+      }
+      let payload;
+      try {
+        payload = JSON.parse(rawBody);
+      } catch {
+        return sendJson(req, res, 400, { ok: false, error: "JSON inválido." });
+      }
+      const summary = summarizePagBankWebhook(payload);
+      const dedupeKey = [
+        summary.id || "",
+        summary.status || "",
+        ...summary.charges.map((charge) => `${charge.id}:${charge.status}`),
+      ].join("|");
+      const now = nowFn();
+      for (const [key, seenAt] of pagbankWebhookSeen) {
+        if (now - seenAt > PAGBANK_WEBHOOK_DEDUPE_TTL_MS) pagbankWebhookSeen.delete(key);
+      }
+      if (pagbankWebhookSeen.has(dedupeKey)) {
+        console.log("Webhook PagBank Sandbox duplicado ignorado:", JSON.stringify(summary));
+        return sendJson(req, res, 200, { ok: true, duplicate: true, id: summary.id });
+      }
+
+      let verified = null;
+      if (summary.id && summary.id.startsWith("ORDE_")) {
+        try {
+          verified = summarizePagBankWebhook(await pagbankWebhookOrderFn(summary.id));
+        } catch (err) {
+          console.error(
+            "Erro ao reconfirmar pedido do webhook PagBank Sandbox:",
+            err && err.message ? err.message : err
+          );
+          return sendJson(req, res, 502, {
+            ok: false,
+            error: "Não foi possível reconfirmar o pedido na API PagBank Sandbox.",
+          });
+        }
+      }
+      pagbankWebhookSeen.set(dedupeKey, now);
+      console.log(
+        "Webhook PagBank Sandbox processado:",
+        JSON.stringify({ notification: summary, verified })
+      );
+      return sendJson(req, res, 200, {
+        ok: true,
+        duplicate: false,
+        id: summary.id,
+        charges: (verified || summary).charges,
+      });
     }
 
     if (req.method === "GET" && url.pathname === "/freebusy") {
