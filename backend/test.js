@@ -219,7 +219,6 @@ test("POST /book cria evento com dados do catálogo e evita duplicação no reen
       clientName: "Ana Paula",
       clientPhone: "21988887777",
       notificationPreference: "whatsapp",
-      intakeVisit: "maintenance",
       intakeSensitivity: "yes",
       intakeRemoval: "no",
       intakeNotes: "Prefiro\n  efeito discreto.",
