@@ -1,5 +1,7 @@
 "use strict";
 
+const crypto = require("crypto");
+
 // Cliente PagBank restrito ao Sandbox (issue #51, Etapa A).
 //
 // Regras de segurança deste módulo:
@@ -160,6 +162,53 @@ async function getPagBankSandboxStatus(options = {}) {
   };
 }
 
+// Autenticidade do webhook PagBank: o header x-authenticity-token é o
+// SHA-256 hexadecimal de "{token}-{payload bruto}", sem formatação.
+// A comparação é em tempo constante e o token nunca sai deste módulo.
+function verifyPagBankWebhookAuthenticity(rawBody, authenticityToken, options = {}) {
+  const config = options.config || getPagBankConfig(options.env || process.env);
+  if (!config.configured || !config.accessToken) return false;
+  const received = String(authenticityToken || "").trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(received)) return false;
+  const expected = crypto
+    .createHash("sha256")
+    .update(`${config.accessToken}-${String(rawBody || "")}`, "utf8")
+    .digest("hex");
+  return crypto.timingSafeEqual(Buffer.from(received, "utf8"), Buffer.from(expected, "utf8"));
+}
+
+// Resumo sanitizado da notificação para log e resposta: só identificadores,
+// status e valores. Nunca inclui cliente, cartão ou payload bruto.
+function summarizePagBankWebhook(payload) {
+  const charges = payload && Array.isArray(payload.charges) ? payload.charges : [];
+  // Notificação avulsa de cobrança (CHAR_...) pode trazer status, valor e
+  // método na raiz, sem charges[]. Nesse caso a raiz é a própria cobrança.
+  const rootCharge = charges.length === 0
+    && payload
+    && typeof payload.id === "string"
+    && payload.id.startsWith("CHAR_")
+    ? [payload]
+    : charges;
+  return {
+    id: payload && payload.id ? String(payload.id) : null,
+    referenceId: payload && payload.reference_id ? String(payload.reference_id) : null,
+    status: payload && payload.status ? String(payload.status) : null,
+    // Só os nomes dos campos de topo, para o formato da notificação ser
+    // observável no log sem expor valores nem dados do cliente.
+    payloadKeys: payload && typeof payload === "object" ? Object.keys(payload) : [],
+    charges: rootCharge.map((charge) => ({
+      id: charge && charge.id ? String(charge.id) : null,
+      status: charge && charge.status ? String(charge.status) : null,
+      amountCents: charge && charge.amount && Number.isFinite(charge.amount.value)
+        ? charge.amount.value
+        : null,
+      method: charge && charge.payment_method && charge.payment_method.type
+        ? String(charge.payment_method.type)
+        : null,
+    })),
+  };
+}
+
 module.exports = {
   PAGBANK_SANDBOX_BASE_URL,
   PagBankApiError,
@@ -167,4 +216,6 @@ module.exports = {
   getPagBankConfig,
   getPagBankSandboxStatus,
   publicPagBankStatus,
+  summarizePagBankWebhook,
+  verifyPagBankWebhookAuthenticity,
 };
