@@ -58,7 +58,7 @@ test("deriva nome, preço e duração do catálogo do servidor ignorando valores
   assert.equal(result.booking.priceFormatted, "R$ 230,00");
 });
 
-test("intake mínimo aceita respostas fechadas e limita observações", () => {
+test("intake mínimo aceita sensibilidade e remoção e limita observações", () => {
   const result = validateAndResolveBooking(
     {
       procId: "fio-a-fio",
@@ -67,7 +67,6 @@ test("intake mínimo aceita respostas fechadas e limita observações", () => {
       clientName: "Maria Silva",
       clientPhone: "21999998888",
       notificationPreference: "whatsapp",
-      intakeVisit: "first",
       intakeSensitivity: "yes",
       intakeRemoval: "yes",
       intakeNotes: "Prefiro um efeito discreto.",
@@ -76,7 +75,6 @@ test("intake mínimo aceita respostas fechadas e limita observações", () => {
   );
 
   assert.equal(result.ok, true);
-  assert.equal(result.booking.intakeVisit, "first");
   assert.equal(result.booking.intakeSensitivity, "yes");
   assert.equal(result.booking.intakeRemoval, "yes");
   assert.equal(result.booking.intakeNotes, "Prefiro um efeito discreto.");
@@ -91,7 +89,6 @@ test("intake sanitiza respostas fora das opções e trunca observações acima d
       clientName: "Maria Silva",
       clientPhone: "21999998888",
       notificationPreference: "whatsapp",
-      intakeVisit: "other",
       intakeSensitivity: "allergic",
       intakeRemoval: "maybe",
       intakeNotes: "x".repeat(350),
@@ -100,7 +97,6 @@ test("intake sanitiza respostas fora das opções e trunca observações acima d
   );
 
   assert.equal(result.ok, true);
-  assert.equal(result.booking.intakeVisit, "");
   assert.equal(result.booking.intakeSensitivity, "");
   assert.equal(result.booking.intakeRemoval, "no");
   assert.equal(result.booking.intakeNotes.length, 300);
