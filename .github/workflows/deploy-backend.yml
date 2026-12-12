@@ -1,0 +1,100 @@
+name: Deploy backend to Cloud Run
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - "backend/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-backend-cloud-run
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run backend tests
+        working-directory: backend
+        run: npm test
+
+  deploy:
+    name: Deploy to Cloud Run
+    if: github.ref == 'refs/heads/master'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate Workload Identity configuration
+        env:
+          WIF_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$WIF_PROVIDER" ] || [ -z "$DEPLOY_SERVICE_ACCOUNT" ]; then
+            echo "::error::Configure the repository variables GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_DEPLOY_SERVICE_ACCOUNT before deploying."
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          project_id: beauty-amanda-souza
+
+      - name: Deploy backend
+        id: deploy
+        uses: google-github-actions/deploy-cloudrun@v3
+        with:
+          service: agendamento-cilios-freebusy
+          project_id: beauty-amanda-souza
+          region: southamerica-east1
+          source: ./backend
+          env_vars_update_strategy: merge
+          wait: true
+
+      - name: Smoke check /freebusy
+        env:
+          SERVICE_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          if [ -z "$SERVICE_URL" ]; then
+            echo "::error::Cloud Run deployment did not return a service URL."
+            exit 1
+          fi
+
+          DATE="$(TZ=America/Sao_Paulo date +%F)"
+          for attempt in 1 2 3 4 5; do
+            if curl --fail --silent --show-error \
+              --retry 2 --retry-delay 2 \
+              "$SERVICE_URL/freebusy?date=$DATE" \
+              --output /tmp/freebusy-response.json; then
+              cat /tmp/freebusy-response.json
+              exit 0
+            fi
+            echo "Smoke check attempt $attempt failed; waiting before retry."
+            sleep 5
+          done
+
+          echo "::error::GET /freebusy did not return a successful response."
+          exit 1
