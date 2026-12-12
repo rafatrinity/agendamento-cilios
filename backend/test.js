@@ -926,17 +926,21 @@ test("POST /pagbank/sandbox/webhook valida autenticidade, reconfirma e deduplica
       const forged = await post({ "x-authenticity-token": "0".repeat(64) });
       assert.equal(forged.status, 401);
 
+      // Sandbox nem sempre assina: sem header, o pedido é aceito somente
+      // após reconfirmação na API, e a reentrega assinada deduplica.
       const missing = await post({});
-      assert.equal(missing.status, 401);
-      assert.equal(orderLookups, 0);
+      assert.equal(missing.status, 200);
+      const missingBody = await missing.json();
+      assert.equal(missingBody.duplicate, false);
+      assert.equal(missingBody.charges[0].status, "PAID");
+      assert.equal(JSON.stringify(missingBody).includes("cliente.teste@example.com"), false);
+      assert.equal(orderLookups, 1);
 
       const first = await post({ "x-authenticity-token": authenticity });
       assert.equal(first.status, 200);
       const firstBody = await first.json();
       assert.equal(firstBody.ok, true);
-      assert.equal(firstBody.duplicate, false);
-      assert.equal(firstBody.charges[0].status, "PAID");
-      assert.equal(JSON.stringify(firstBody).includes("cliente.teste@example.com"), false);
+      assert.equal(firstBody.duplicate, true);
       assert.equal(orderLookups, 1);
 
       const redelivery = await post({ "x-authenticity-token": authenticity });
@@ -975,6 +979,13 @@ test("POST /pagbank/sandbox/webhook resume notificação avulsa CHAR_ com campos
   await withServer(
     { pagbankEnv: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: token } },
     async (baseUrl) => {
+      const unsigned = await fetch(`${baseUrl}/pagbank/sandbox/webhook`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: rawBody,
+      });
+      assert.equal(unsigned.status, 401);
+
       const res = await fetch(`${baseUrl}/pagbank/sandbox/webhook`, {
         method: "POST",
         headers: {

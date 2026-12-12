@@ -609,15 +609,6 @@ function createAppServer(options = {}) {
       } catch {
         return sendJson(req, res, 400, { ok: false, error: "Payload inválido." });
       }
-      const authentic = verifyPagBankWebhookAuthenticity(
-        rawBody,
-        req.headers["x-authenticity-token"],
-        { env: pagbankEnv }
-      );
-      if (!authentic) {
-        console.warn("Webhook PagBank Sandbox recusado: autenticidade inválida.");
-        return sendJson(req, res, 401, { ok: false, error: "Autenticidade inválida." });
-      }
       let payload;
       try {
         payload = JSON.parse(rawBody);
@@ -625,6 +616,26 @@ function createAppServer(options = {}) {
         return sendJson(req, res, 400, { ok: false, error: "JSON inválido." });
       }
       const summary = summarizePagBankWebhook(payload);
+      // O Sandbox nem sempre envia o x-authenticity-token (observado em
+      // 2026-12-12: notificação real de pagamento recusada por ausência ou
+      // divergência de assinatura). Política desta rota, restrita ao
+      // Sandbox: assinatura presente e inválida é recusada; assinatura
+      // ausente só é aceita para pedido ORDE_... cujo estado é reconfirmado
+      // na API, tratando a notificação como dica, nunca como verdade.
+      const authenticityHeader = req.headers["x-authenticity-token"];
+      const authenticity = authenticityHeader
+        ? (verifyPagBankWebhookAuthenticity(rawBody, authenticityHeader, { env: pagbankEnv })
+          ? "valid"
+          : "invalid")
+        : "absent";
+      if (authenticity === "invalid"
+        || (authenticity === "absent" && !(summary.id && summary.id.startsWith("ORDE_")))) {
+        console.warn(
+          "Webhook PagBank Sandbox recusado:",
+          JSON.stringify({ authenticity, notification: summary })
+        );
+        return sendJson(req, res, 401, { ok: false, error: "Autenticidade inválida." });
+      }
       const dedupeKey = [
         summary.id || "",
         summary.status || "",
@@ -634,7 +645,7 @@ function createAppServer(options = {}) {
       for (const [key, seenAt] of pagbankWebhookSeen) {
         if (now - seenAt > PAGBANK_WEBHOOK_DEDUPE_TTL_MS) pagbankWebhookSeen.delete(key);
       }
-      if (pagbankWebhookSeen.has(dedupeKey)) {
+      if (authenticity === "valid" && pagbankWebhookSeen.has(dedupeKey)) {
         console.log("Webhook PagBank Sandbox duplicado ignorado:", JSON.stringify(summary));
         return sendJson(req, res, 200, { ok: true, duplicate: true, id: summary.id });
       }
@@ -654,10 +665,21 @@ function createAppServer(options = {}) {
           });
         }
       }
+      if (authenticity === "absent" && (!verified || verified.id !== summary.id)) {
+        console.warn(
+          "Webhook PagBank Sandbox sem assinatura não confirmado na API:",
+          JSON.stringify({ authenticity, notification: summary })
+        );
+        return sendJson(req, res, 401, { ok: false, error: "Autenticidade inválida." });
+      }
+      if (pagbankWebhookSeen.has(dedupeKey)) {
+        console.log("Webhook PagBank Sandbox duplicado ignorado:", JSON.stringify(summary));
+        return sendJson(req, res, 200, { ok: true, duplicate: true, id: summary.id });
+      }
       pagbankWebhookSeen.set(dedupeKey, now);
       console.log(
         "Webhook PagBank Sandbox processado:",
-        JSON.stringify({ notification: summary, verified })
+        JSON.stringify({ authenticity, notification: summary, verified })
       );
       return sendJson(req, res, 200, {
         ok: true,
