@@ -369,6 +369,14 @@
               <p>Selecione uma data e um dos horários disponíveis.</p>
             </div>
           </div>
+          <fieldset id="intakeRemovalField" class="intake-fieldset">
+            <legend>Há extensão atual para remover? <span>(se aplicável)</span></legend>
+            <div class="intake-options" role="radiogroup" aria-label="Remover extensão atual">
+              <label><input type="radio" name="intakeRemoval" value="no" checked /> Não</label>
+              <label><input type="radio" name="intakeRemoval" value="yes" /> Sim</label>
+            </div>
+            <p class="intake-help">A seleção é informativa. Só altera duração ou valor quando houver uma regra definida no catálogo.</p>
+          </fieldset>
           <p id="bookingSelectionNotice" class="booking-selection-notice hidden" role="status" aria-live="polite"></p>
           <div class="calendar-toolbar">
             <button id="calendarPrevBtn" class="calendar-nav-btn" type="button" aria-label="Ver datas anteriores">‹</button>
@@ -442,6 +450,31 @@
               <input id="clientEmail" type="email" placeholder="voce@exemplo.com" autocomplete="email" aria-describedby="clientEmailError" />
               <p id="clientEmailError" class="field-error hidden"></p>
             </div>
+          </div>
+
+          <fieldset class="intake-fieldset">
+            <legend>É a sua primeira vez ou você precisa de manutenção?</legend>
+            <div class="intake-options intake-options-three" role="radiogroup" aria-label="Contexto do atendimento">
+              <label><input type="radio" name="intakeVisit" value="first" /> Primeira vez</label>
+              <label><input type="radio" name="intakeVisit" value="maintenance" /> Manutenção</label>
+              <label><input type="radio" name="intakeVisit" value="unsure" /> Não tenho certeza</label>
+            </div>
+          </fieldset>
+
+          <fieldset class="intake-fieldset">
+            <legend>Há sensibilidade ou alergia conhecida a produtos usados no procedimento?</legend>
+            <p class="intake-help">A resposta é usada apenas pela profissional para preparar o atendimento. Não informe nomes de produtos ou histórico médico aqui.</p>
+            <div class="intake-options intake-options-three" role="radiogroup" aria-label="Sensibilidade ou alergia conhecida">
+              <label><input type="radio" name="intakeSensitivity" value="no" /> Não</label>
+              <label><input type="radio" name="intakeSensitivity" value="yes" /> Sim</label>
+              <label><input type="radio" name="intakeSensitivity" value="unsure" /> Não sei</label>
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label for="intakeNotes">Observações opcionais para a profissional</label>
+            <textarea id="intakeNotes" maxlength="300" rows="3" placeholder="Ex.: prefiro efeito discreto ou tenho dificuldade com barulho."></textarea>
+            <p class="intake-help">Não envie histórico médico, dados excessivos ou informações que não sejam necessárias ao atendimento.</p>
           </div>
 
           <div class="confirmed-checklist">

@@ -208,6 +208,14 @@ function setNextAvailableStatus(message) {
 
 let nextAvailableSearchId = 0;
 
+function collectBookingIntake() {
+  const visit = document.querySelector('input[name="intakeVisit"]:checked')?.value || "";
+  const sensitivity = document.querySelector('input[name="intakeSensitivity"]:checked')?.value || "";
+  const removal = document.querySelector('input[name="intakeRemoval"]:checked')?.value || "no";
+  const notes = document.getElementById("intakeNotes")?.value?.trim().slice(0, 300) || "";
+  return { visit, sensitivity, removal, notes };
+}
+
 async function findNextAvailableSlot() {
   const button = document.getElementById("nextAvailableBtn");
   const proc = state.selectedProc;
@@ -436,6 +444,12 @@ function closeDetailsModal() { closeActiveModal("procedureDetailsModal"); }
 function openBookingModal(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId);
   if (!proc) return;
+  const intakeVisitOptions = document.querySelectorAll('input[name="intakeVisit"]');
+  if (proc.category === "manutencao" && !document.querySelector('input[name="intakeVisit"]:checked')) {
+    intakeVisitOptions.forEach((radio) => {
+      radio.checked = radio.value === "maintenance";
+    });
+  }
   setBookingReviewStage(false);
   const previousProc = state.selectedProc;
   const changedProcedure = Boolean(previousProc && previousProc.id !== proc.id);
@@ -565,12 +579,18 @@ function setBookingReviewStage(isReview) {
 }
 
 function renderBookingReview(booking) {
+  const visitLabels = { first: "Primeira vez", maintenance: "Manutenção", unsure: "Não tenho certeza" };
+  const sensitivityLabels = { no: "Não", yes: "Sim", unsure: "Não sei" };
   const rows = [
     ["Procedimento", booking.proc.name], ["Data", booking.dayLabel],
     ["Horário", booking.time], ["Duração", booking.proc.durationLabel],
     ["Valor", formatBRL(booking.proc.price)], ["Endereço", CONFIG.STUDIO_ADDRESS],
-    ["Confirmação", ({ whatsapp: "WhatsApp", email: "E-mail", both: "WhatsApp e e-mail" })[booking.notificationPreference]]
+    ["Confirmação", ({ whatsapp: "WhatsApp", email: "E-mail", both: "WhatsApp e e-mail" })[booking.notificationPreference]],
+    ["Primeira vez/manutenção", visitLabels[booking.intake.visit] || "Não informado"],
+    ["Sensibilidade/alergia", sensitivityLabels[booking.intake.sensitivity] || "Não informado"],
+    ["Remoção de extensão", booking.intake.removal === "yes" ? "Sim" : "Não"],
   ];
+  if (booking.intake.notes) rows.push(["Observações", booking.intake.notes]);
   const summary = document.getElementById("bookingReviewSummary");
   summary.textContent = "";
   rows.forEach(([label, value]) => {
@@ -636,6 +656,7 @@ async function handleBookingSubmit(event) {
   const digits = clientPhone.replace(/\D/g, "");
   const notificationPreference = document.getElementById("notificationPreference").value;
   const clientEmail = state.googleUser?.email || document.getElementById("clientEmail").value.trim();
+  const intake = collectBookingIntake();
 
   if (state.availabilityStatus !== "ready") {
     errorEl.textContent = "Aguarde a consulta de disponibilidade ou tente novamente no Passo 1.";
@@ -661,7 +682,7 @@ async function handleBookingSubmit(event) {
   errorEl.classList.add("hidden");
   const day = UPCOMING_DAYS[state.selectedDateIdx];
   if (!bookingReviewStage) {
-    renderBookingReview({ proc: state.selectedProc, dayLabel: day.weekday + ", " + day.dayMonth, time: state.selectedTime, notificationPreference });
+    renderBookingReview({ proc: state.selectedProc, dayLabel: day.weekday + ", " + day.dayMonth, time: state.selectedTime, notificationPreference, intake });
     setBookingReviewStage(true);
     return;
   }
@@ -673,7 +694,8 @@ async function handleBookingSubmit(event) {
     clientName,
     digits,
     normalizedEmail,
-    notificationPreference
+    notificationPreference,
+    JSON.stringify(intake)
   ]);
   if (!pendingBookingRequest || pendingBookingRequest.key !== attemptKey) {
     pendingBookingRequest = {
@@ -690,7 +712,8 @@ async function handleBookingSubmit(event) {
     clientName,
     clientPhone,
     clientEmail: notificationPreference === "whatsapp" ? "" : clientEmail,
-    notificationPreference
+    notificationPreference,
+    intake
   };
 
   const submitBtn = document.getElementById("confirmBookingBtn");
@@ -721,7 +744,8 @@ async function handleBookingSubmit(event) {
   state.bookings.push(booking);
 
   try {
-    localStorage.setItem("atelier_cilios_last_booking", JSON.stringify(booking));
+    const persistedBooking = { ...booking, intake: undefined };
+    localStorage.setItem("atelier_cilios_last_booking", JSON.stringify(persistedBooking));
   } catch {
     // O navegador pode bloquear o armazenamento local.
   }
@@ -916,6 +940,23 @@ document.addEventListener("DOMContentLoaded", () => {
     input.addEventListener("input", () => {
       if (fieldName === "clientPhone") input.value = maskPhone(input.value);
       validateContactField(fieldName);
+    });
+  });
+
+  document.querySelectorAll('input[name="intakeRemoval"]').forEach((radio) => {
+    radio.addEventListener("change", async () => {
+      const hadTemporalChoice = state.selectedTime !== null;
+      state.selectedTime = null;
+      state.availabilityStatus = "idle";
+      setBookingReviewStage(false);
+      if (hadTemporalChoice) {
+        const notice = document.getElementById("bookingSelectionNotice");
+        if (notice) {
+          notice.textContent = "A resposta sobre remoção mudou. Consulte novamente a disponibilidade e escolha o horário.";
+          notice.classList.remove("hidden");
+        }
+      }
+      await renderSlots();
     });
   });
 

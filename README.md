@@ -172,3 +172,24 @@ frontend, no Git ou em variáveis públicas do GitHub Pages.
   limpeza.
 - Os testes das regras críticas de agendamento estão na issue #30 (P0),
   separados desta manutenção.
+
+## Minimização e tratamento do intake
+
+O agendamento pode registrar contexto mínimo para o atendimento: primeira
+vez/manutenção, sensibilidade/alergia conhecida por opção fechada, necessidade
+de remoção e observações opcionais de até 300 caracteres. Não há campo livre
+para alergias, diagnóstico ou histórico médico.
+
+Esses dados têm finalidade exclusiva de preparar o atendimento com a
+profissional. A sensibilidade/alergia não é interpretada pelo sistema como
+contraindicação nem altera preço ou duração. Dúvidas de segurança devem ser
+encaminhadas à profissional. O intake é registrado na descrição do evento da
+agenda restrita da profissional e não é salvo no armazenamento local do
+navegador.
+
+Conforme a política LGPD operacional do Atelier, os dados de intake devem ser
+retidos apenas pelo período necessário ao atendimento e à manutenção do
+registro comercial, com revisão periódica e exclusão quando essa finalidade
+terminar. Não existe retenção pública ou automática definida neste frontend;
+a profissional deve controlar essa retenção diretamente na agenda e nos
+processos operacionais do estúdio.

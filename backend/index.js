@@ -243,6 +243,17 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
   const clientPhone = phoneDigits;
 
   const normalizedEmail = notificationPreference === "whatsapp" ? "" : clientEmail.toLowerCase();
+  const intakeVisit = ["first", "maintenance", "unsure"].includes(String(data.intakeVisit || ""))
+    ? String(data.intakeVisit)
+    : "";
+  const intakeSensitivity = ["yes", "no", "unsure"].includes(String(data.intakeSensitivity || ""))
+    ? String(data.intakeSensitivity)
+    : "";
+  const intakeRemoval = ["yes", "no"].includes(String(data.intakeRemoval || ""))
+    ? String(data.intakeRemoval)
+    : "no";
+  const intakeNotes = String(data.intakeNotes || "").trim().slice(0, 300);
+
   const requestHash = crypto
     .createHash("sha256")
     .update(JSON.stringify({
@@ -253,6 +264,10 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
       phoneDigits,
       clientEmail: normalizedEmail,
       notificationPreference,
+      intakeVisit,
+      intakeSensitivity,
+      intakeRemoval,
+      intakeNotes,
     }))
     .digest("hex");
 
@@ -276,6 +291,10 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
       clientPhone,
       clientEmail,
       notificationPreference,
+      intakeVisit,
+      intakeSensitivity,
+      intakeRemoval,
+      intakeNotes,
       requestId,
       requestHash,
     },
@@ -555,6 +574,18 @@ function createAppServer(options = {}) {
           return sendJson(req, res, 409, { error: "Horário indisponível. Escolha outro horário." });
         }
 
+        const intakeVisitLabels = {
+          first: "Primeira vez",
+          maintenance: "Manutenção",
+          unsure: "Não tenho certeza",
+        };
+        const intakeSensitivityLabels = {
+          yes: "Sim",
+          no: "Não",
+          unsure: "Não sei",
+        };
+        const intakeRemovalLabels = { yes: "Sim", no: "Não" };
+        const intakeNotes = booking.intakeNotes.replace(/\s+/g, " ").trim() || "nenhuma";
         const eventRes = await fetchImpl(
           `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CALENDAR_ID)}/events`,
           {
@@ -566,7 +597,18 @@ function createAppServer(options = {}) {
             body: JSON.stringify({
               summary: `${booking.procName} - ${booking.clientName}`,
               location: STUDIO_ADDRESS,
-              description: `Procedimento: ${booking.procName} (${booking.procId})\nCliente: ${booking.clientName}\nWhatsApp: ${booking.clientPhone}\nE-mail: ${booking.clientEmail}\nValor: ${booking.priceFormatted}\nConfirmação: ${booking.notificationPreference}`,
+              description: `Procedimento: ${booking.procName} (${booking.procId})
+Cliente: ${booking.clientName}
+WhatsApp: ${booking.clientPhone}
+E-mail: ${booking.clientEmail}
+Valor: ${booking.priceFormatted}
+Confirmação: ${booking.notificationPreference}
+Intake mínimo:
+Primeira vez/manutenção: ${intakeVisitLabels[booking.intakeVisit] || "Não informado"}
+Sensibilidade/alergia conhecida: ${intakeSensitivityLabels[booking.intakeSensitivity] || "Não informado"}
+Remoção de extensão: ${intakeRemovalLabels[booking.intakeRemoval] || "Não"}
+Observações: ${intakeNotes}
+Uso: preparo do atendimento. Dados sensíveis e observações são restritos à agenda da profissional.`,
               start: { dateTime: booking.start.toISOString(), timeZone: TIME_ZONE },
               end: { dateTime: booking.end.toISOString(), timeZone: TIME_ZONE },
             }),
