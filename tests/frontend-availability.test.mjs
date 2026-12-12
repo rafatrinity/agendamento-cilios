@@ -180,23 +180,41 @@ test("modais gerenciam foco, fechamento e consultoria flutuante", async () => {
   assert.match(indexSource, /id="bookingSelectionNotice"/);
 });
 
-test("intake usa perguntas curtas, observação limitada e remoção antes da agenda", async () => {
+test("intake mantém apenas sensibilidade, remoção e observações", async () => {
   const [indexSource, mainSource, apiSource] = await Promise.all([
     readFile(new URL("../index.html", import.meta.url), "utf8"),
     readFile(new URL("../js/main.js", import.meta.url), "utf8"),
     readFile(new URL("../js/api.js", import.meta.url), "utf8"),
   ]);
 
-  assert.match(indexSource, /Primeira vez|Manutenção/);
+  assert.doesNotMatch(indexSource, /intakeVisit|Primeira vez|Manutenção/);
   assert.match(indexSource, /sensibilidade ou alergia conhecida/i);
+  assert.match(indexSource, /name="intakeSensitivity" value="no"/);
+  assert.match(indexSource, /name="intakeSensitivity" value="yes"/);
+  assert.doesNotMatch(indexSource, /name="intakeSensitivity" value="unsure"/);
   assert.match(indexSource, /id="intakeNotes"[^>]*maxlength="300"/);
   assert.match(indexSource, /Há extensão atual para remover/);
   assert.match(mainSource, /intakeRemoval/);
   assert.match(mainSource, /Consulte novamente a disponibilidade/);
-  assert.match(apiSource, /intakeVisit/);
+  assert.doesNotMatch(apiSource, /intakeVisit/);
   assert.match(apiSource, /intakeSensitivity/);
   assert.match(apiSource, /intakeRemoval/);
   assert.match(apiSource, /intakeNotes/);
+});
+
+test("modal de manutenção não depende mais de contexto redundante e remoção preserva cache", async () => {
+  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  const openBooking = mainSource.match(
+    /function openBookingModal\(procId\) \{([\s\S]*?)\n\}\n\nfunction closeBookingModal/
+  )?.[1] || "";
+  const removalListener = mainSource.match(
+    /document\.querySelectorAll\('input\[name="intakeRemoval"\]'\)\.forEach\(\(radio\) => \{([\s\S]*?)\n  \}\);/
+  )?.[1] || "";
+
+  assert.doesNotMatch(openBooking, /intakeVisit|Primeira vez|Manutenção/);
+  assert.match(removalListener, /state\.selectedTime = null/);
+  assert.match(removalListener, /setBookingReviewStage\(false\)/);
+  assert.doesNotMatch(removalListener, /delete state\.proBusyCache/);
 });
 
 test("manutenção pré-seleciona contexto sem sobrescrever escolha e remoção preserva cache", async () => {
