@@ -312,7 +312,6 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
       clientPhone,
       clientEmail,
       notificationPreference,
-      intakeVisit,
       intakeSensitivity,
       intakeRemoval,
       intakeNotes,
@@ -783,7 +782,6 @@ E-mail: ${booking.clientEmail}
 Valor: ${booking.priceFormatted}
 Confirmação: ${booking.notificationPreference}
 Intake mínimo:
-Primeira vez/manutenção: ${intakeVisitLabels[booking.intakeVisit] || "Não informado"}
 Sensibilidade/alergia conhecida: ${intakeSensitivityLabels[booking.intakeSensitivity] || "Não informado"}
 Remoção de extensão: ${intakeRemovalLabels[booking.intakeRemoval] || "Não"}
 Observações: ${intakeNotes}
