@@ -2048,6 +2048,40 @@ test("comandos WhatsApp: parser entende os exemplos da issue e pede esclarecimen
   assert.equal(parseCommand("brasileiro e russo 120", FIXED_NOW).kind, "clarify");
 });
 
+test("comandos WhatsApp: ajuda em linguagem natural não captura comando real", () => {
+  for (const phrase of [
+    "o que eu posso fazer?",
+    "o que posso fazer",
+    "o que dá pra fazer",
+    "quais comandos",
+    "me ajuda",
+    "ajuda",
+    "menu",
+    "comandos",
+    "o que você faz",
+    "como funciona",
+  ]) {
+    assert.equal(parseCommand(phrase, FIXED_NOW).kind, "help", phrase);
+  }
+  // Com procedimento, valor, dia ou ação junto, é comando real.
+  assert.equal(
+    parseCommand("me ajuda a bloquear o brasileiro por 3 dias", FIXED_NOW).kind,
+    "block"
+  );
+  assert.equal(
+    parseCommand("me ajuda, volume brasileiro agora é 120", FIXED_NOW).kind,
+    "price"
+  );
+  assert.equal(
+    parseCommand("o que eu posso fazer sexta?", FIXED_NOW).kind,
+    "clarify"
+  );
+  assert.notEqual(
+    parseCommand("quais comandos de bloqueio dia 25/12", FIXED_NOW).kind,
+    "help"
+  );
+});
+
 test("guia da Amanda: todos os exemplos do texto pronto são entendidos pelo parser", () => {
   // Espelha docs/guia-comandos-whatsapp-amanda.md (#75): nenhum
   // comando inventado no guia; se um exemplo mudar lá, mudar aqui.
@@ -2072,6 +2106,7 @@ test("guia da Amanda: todos os exemplos do texto pronto são entendidos pelo par
     ["desbloqueia dia 25/12", "schedule_unblock", null],
     ["quais dias estão bloqueados?", "schedule_query", null],
     ["desfaz", "undo", null],
+    ["o que eu posso fazer?", "help", null],
     ["ajuda", "help", null],
     ["sim", "confirm", null],
     ["não", "cancel", null],

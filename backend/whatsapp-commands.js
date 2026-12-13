@@ -65,6 +65,7 @@ const HELP_TEXT = [
   "• \"bloqueia sexta das 14h às 16h\" / \"tira o bloqueio de sexta\"",
   "• \"quais dias estão bloqueados?\"",
   "• \"desfaz\" (volta a última alteração)",
+  "Se esquecer os comandos, é só perguntar: \"o que eu posso fazer?\"",
   "Antes de mudar qualquer coisa no site, eu sempre peço sua confirmação.",
 ].join("\n");
 
@@ -719,14 +720,27 @@ function parseCommand(text, nowMs = Date.now()) {
   if (/^(nao|n|cancela|cancelar|deixa|esquece)[!. ]*$/.test(normalized)) {
     return { kind: "cancel" };
   }
-  if (/\b(ajuda|menu|comandos|o que voce faz|como funciona)\b/.test(normalized)) {
-    return { kind: "help" };
-  }
-
   const bases = findProcedures(normalized);
   const parsed = parsePrice(normalized);
   const hasValue = parsed.price !== null || parsed.percent !== null
     || parsed.delta !== null || parsed.values.length > 0;
+
+  // Ajuda em linguagem natural ("o que eu posso fazer?"). Só é ajuda
+  // quando não há comando real junto: procedimento, valor, dia/hora ou
+  // verbo de ação na mesma frase mandam no fluxo normal, nunca caem
+  // aqui ("me ajuda a bloquear o brasileiro por 3 dias" é bloqueio).
+  const helpPhrase = /\b(ajuda|menu|comandos|o que voce faz|o que voce pode fazer|como funciona|o que eu posso fazer|o que posso fazer|o que da pra fazer|quais comandos|me ajuda|o que posso te pedir)\b/
+    .test(normalized);
+  const hasScheduleHint = /\b(hoje|amanha|domingo|segunda|terca|quarta|quinta|sexta|sabado)(?:-feira)?\b/
+      .test(normalized)
+    || /\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/.test(normalized)
+    || /\b\d{1,2}h(?:\d{2})?\b/.test(normalized);
+  const hasActionHint = /\b(bloque\w*|desbloque\w*|promocao|desconto|preco|trabalho|desfaz\w*|muda\w*|altera\w*|encerra\w*)\b/
+    .test(normalized);
+  if (helpPhrase && bases.length === 0 && !hasValue
+    && !hasScheduleHint && !hasActionHint) {
+    return { kind: "help" };
+  }
 
   // "desfaz" só desfaz a última alteração quando é genérico. Pedido
   // com complemento ("desfaz a promoção do russo", "desfaz o bloqueio

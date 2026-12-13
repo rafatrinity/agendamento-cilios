@@ -43,7 +43,10 @@ Oi, Amanda! 💅 Aqui vão os comandos que você pode mandar para o número do A
 
 ↩️ ERROU?
 • desfaz (volta a última alteração)
-• ajuda (mostra os exemplos de novo)
+
+❓ ESQUECEU OS COMANDOS?
+• o que eu posso fazer? (mostra os exemplos de novo)
+• ajuda (também funciona)
 
 ⚠️ O MAIS IMPORTANTE
 Nada muda sem você responder SIM. Ele sempre pergunta antes, tipo: "Entendi: Volume Brasileiro de R$ 130 para R$ 120. Confirma?"
