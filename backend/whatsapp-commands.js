@@ -310,7 +310,7 @@ function parseCommand(text, nowMs = Date.now()) {
         + "me fala o valor novo, exemplo: \"russo agora é 180\".",
     };
   }
-  if ((/\b(precos|quanto custa|quanto ta|quanto esta|disponive|o que tem|lista|cardapio|catalogo)\b/
+  if ((/\b(precos|quanto custa|quanto ta|quanto esta|disponive\w*|o que tem|lista|cardapio|catalogo)\b/
     .test(normalized)
     || /\b(qual|quais|quanto)\b[^.]*\bpreco\b/.test(normalized))
     && !/\b(bloque|desbloque|promocao|desconto)\b/.test(normalized)

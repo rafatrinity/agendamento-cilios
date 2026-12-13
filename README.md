@@ -232,7 +232,10 @@ por id de mensagem e auditoria (quem, quando, comando, antes/depois,
 número mascarado) ficam no Firestore; a alteração grava no catálogo
 dinâmico (#67) e invalida o cache, refletindo no site em até ~60s.
 Promoção e bloqueio com prazo vencem sozinhos (preço cheio e
-disponibilidade voltam sem ninguém mexer).
+disponibilidade voltam sem ninguém mexer). O texto pronto para a
+Amanda salvar no WhatsApp, com exemplos conferidos contra o parser,
+está em [`docs/guia-comandos-whatsapp-amanda.md`](docs/guia-comandos-whatsapp-amanda.md)
+(issue #75).
 
 ## Deploy
 
