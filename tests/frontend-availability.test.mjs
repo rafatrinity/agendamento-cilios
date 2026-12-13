@@ -371,3 +371,30 @@ test("Pix transparente: seção só após reserva, com QR/copia-e-cola e reserva
   assert.match(styleSource, /\.pix-payment\s*\{/);
   assert.match(styleSource, /\.pix-copy\s*\{[^}]*min-height:\s*48px/s);
 });
+
+test("Pix transparente: validação local de e-mail/CPF com dígito verificador e máscara", async () => {
+  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  assert.match(mainSource, /function isValidPixEmail/);
+  assert.match(mainSource, /function isValidPixCpf/);
+  assert.match(mainSource, /\(sum \* 10\) % 11 % 10/);
+  assert.match(mainSource, /Informe um e-mail válido para gerar o Pix/);
+  assert.match(mainSource, /Informe um CPF válido para gerar o Pix/);
+  assert.match(mainSource, /taxIdInput\.value = maskPixCpf\(taxIdInput\.value\)/);
+  assert.match(mainSource, /maxlength="14"/);
+  // Envio continua só com dígitos, sem a máscara.
+  assert.match(mainSource, /const clientTaxId = taxIdInput\.value\.replace\(\/\\D\/g, ""\)/);
+});
+
+test("Pix transparente: fallback da imagem do QR e restauração após reload sem dados sensíveis", async () => {
+  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  assert.match(mainSource, /image\.onerror = \(\) => image\.classList\.add\("hidden"\)/);
+  assert.match(mainSource, /sessionStorage\.setItem\(PIX_SESSION_KEY/);
+  assert.match(mainSource, /restorePixPaymentSection\(\);/);
+  assert.match(mainSource, /expiresAtMs <= Date\.now\(\)/);
+  assert.match(mainSource, /clearPixSession\(\);/);
+  const saveBlock = mainSource.slice(
+    mainSource.indexOf("function savePixSession"),
+    mainSource.indexOf("function clearPixSession")
+  );
+  assert.doesNotMatch(saveBlock, /clientTaxId|clientEmail|clientName|clientPhone|cpf/i);
+});

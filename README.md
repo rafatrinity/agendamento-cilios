@@ -129,7 +129,7 @@ só na configuração do serviço.
 | `PAGBANK_PIX_TRANSPARENT_ENABLED` | Habilita os endpoints de Pix transparente (#57) | `false` |
 | `PAGBANK_WEBHOOK_URL` | URL pública do webhook enviada como `notification_urls` no pedido Pix | sem padrão |
 | `PIX_PAYMENT_STORE` | Persistência durável dos pedidos Pix; use `firestore` | sem padrão (Pix retorna 503) |
-| `FIRESTORE_PROJECT_ID` | Projeto do Firestore dos pedidos Pix | `GOOGLE_CLOUD_PROJECT` |
+| `FIRESTORE_PROJECT_ID` | Projeto do Firestore dos pedidos Pix — **obrigatória e explícita** com `PIX_PAYMENT_STORE=firestore` (o Cloud Run não injeta `GOOGLE_CLOUD_PROJECT` automaticamente; sem ela o Pix responde 503) | sem padrão |
 | `FIRESTORE_PIX_COLLECTION` | Coleção dos pedidos Pix | `pix_orders` |
 
 ### Pix transparente (issue #57)

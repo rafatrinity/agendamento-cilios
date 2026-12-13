@@ -596,10 +596,13 @@ function createAppServer(options = {}) {
     }
     const client = await auth.getClient();
     const { token } = await client.getAccessToken();
+    const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(8_000)
+      : undefined;
     const response = await fetchImpl(
       `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CALENDAR_ID)}`
         + `/events/${encodeURIComponent(bookingEventId)}`,
-      { headers: { Authorization: `Bearer ${token}` } }
+      { headers: { Authorization: `Bearer ${token}` }, signal }
     );
     if (response.status === 404 || response.status === 410) return null;
     if (!response.ok) {

@@ -4,8 +4,12 @@
 //
 // Em produção/sandbox publicado o registro precisa ser durável: a memória
 // do Cloud Run não é ledger financeiro. O backend só habilita o Pix com
-// PIX_PAYMENT_STORE=firestore (projeto em FIRESTORE_PROJECT_ID ou
-// GOOGLE_CLOUD_PROJECT) ou com uma store injetada nos testes.
+// PIX_PAYMENT_STORE=firestore com FIRESTORE_PROJECT_ID explícito, ou com
+// uma store injetada nos testes. O Cloud Run injeta automaticamente só
+// PORT/K_SERVICE/K_REVISION/K_CONFIGURATION — GOOGLE_CLOUD_PROJECT NÃO é
+// injetada pelo runtime; ela só vale como fallback se for configurada
+// manualmente no serviço. Sem projeto, a criação da store falha de forma
+// explícita e o endpoint Pix responde 503 (reserva segue válida).
 //
 // O registro guarda apenas dados sanitizados do pedido (referência,
 // agendamento, procedimento, valores, status, QR e expiração). CPF e
@@ -72,9 +76,17 @@ function decodeFirestoreFields(fields) {
 // Store durável via API REST do Firestore, autenticada com as credenciais
 // padrão do Cloud Run (service account do serviço). Sem dependência nova:
 // usa fetch e google-auth-library, já presente no backend.
+const DEFAULT_TIMEOUT_MS = 8_000;
+
 function createFirestorePixStore(options = {}) {
   const projectId = String(options.projectId || "").trim();
-  if (!projectId) throw new Error("FIRESTORE_PROJECT_ID não configurado.");
+  if (!projectId) {
+    throw new Error(
+      "FIRESTORE_PROJECT_ID não configurado: defina a variável explicitamente "
+      + "no serviço (o Cloud Run não injeta GOOGLE_CLOUD_PROJECT automaticamente)."
+    );
+  }
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : DEFAULT_TIMEOUT_MS;
   const collection = String(options.collection || "pix_orders").trim();
   const fetchImpl = options.fetchImpl || fetch;
   const database = String(options.database || "(default)").trim();
@@ -98,6 +110,11 @@ function createFirestorePixStore(options = {}) {
 
   async function request(path, { method = "GET", body } = {}) {
     const token = await accessToken();
+    // Mesmo padrão do cliente PagBank: sem timeout, uma API travada
+    // prenderia a requisição até o timeout da instância.
+    const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined;
     const response = await fetchImpl(`${baseUrl}${path}`, {
       method,
       headers: {
@@ -105,6 +122,7 @@ function createFirestorePixStore(options = {}) {
         "Content-Type": "application/json",
       },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     });
     let payload = null;
     try {
@@ -185,10 +203,13 @@ function createConfiguredPixStore(env = process.env, options = {}) {
   const mode = String(env.PIX_PAYMENT_STORE || "").trim().toLowerCase();
   if (mode !== "firestore") return null;
   return createFirestorePixStore({
+    // FIRESTORE_PROJECT_ID explícito é o caminho suportado; o fallback
+    // para GOOGLE_CLOUD_PROJECT só ajuda se ela for setada manualmente.
     projectId: env.FIRESTORE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT,
     collection: env.FIRESTORE_PIX_COLLECTION || "pix_orders",
     fetchImpl: options.fetchImpl,
     tokenFn: options.tokenFn,
+    timeoutMs: options.timeoutMs,
   });
 }
 

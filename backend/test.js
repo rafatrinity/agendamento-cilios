@@ -1288,3 +1288,165 @@ test("Pix: webhook reconfirmado atualiza o registro durável e reentrega dedupli
     assert.equal((await options.pixStore.getByReference(referenceId)).status, "PAID");
   });
 });
+
+// --- Store Firestore do Pix: unidade com fetch mockado (#57) ----------------
+const { createConfiguredPixStore, createFirestorePixStore } = require("./pix-store");
+
+function firestoreMockFetch(responses) {
+  const calls = [];
+  const queue = [...responses];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({ url, options });
+    const next = queue.shift() || { status: 200, payload: {} };
+    return {
+      ok: next.status >= 200 && next.status < 300,
+      status: next.status,
+      async json() { return next.payload; },
+    };
+  };
+  return { calls, fetchImpl };
+}
+
+const FIRESTORE_RECORD = {
+  referenceId: "pix57-abc",
+  orderId: PIX_ORDER_ID,
+  status: "WAITING",
+  amountCents: 12350,
+};
+
+test("Pix store: createConfiguredPixStore exige projeto explícito e não usa memória implícita", () => {
+  assert.equal(createConfiguredPixStore({}), null);
+  assert.equal(createConfiguredPixStore({ PIX_PAYMENT_STORE: "memory" }), null);
+  assert.throws(
+    () => createConfiguredPixStore({ PIX_PAYMENT_STORE: "firestore" }),
+    /FIRESTORE_PROJECT_ID não configurado.*Cloud Run não injeta GOOGLE_CLOUD_PROJECT/
+  );
+  const explicit = createConfiguredPixStore(
+    { PIX_PAYMENT_STORE: "firestore", FIRESTORE_PROJECT_ID: "beauty-amanda-souza" },
+    { tokenFn: async () => "token" }
+  );
+  assert.equal(explicit.kind, "firestore");
+  // Fallback só quando GOOGLE_CLOUD_PROJECT foi setada manualmente.
+  const manual = createConfiguredPixStore(
+    { PIX_PAYMENT_STORE: "firestore", GOOGLE_CLOUD_PROJECT: "projeto-manual" },
+    { tokenFn: async () => "token" }
+  );
+  assert.equal(manual.kind, "firestore");
+});
+
+test("Pix store Firestore: criação com documentId, timeout e campos codificados", async () => {
+  const { calls, fetchImpl } = firestoreMockFetch([{ status: 200, payload: {} }]);
+  const store = createFirestorePixStore({
+    projectId: "beauty-amanda-souza",
+    fetchImpl,
+    tokenFn: async () => "token-de-teste",
+  });
+  const created = await store.create(FIRESTORE_RECORD);
+  assert.equal(created.created, true);
+  assert.match(calls[0].url, /projects\/beauty-amanda-souza\/databases\/\(default\)\/documents\/pix_orders\?documentId=pix57-abc$/);
+  assert.equal(calls[0].options.method, "POST");
+  assert.ok(calls[0].options.signal instanceof AbortSignal, "fetch do Firestore deve ter timeout");
+  const body = JSON.parse(calls[0].options.body);
+  assert.equal(body.fields.amountCents.integerValue, "12350");
+  assert.equal(body.fields.status.stringValue, "WAITING");
+});
+
+test("Pix store Firestore: conflito 409 devolve o registro existente sem duplicar", async () => {
+  const { calls, fetchImpl } = firestoreMockFetch([
+    { status: 409, payload: {} },
+    {
+      status: 200,
+      payload: {
+        fields: {
+          referenceId: { stringValue: "pix57-abc" },
+          orderId: { stringValue: PIX_ORDER_ID },
+          status: { stringValue: "WAITING" },
+          amountCents: { integerValue: "12350" },
+        },
+      },
+    },
+  ]);
+  const store = createFirestorePixStore({
+    projectId: "beauty-amanda-souza",
+    fetchImpl,
+    tokenFn: async () => "token-de-teste",
+  });
+  const result = await store.create(FIRESTORE_RECORD);
+  assert.equal(result.created, false);
+  assert.equal(result.record.amountCents, 12350);
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].url, /\/pix_orders\/pix57-abc$/);
+});
+
+test("Pix store Firestore: getByOrderId usa :runQuery e update usa PATCH com updateMask", async () => {
+  const { calls, fetchImpl } = firestoreMockFetch([
+    {
+      status: 200,
+      payload: [{
+        document: {
+          fields: {
+            referenceId: { stringValue: "pix57-abc" },
+            orderId: { stringValue: PIX_ORDER_ID },
+            status: { stringValue: "WAITING" },
+          },
+        },
+      }],
+    },
+    {
+      status: 200,
+      payload: {
+        fields: {
+          referenceId: { stringValue: "pix57-abc" },
+          status: { stringValue: "PAID" },
+        },
+      },
+    },
+  ]);
+  const store = createFirestorePixStore({
+    projectId: "beauty-amanda-souza",
+    fetchImpl,
+    tokenFn: async () => "token-de-teste",
+  });
+  const found = await store.getByOrderId(PIX_ORDER_ID);
+  assert.equal(found.referenceId, "pix57-abc");
+  assert.match(calls[0].url, /:runQuery$/);
+  const query = JSON.parse(calls[0].options.body).structuredQuery;
+  assert.equal(query.where.fieldFilter.field.fieldPath, "orderId");
+  assert.equal(query.where.fieldFilter.value.stringValue, PIX_ORDER_ID);
+
+  const updated = await store.update("pix57-abc", { status: "PAID", updatedAt: "2026-12-13T00:00:00.000Z" });
+  assert.equal(updated.status, "PAID");
+  assert.equal(calls[1].options.method, "PATCH");
+  assert.match(calls[1].url, /updateMask\.fieldPaths=status/);
+  assert.match(calls[1].url, /updateMask\.fieldPaths=updatedAt/);
+  assert.match(calls[1].url, /currentDocument\.exists=true/);
+  assert.ok(calls[1].options.signal instanceof AbortSignal);
+});
+
+test("Pix: verifyPixBooking chama o Calendar com timeout (AbortSignal)", async () => {
+  const calls = [];
+  const options = pixServerOptions({
+    pixBookingVerifyFn: undefined,
+    fetchImpl: async (url, fetchOptions = {}) => {
+      calls.push({ url, options: fetchOptions });
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            status: "confirmed",
+            created: new Date(FIXED_NOW).toISOString(),
+            description: "Procedimento (volume-brasileiro)\nCliente: Maria Silva",
+          };
+        },
+      };
+    },
+  });
+  await withServer(options, async (baseUrl) => {
+    const created = await postPixOrder(baseUrl);
+    assert.equal(created.status, 201);
+  });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /googleapis\.com\/calendar\/v3\/calendars\//);
+  assert.ok(calls[0].options.signal instanceof AbortSignal);
+});
