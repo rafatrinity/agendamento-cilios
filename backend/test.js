@@ -47,7 +47,6 @@ test("deriva nome, preço e duração do catálogo do servidor ignorando valores
       time: "14:00",
       clientName: "Maria Silva",
       clientPhone: "(21) 99999-8888",
-      notificationPreference: "whatsapp",
     },
     FIXED_NOW
   );
@@ -66,7 +65,6 @@ test("intake mínimo aceita sensibilidade e remoção e limita observações", (
       time: "10:00",
       clientName: "Maria Silva",
       clientPhone: "21999998888",
-      notificationPreference: "whatsapp",
       intakeSensitivity: "yes",
       intakeRemoval: "yes",
       intakeNotes: "Prefiro um efeito discreto.",
@@ -88,7 +86,6 @@ test("intake sanitiza respostas fora das opções e trunca observações acima d
       time: "10:00",
       clientName: "Maria Silva",
       clientPhone: "21999998888",
-      notificationPreference: "whatsapp",
       intakeSensitivity: "allergic",
       intakeRemoval: "maybe",
       intakeNotes: "x".repeat(350),
@@ -118,7 +115,6 @@ test("rejeita procedimento inexistente, data inválida, passado, domingo e pós-
       {
         clientName: "Maria Silva",
         clientPhone: "21999998888",
-        notificationPreference: "whatsapp",
         ...overrides,
       },
       FIXED_NOW
@@ -170,7 +166,6 @@ test("POST /book reconsulta freeBusy e retorna 409 quando horário está ocupado
         time: "10:30",
         clientName: "Maria Silva",
         clientPhone: "21999998888",
-        notificationPreference: "whatsapp",
       }),
     });
 
@@ -218,7 +213,6 @@ test("POST /book cria evento com dados do catálogo e evita duplicação no reen
       time: "13:30",
       clientName: "Ana Paula",
       clientPhone: "21988887777",
-      notificationPreference: "whatsapp",
       intakeSensitivity: "yes",
       intakeRemoval: "no",
       intakeNotes: "Prefiro\n  efeito discreto.",
@@ -307,7 +301,6 @@ test("POST /book bloqueia criação quando freeBusy retorna calendário ausente 
         time: "10:30",
         clientName: "Maria Silva",
         clientPhone: "21999998888",
-        notificationPreference: "whatsapp",
       }),
     });
 
@@ -352,7 +345,6 @@ test("POST /book rejeita com 409 quando o mesmo requestId é reutilizado com dad
         time: "09:00",
         clientName: "Ana Paula",
         clientPhone: "21988887777",
-        notificationPreference: "whatsapp",
       }),
     });
     assert.equal(first.status, 201);
@@ -367,7 +359,6 @@ test("POST /book rejeita com 409 quando o mesmo requestId é reutilizado com dad
         time: "14:00",
         clientName: "Ana Paula",
         clientPhone: "21988887777",
-        notificationPreference: "whatsapp",
       }),
     });
     assert.equal(reusedWithDifferentPayload.status, 409);
@@ -397,7 +388,6 @@ function validBookingPayload(overrides = {}) {
     time: "10:30",
     clientName: "Maria Silva",
     clientPhone: "21999998888",
-    notificationPreference: "whatsapp",
     ...overrides,
   };
 }
@@ -438,7 +428,6 @@ test("regras de passado respeitam America/Sao_Paulo na virada do dia em UTC", ()
     procId: "fio-a-fio",
     clientName: "Maria Silva",
     clientPhone: "21999998888",
-    notificationPreference: "whatsapp",
   };
 
   const nextLocalDay = validateAndResolveBooking(
@@ -508,68 +497,145 @@ test("falha ao criar evento não é apresentada como reserva confirmada", async 
   });
 });
 
-test("falhas de WhatsApp e e-mail não desfazem uma reserva já criada", async () => {
+test("notificação vai só à profissional com os 7 parâmetros do template", async () => {
   const envKeys = [
-    "RESEND_API_KEY",
-    "EMAIL_FROM",
-    "META_ACCESS_TOKEN",
-    "META_PHONE_NUMBER_ID",
-    "META_TEMPLATE_NAME",
+    "META_ACCESS_TOKEN", "META_PHONE_NUMBER_ID",
+    "META_PROFESSIONAL_TEMPLATE_NAME", "META_PROFESSIONAL_RECIPIENTS",
   ];
   const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
   Object.assign(process.env, {
-    RESEND_API_KEY: "test-resend-key",
-    EMAIL_FROM: "Atelier Cílios <teste@example.com>",
-    META_ACCESS_TOKEN: "test-meta-token",
-    META_PHONE_NUMBER_ID: "123456789",
-    META_TEMPLATE_NAME: "confirmacao_cilios",
+    META_ACCESS_TOKEN: "meta-token-test",
+    META_PHONE_NUMBER_ID: "1534197203101565",
   });
+  delete process.env.META_PROFESSIONAL_TEMPLATE_NAME;
+  delete process.env.META_PROFESSIONAL_RECIPIENTS;
 
-  const fetchMock = async (url) => {
+  const whatsappCalls = [];
+  const fetchMock = async (url, options) => {
     const target = String(url);
     if (target.includes("/freeBusy")) return freeBusyResponse();
     if (target.includes("/events")) {
-      return {
-        ok: true,
-        status: 200,
-        async json() {
-          return { id: "evt-notifications-failed", htmlLink: "https://example.com/event" };
-        },
-      };
+      return { ok: true, status: 200,
+        async json() { return { id: "evt-profissional", htmlLink: "https://example.com/event" }; } };
     }
-    if (target.includes("api.resend.com") || target.includes("graph.facebook.com")) {
-      return {
-        ok: false,
-        status: 502,
-        async text() {
-          return "provider unavailable";
-        },
-      };
+    if (target.includes("graph.facebook.com")) {
+      whatsappCalls.push(JSON.parse(options.body));
+      return { ok: true, status: 200, async json() { return {}; } };
     }
     throw new Error(`URL inesperada: ${url}`);
   };
 
   try {
     await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
-      const res = await postBooking(
-        baseUrl,
-        validBookingPayload({
-          notificationPreference: "both",
-          clientEmail: "maria@example.com",
-        })
-      );
+      const res = await postBooking(baseUrl, validBookingPayload({
+        intakeNotes: "  Prefiro   efeito\ndiscreto. ",
+      }));
       const body = await res.json();
+      assert.equal(res.status, 201);
+      assert.deepEqual(body.notifications, [
+        { channel: "whatsapp", recipient: "***7006", status: "sent" },
+        { channel: "whatsapp", recipient: "***4875", status: "sent" },
+      ]);
+    });
+  } finally {
+    for (const key of envKeys) {
+      if (previousEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = previousEnv[key];
+    }
+  }
 
+  assert.deepEqual(whatsappCalls.map((call) => call.to),
+    ["5521974527006", "5521973844875"]);
+  assert.ok(!whatsappCalls.some((call) => call.to === "5521999998888"));
+  for (const call of whatsappCalls) {
+    assert.equal(call.template.name, "notificacao_profissional");
+    assert.equal(call.template.language.code, "pt_BR");
+    assert.deepEqual(
+      call.template.components[0].parameters.map((param) => param.text),
+      [
+        "Maria Silva",
+        PROCEDURES_CATALOG["fio-a-fio"].name,
+        "11/12/2026",
+        "10:30",
+        "5521999998888",
+        "Prefiro efeito discreto.",
+        encodeURIComponent(
+          "Oi, Maria Silva! Aqui é a Amanda, do Atelier Cílios ✨ Posso confirmar seu agendamento? 😊"
+        ),
+      ]
+    );
+  }
+});
+
+test("falha de WhatsApp à profissional não desfaz reserva e usa Sem observações", async () => {
+  const envKeys = [
+    "META_ACCESS_TOKEN", "META_PHONE_NUMBER_ID",
+    "META_PROFESSIONAL_TEMPLATE_NAME", "META_PROFESSIONAL_RECIPIENTS",
+  ];
+  const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+  Object.assign(process.env, {
+    META_ACCESS_TOKEN: "meta-token-test",
+    META_PHONE_NUMBER_ID: "1534197203101565",
+    META_PROFESSIONAL_RECIPIENTS: "5521974527006",
+  });
+  delete process.env.META_PROFESSIONAL_TEMPLATE_NAME;
+
+  let templateParams;
+  const fetchMock = async (url, options) => {
+    const target = String(url);
+    if (target.includes("/freeBusy")) return freeBusyResponse();
+    if (target.includes("/events")) {
+      return { ok: true, status: 200,
+        async json() { return { id: "evt-falha-notificacao", htmlLink: "https://example.com/event" }; } };
+    }
+    if (target.includes("graph.facebook.com")) {
+      templateParams = JSON.parse(options.body).template.components[0].parameters;
+      return { ok: false, status: 502, async text() { return "provider unavailable"; } };
+    }
+    throw new Error(`URL inesperada: ${url}`);
+  };
+
+  try {
+    await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+      const res = await postBooking(baseUrl, validBookingPayload());
+      const body = await res.json();
       assert.equal(res.status, 201);
       assert.equal(body.ok, true);
-      assert.equal(body.eventId, "evt-notifications-failed");
-      assert.deepEqual(
-        body.notifications.map((item) => [item.channel, item.status]).sort(),
-        [
-          ["email", "failed"],
-          ["whatsapp", "failed"],
-        ]
-      );
+      assert.deepEqual(body.notifications, [
+        { channel: "whatsapp", recipient: "***7006", status: "failed" },
+      ]);
+    });
+  } finally {
+    for (const key of envKeys) {
+      if (previousEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = previousEnv[key];
+    }
+  }
+  assert.equal(templateParams[5].text, "Sem observações");
+});
+
+test("sem credenciais Meta a notificação retorna not_configured por destinatário", async () => {
+  const envKeys = ["META_ACCESS_TOKEN", "META_PHONE_NUMBER_ID", "META_PROFESSIONAL_RECIPIENTS"];
+  const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+  for (const key of envKeys) delete process.env[key];
+
+  const fetchMock = async (url) => {
+    const target = String(url);
+    if (target.includes("/freeBusy")) return freeBusyResponse();
+    if (target.includes("/events")) {
+      return { ok: true, status: 200,
+        async json() { return { id: "evt-sem-meta", htmlLink: "https://example.com/event" }; } };
+    }
+    throw new Error(`URL inesperada: ${url}`);
+  };
+
+  try {
+    await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+      const res = await postBooking(baseUrl, validBookingPayload());
+      const body = await res.json();
+      assert.equal(res.status, 201);
+      assert.deepEqual(body.notifications.map((item) => item.status),
+        ["not_configured", "not_configured"]);
     });
   } finally {
     for (const key of envKeys) {
@@ -624,7 +690,7 @@ test("reenvio simultâneo com o mesmo requestId cria no máximo um evento", asyn
 test("valida celular brasileiro com DDD e normaliza o código do país", () => {
   const base = {
     procId: "fio-a-fio", dateIso: "2026-12-11", time: "14:00",
-    clientName: "Maria Silva", notificationPreference: "whatsapp",
+    clientName: "Maria Silva",
   };
   const national = validateAndResolveBooking({ ...base, clientPhone: "(21) 99999-8888" }, FIXED_NOW);
   assert.equal(national.ok, true);
@@ -637,27 +703,30 @@ test("valida celular brasileiro com DDD e normaliza o código do país", () => {
 test("rejeita telefone fixo, celular sem DDD e número móvel inválido para WhatsApp", () => {
   const base = {
     procId: "fio-a-fio", dateIso: "2026-12-11", time: "14:00",
-    clientName: "Maria Silva", notificationPreference: "whatsapp",
+    clientName: "Maria Silva",
   };
   for (const clientPhone of ["2133334444", "999998888", "2199998888", "00999998888"]) {
     assert.equal(validateAndResolveBooking({ ...base, clientPhone }, FIXED_NOW).ok, false);
   }
 });
 
-test("e-mail é obrigatório e validado quando a preferência é e-mail", () => {
+test("telefone é sempre obrigatório e campos legados de canal são ignorados", () => {
   const base = {
     procId: "fio-a-fio", dateIso: "2026-12-11", time: "14:00",
-    clientName: "Maria Silva", clientPhone: "", notificationPreference: "email",
+    clientName: "Maria Silva", notificationPreference: "email",
+    clientEmail: "maria@example.com",
   };
-  assert.equal(validateAndResolveBooking({ ...base, clientEmail: "maria@" }, FIXED_NOW).ok, false);
-  assert.equal(validateAndResolveBooking({ ...base, clientEmail: "maria@example.com" }, FIXED_NOW).ok, true);
+  assert.equal(validateAndResolveBooking({ ...base, clientPhone: "" }, FIXED_NOW).ok, false);
+  const ok = validateAndResolveBooking({ ...base, clientPhone: "21999998888" }, FIXED_NOW);
+  assert.equal(ok.ok, true);
+  assert.equal(ok.booking.clientEmail, undefined);
+  assert.equal(ok.booking.notificationPreference, undefined);
 });
 
 test("backend aplica janela de 30 dias e antecedência mínima sem pausa fixa", () => {
   const base = {
     clientName: "Maria Silva",
     clientPhone: "21999998888",
-    notificationPreference: "whatsapp",
   };
 
   assert.equal(validateAndResolveBooking({

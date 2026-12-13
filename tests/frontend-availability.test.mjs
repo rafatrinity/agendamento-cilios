@@ -86,8 +86,6 @@ test("frontend propaga HTTP 409 e invalida o cache de disponibilidade da data", 
     time: "09:00",
     clientName: "Maria Silva",
     clientPhone: "21999998888",
-    clientEmail: "",
-    notificationPreference: "whatsapp",
   });
 
   assert.equal(result.ok, false);
@@ -118,15 +116,18 @@ test("máscara de telefone normaliza código do país sem apagar DDD 55", async 
   assert.match(indexSource, /id="clientPhone"[^>]*maxlength="19"/);
 });
 
-test("troca de canal revalida telefone e e-mail já tocados", async () => {
-  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
-  const updateFields = mainSource.match(
-    /function updateNotificationFields\(\) \{([\s\S]*?)\n\}\n\nfunction renderLastBooking/
-  )?.[1] || "";
+test("sem seletor de canal nem campo de e-mail; WhatsApp é o contato principal", async () => {
+  const [indexSource, mainSource, apiSource] = await Promise.all([
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../js/api.js", import.meta.url), "utf8"),
+  ]);
 
-  assert.match(updateFields, /\["clientPhone", "clientEmail"\]/);
-  assert.match(updateFields, /dataset\.touched === "true"/);
-  assert.match(updateFields, /validateContactField\(fieldName\)/);
+  assert.doesNotMatch(indexSource, /notificationPreference|notificationSwitch|id="clientEmail"/);
+  assert.doesNotMatch(mainSource, /notificationPreference|updateNotificationFields/);
+  assert.doesNotMatch(apiSource, /notificationPreference|clientEmail/);
+  assert.match(indexSource, /<label for="clientPhone">Telefone \/ WhatsApp \*<\/label>/);
+  assert.match(mainSource, /profissional confirmará pelo WhatsApp/);
 });
 
 test("calendário cobre 30 dias em America/Sao_Paulo sem domingos nem virada UTC", () => {

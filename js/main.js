@@ -479,35 +479,6 @@ function closeBookingModal() {
   closeActiveModal("bookingModal");
 }
 
-function updateNotificationFields() {
-  const preference = document.getElementById("notificationPreference")?.value || "whatsapp";
-  const emailField = document.getElementById("notificationEmailField");
-  const emailInput = document.getElementById("clientEmail");
-  const phoneInput = document.getElementById("clientPhone");
-  const phoneLabel = document.querySelector('label[for="clientPhone"]');
-  const needsEmail = preference === "email" || preference === "both";
-  const needsManualEmail = needsEmail && !state.googleUser?.email;
-  const needsWhatsApp = preference === "whatsapp" || preference === "both";
-
-  emailField?.classList.toggle("hidden", !needsManualEmail);
-  if (phoneInput) phoneInput.required = needsWhatsApp;
-  if (phoneLabel) phoneLabel.textContent = needsWhatsApp ? "Telefone / WhatsApp *" : "Telefone / WhatsApp (opcional)";
-  if (emailInput) {
-    emailInput.required = needsManualEmail;
-    if (state.googleUser?.email) {
-      emailInput.value = state.googleUser.email;
-    }
-  }
-
-  // A troca de canal pode tornar um campo opcional ou obrigatório; limpa ou
-  // apresenta o erro imediatamente nos campos que a cliente já tocou.
-  ["clientPhone", "clientEmail"].forEach((fieldName) => {
-    if (document.getElementById(fieldName)?.dataset.touched === "true") {
-      validateContactField(fieldName);
-    }
-  });
-}
-
 function renderLastBooking(booking, gcalUrl, apiResult) {
   const section = document.getElementById("meusAgendamentos");
   const card = document.getElementById("lastBookingCard");
@@ -515,8 +486,8 @@ function renderLastBooking(booking, gcalUrl, apiResult) {
   const notifications = Array.isArray(apiResult?.notifications) ? apiResult.notifications : [];
   const notificationsSent = notifications.length > 0 && notifications.every((item) => item.status === "sent");
   const notificationStatus = notificationsSent
-    ? "A confirmação foi enviada pelo canal escolhido."
-    : "Sua reserva está confirmada. Uma ou mais notificações não foram enviadas; isso não altera seu horário reservado.";
+    ? "A profissional foi avisada e entrará em contato pelo WhatsApp para confirmar."
+    : "Seu horário está reservado. A profissional entrará em contato pelo WhatsApp para confirmar.";
 
   section.classList.remove("hidden");
   card.innerHTML = `
@@ -577,7 +548,6 @@ function renderBookingReview(booking) {
     ["Procedimento", booking.proc.name], ["Data", booking.dayLabel],
     ["Horário", booking.time], ["Duração", booking.proc.durationLabel],
     ["Valor", formatBRL(booking.proc.price)], ["Endereço", CONFIG.STUDIO_ADDRESS],
-    ["Confirmação", ({ whatsapp: "WhatsApp", email: "E-mail", both: "WhatsApp e e-mail" })[booking.notificationPreference]],
     ["Sensibilidade/alergia", sensitivityLabels[booking.intake.sensitivity] || "Não informado"],
     ["Remoção de extensão", booking.intake.removal === "yes" ? "Sim" : "Não"],
   ];
@@ -594,16 +564,11 @@ function renderBookingReview(booking) {
 function validateContactField(fieldName) {
   const nameInput = document.getElementById("clientName");
   const phoneInput = document.getElementById("clientPhone");
-  const emailInput = document.getElementById("clientEmail");
-  const preference = document.getElementById("notificationPreference")?.value || "whatsapp";
-  const needsWhatsApp = preference === "whatsapp" || preference === "both";
-  const needsEmail = preference === "email" || preference === "both";
-  const emailValue = state.googleUser?.email || emailInput?.value.trim() || "";
   let message = "";
 
   if (fieldName === "clientName" && nameInput.value.trim().length < 3) {
     message = "Informe seu nome completo (mínimo de 3 caracteres).";
-  } else if (fieldName === "clientPhone" && needsWhatsApp) {
+  } else if (fieldName === "clientPhone") {
     const rawDigits = (phoneInput.value || "").replace(/\D/g, "");
     const digits = rawDigits.length === 13 && rawDigits.startsWith("55")
       ? rawDigits.slice(2)
@@ -611,12 +576,9 @@ function validateContactField(fieldName) {
     if (!/^(?:11|12|13|14|15|16|17|18|19|21|22|24|27|28|31|32|33|34|35|37|38|41|42|43|44|45|46|47|48|49|51|53|54|55|61|62|63|64|65|66|67|68|69|71|73|74|75|77|79|81|82|83|84|85|86|87|88|89|91|92|93|94|95|96|97|98|99)9\d{8}$/.test(digits)) {
       message = "Informe um celular brasileiro válido com DDD (ex.: (21) 99999-9999).";
     }
-  } else if (fieldName === "clientEmail" && needsEmail &&
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)) {
-    message = "Informe um endereço de e-mail válido.";
   }
 
-  const input = fieldName === "clientName" ? nameInput : fieldName === "clientPhone" ? phoneInput : emailInput;
+  const input = fieldName === "clientName" ? nameInput : phoneInput;
   const error = document.getElementById(`${fieldName}Error`);
   if (input && error && input.dataset.touched === "true") {
     input.setAttribute("aria-invalid", String(Boolean(message)));
@@ -627,7 +589,7 @@ function validateContactField(fieldName) {
 }
 
 function validateContactForm() {
-  const fields = ["clientName", "clientPhone", "clientEmail"];
+  const fields = ["clientName", "clientPhone"];
   const invalid = fields.filter((fieldName) => {
     const input = document.getElementById(fieldName);
     if (input) input.dataset.touched = "true";
@@ -645,8 +607,6 @@ async function handleBookingSubmit(event) {
   const clientName = document.getElementById("clientName").value.trim();
   const clientPhone = document.getElementById("clientPhone").value.trim();
   const digits = clientPhone.replace(/\D/g, "");
-  const notificationPreference = document.getElementById("notificationPreference").value;
-  const clientEmail = state.googleUser?.email || document.getElementById("clientEmail").value.trim();
   const intake = collectBookingIntake();
 
   if (state.availabilityStatus !== "ready") {
@@ -659,11 +619,6 @@ async function handleBookingSubmit(event) {
     errorEl.classList.remove("hidden");
     return;
   }
-  if (!["whatsapp", "email", "both"].includes(notificationPreference)) {
-    errorEl.textContent = "Escolha como deseja receber a confirmação.";
-    errorEl.classList.remove("hidden");
-    return;
-  }
   if (!validateContactForm()) {
     errorEl.textContent = "Revise os campos destacados antes de continuar.";
     errorEl.classList.remove("hidden");
@@ -673,19 +628,16 @@ async function handleBookingSubmit(event) {
   errorEl.classList.add("hidden");
   const day = UPCOMING_DAYS[state.selectedDateIdx];
   if (!bookingReviewStage) {
-    renderBookingReview({ proc: state.selectedProc, dayLabel: day.weekday + ", " + day.dayMonth, time: state.selectedTime, notificationPreference, intake });
+    renderBookingReview({ proc: state.selectedProc, dayLabel: day.weekday + ", " + day.dayMonth, time: state.selectedTime, intake });
     setBookingReviewStage(true);
     return;
   }
-  const normalizedEmail = notificationPreference === "whatsapp" ? "" : clientEmail.toLowerCase();
   const attemptKey = JSON.stringify([
     state.selectedProc.id,
     day.iso,
     state.selectedTime,
     clientName,
     digits,
-    normalizedEmail,
-    notificationPreference,
     JSON.stringify(intake)
   ]);
   if (!pendingBookingRequest || pendingBookingRequest.key !== attemptKey) {
@@ -702,8 +654,6 @@ async function handleBookingSubmit(event) {
     time: state.selectedTime,
     clientName,
     clientPhone,
-    clientEmail: notificationPreference === "whatsapp" ? "" : clientEmail,
-    notificationPreference,
     intake
   };
 
@@ -744,14 +694,7 @@ async function handleBookingSubmit(event) {
   const gcalUrl = buildGoogleCalendarLink(booking);
   closeBookingModal();
   renderLastBooking(booking, gcalUrl, apiResult);
-  const requestedNotifications = apiResult?.notifications || [];
-  const notificationsSent = requestedNotifications.length > 0 &&
-    requestedNotifications.every((item) => item.status === "sent");
-  if (notificationsSent) {
-    showToast("Agendamento confirmado! Sua confirmação foi enviada.");
-  } else {
-    showToast("Agendamento confirmado. Confira o status da notificação na tela.");
-  }
+  showToast("Agendamento registrado! A profissional confirmará pelo WhatsApp.");
   document.getElementById("meusAgendamentos").scrollIntoView({ behavior: "smooth" });
 
 }
@@ -920,7 +863,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  ["clientName", "clientPhone", "clientEmail"].forEach((fieldName) => {
+  ["clientName", "clientPhone"].forEach((fieldName) => {
     const input = document.getElementById(fieldName);
     if (!input) return;
     input.addEventListener("blur", () => {
@@ -950,21 +893,6 @@ document.addEventListener("DOMContentLoaded", () => {
       await renderSlots();
     });
   });
-
-  document.getElementById("notificationSwitch")?.addEventListener("click", (event) => {
-    const option = event.target.closest(".notification-option");
-    if (!option) return;
-    const input = document.getElementById("notificationPreference");
-    if (input) input.value = option.dataset.value;
-    document.querySelectorAll("#notificationSwitch .notification-option").forEach((btn) => {
-      const isSelected = btn === option;
-      btn.classList.toggle("active", isSelected);
-      btn.setAttribute("aria-pressed", String(isSelected));
-    });
-    updateNotificationFields();
-  });
-  window.addEventListener("google-user-updated", updateNotificationFields);
-  updateNotificationFields();
 
   document.getElementById("closeModalBtn").addEventListener("click", closeBookingModal);
   document.getElementById("cancelModalBtn").addEventListener("click", closeBookingModal);
