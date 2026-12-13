@@ -2297,3 +2297,43 @@ test("comandos WhatsApp: revisão Gemini — áudio pede escrita e reentrega nã
   }
   assert.match(await say("quais são os preços?"), /Preços e disponibilidade/);
 });
+
+test("comandos WhatsApp: reavaliação Gemini — \"dia DD/MM\" é prazo igual a \"até DD/MM\"", async () => {
+  // Promoção: "dia 30/12" gera promoUntil (antes só o preço era lido).
+  const promo = parseCommand("promoção russo 150 dia 30/12", FIXED_NOW);
+  assert.equal(promo.kind, "promo");
+  assert.equal(promo.price, 150);
+  assert.equal(
+    promo.promoUntil,
+    parseCommand("promoção russo 150 até 30/12", FIXED_NOW).promoUntil
+  );
+  assert.ok(Date.parse(promo.promoUntil) > FIXED_NOW);
+  // Bloqueio: "dia 30/12" gera blockedUntil, igual ao "até".
+  const block = parseCommand("bloqueia o egípcio dia 30/12", FIXED_NOW);
+  assert.equal(block.kind, "block");
+  assert.equal(
+    block.blockedUntil,
+    parseCommand("bloqueia o egípcio até 30/12", FIXED_NOW).blockedUntil
+  );
+  // Validações valem também para o "dia": data inexistente, passado
+  // com ano explícito e limite de 90 dias no bloqueio.
+  const badDate = parseCommand("bloqueia o egípcio dia 31/02", FIXED_NOW);
+  assert.equal(badDate.kind, "clarify");
+  assert.match(badDate.text, /não existe no calendário/);
+  const past = parseCommand("bloqueia o egípcio dia 09/12/2026", FIXED_NOW);
+  assert.equal(past.kind, "clarify");
+  assert.match(past.text, /já passou/);
+  const tooLong = parseCommand("bloqueia o egípcio dia 20/12/2027", FIXED_NOW);
+  assert.equal(tooLong.kind, "clarify");
+  assert.match(tooLong.text, /no máximo 90 dias/);
+
+  // Conversa completa: promoção e bloqueio com "dia" aplicam o prazo.
+  const { docs, say } = makeCommandHarness();
+  assert.match(await say("promoção russo 150 dia 30/12"), /até 30\/12/);
+  await say("sim");
+  assert.equal(docs.get("volume-russo").price, 150);
+  assert.equal(docs.get("volume-russo").promoUntil, promo.promoUntil);
+  assert.match(await say("bloqueia o egípcio dia 30/12"), /30\/12/);
+  await say("sim");
+  assert.equal(docs.get("volume-egipcio").blockedUntil, block.blockedUntil);
+});

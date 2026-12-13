@@ -96,7 +96,8 @@ const WEEKDAY_WORDS = {
   domingo: 0, segunda: 1, terca: 2, quarta: 3, quinta: 4, sexta: 5, sabado: 6,
 };
 
-// "até domingo", "até amanhã", "até 20/12", "por 3 dias" -> ISO do fim
+// "até domingo", "até amanhã", "até 20/12", "dia 30/12" (sem o
+// "até", igual a "até 30/12"), "por 3 dias" -> ISO do fim
 // do dia limite, ou null se não houver prazo reconhecível. Prazo maior
 // que MAX_BLOCK_DAYS volta com `tooLong` (quem chama decide: bloqueio
 // recusa; promoção pode ter validade longa, confirmada no resumo).
@@ -141,7 +142,7 @@ function parseDeadline(normalized, nowMs) {
       iso: endOfDayIso(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()),
     };
   }
-  const dateMatch = /\bate\s+(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/.exec(normalized);
+  const dateMatch = /\b(?:ate|dia)\s+(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/.exec(normalized);
   if (dateMatch) {
     const day = Number(dateMatch[1]);
     const month = Number(dateMatch[2]);
@@ -781,7 +782,6 @@ function createWhatsAppCommandService(options = {}) {
       confirmed: true,
     };
     await store.appendAudit(audit);
-    const state = await store.getState(key);
     await store.setState(key, {
       pendingJson: null,
       lastChangeJson: JSON.stringify({
