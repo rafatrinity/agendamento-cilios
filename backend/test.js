@@ -2063,8 +2063,12 @@ test("guia da Amanda: todos os exemplos do texto pronto são entendidos pelo par
     ["chegou material, desbloqueia o fio a fio", "unblock", "fio-a-fio"],
     ["amanhã não trabalho", "schedule_block", null],
     ["bloqueia dia 25/12", "schedule_block", null],
-    ["sexta só até as 15h", "schedule_block", null],
-    ["sexta começo às 11h", "schedule_block", null],
+    ["sexta trabalho até as 15h", "schedule_block", null],
+    ["sexta só a partir das 11h", "schedule_block", null],
+    ["bloqueia sexta das 14h às 16h", "schedule_block", null],
+    ["sexta não trabalho à tarde", "schedule_block", null],
+    ["próxima sexta não trabalho", "schedule_block", null],
+    ["tira o bloqueio de sexta", "schedule_unblock", null],
     ["desbloqueia dia 25/12", "schedule_unblock", null],
     ["quais dias estão bloqueados?", "schedule_query", null],
     ["desfaz", "undo", null],
@@ -2603,6 +2607,130 @@ test("agenda (#77): bloquear com confirmação, conflito avisado, consultar, des
   await say("desfaz");
   await say("sim");
   assert.equal(scheduleBlocks.blocks.length, 1, "desfazer o desbloqueio rebloqueia");
+});
+
+test("agenda (#77) revisão Gemini: remoção, turno/janela, próxima semana e vários dias", () => {
+  // FIXED_NOW: quinta 10/12/2026 12:00 BRT.
+  // 1. Tirar/remover/cancelar bloqueio é desbloquear, nunca inverter.
+  for (const phrase of [
+    "tira o bloqueio de sexta",
+    "remove o bloqueio de sexta",
+    "cancela o bloqueio de sexta",
+  ]) {
+    const command = parseCommand(phrase, FIXED_NOW);
+    assert.equal(command.kind, "schedule_unblock", phrase);
+    assert.equal(command.block.dateIso, "2026-12-11", phrase);
+  }
+  assert.equal(
+    parseCommand("tira o bloqueio dia 25/12", FIXED_NOW).kind,
+    "schedule_unblock"
+  );
+  assert.equal(parseCommand("tira o bloqueio do egípcio", FIXED_NOW).kind, "unblock");
+
+  // 2. Turno/janela não vira dia inteiro em silêncio.
+  assert.deepEqual(parseCommand("sexta não trabalho à tarde", FIXED_NOW).block,
+    { dateIso: "2026-12-11", startMin: 720, endMin: 1140 });
+  assert.deepEqual(parseCommand("bloqueia dia 25/12 de manhã", FIXED_NOW).block,
+    { dateIso: "2026-12-25", startMin: 540, endMin: 720 });
+  assert.deepEqual(parseCommand("bloqueia sexta das 14h às 16h", FIXED_NOW).block,
+    { dateIso: "2026-12-11", startMin: 840, endMin: 960 });
+  assert.deepEqual(parseCommand("sexta só trabalho de manhã", FIXED_NOW).block,
+    { dateIso: "2026-12-11", startMin: 720, endMin: 1140 });
+  assert.equal(parseCommand("sexta trabalho à tarde", FIXED_NOW).kind, "clarify");
+  assert.equal(parseCommand("sexta das 14h às 16h", FIXED_NOW).kind, "clarify");
+  assert.equal(
+    parseCommand("bloqueia sexta das 16h às 14h", FIXED_NOW).kind, "clarify"
+  );
+
+  // 3. "próxima sexta"/"sexta que vem" é a semana seguinte, nunca hoje
+  // nem a sexta imediata.
+  assert.equal(
+    parseCommand("próxima sexta não trabalho", FIXED_NOW).block.dateIso,
+    "2026-12-18"
+  );
+  assert.equal(
+    parseCommand("sexta que vem não trabalho", FIXED_NOW).block.dateIso,
+    "2026-12-18"
+  );
+  const fridayNow = Date.parse("2026-12-11T12:00:00-03:00");
+  assert.equal(
+    parseCommand("sexta não trabalho", fridayNow).block.dateIso, "2026-12-11"
+  );
+  assert.equal(
+    parseCommand("próxima sexta não trabalho", fridayNow).block.dateIso,
+    "2026-12-18"
+  );
+  assert.equal(
+    parseCommand("sexta que vem não trabalho", fridayNow).block.dateIso,
+    "2026-12-18"
+  );
+
+  // 4. Vários dias: esclarece um de cada vez, nunca só a primeira data.
+  for (const phrase of [
+    "bloqueia de 25/12 até 28/12",
+    "bloqueia dias 25/12 e 26/12",
+    "bloqueia sexta e sábado",
+    "bloqueia sexta por 3 dias",
+  ]) {
+    const command = parseCommand(phrase, FIXED_NOW);
+    assert.equal(command.kind, "clarify", phrase);
+    assert.match(command.text, /um dia de cada vez/, phrase);
+  }
+
+  // 5. "desfaz" com complemento não desfaz alteração genérica.
+  const specificUndo = parseCommand("desfaz o bloqueio de sexta", FIXED_NOW);
+  assert.equal(specificUndo.kind, "clarify");
+  assert.match(specificUndo.text, /tira o bloqueio de sexta/);
+  assert.equal(parseCommand("desfaz", FIXED_NOW).kind, "undo");
+  assert.equal(parseCommand("desfaz por favor", FIXED_NOW).kind, "undo");
+
+  // 6. Limites de atendimento sem pedir procedimento.
+  assert.deepEqual(parseCommand("sexta trabalho até as 15h", FIXED_NOW).block,
+    { dateIso: "2026-12-11", startMin: 900, endMin: 1140 });
+  assert.deepEqual(parseCommand("sexta só a partir das 11h", FIXED_NOW).block,
+    { dateIso: "2026-12-11", startMin: 540, endMin: 660 });
+  // E o sentido inverso continua distinto, sem inverter.
+  assert.deepEqual(
+    parseCommand("sexta não trabalho até as 15h", FIXED_NOW).block,
+    { dateIso: "2026-12-11", startMin: 540, endMin: 900 }
+  );
+  assert.equal(parseCommand("bloqueia sexta até as 15h", FIXED_NOW).kind, "clarify");
+});
+
+test("agenda (#77) revisão Gemini: duplicado não cria e desfaz múltiplo remove todos", async () => {
+  const scheduleBlocks = makeScheduleBlocksFake(0);
+  const { say } = makeCommandHarness({ scheduleBlocks });
+
+  // Dois bloqueios no mesmo dia, sem sobreposição.
+  await say("bloqueia sexta das 9h às 12h");
+  assert.match(await say("sim"), /Pronto!/);
+  await say("bloqueia sexta das 14h às 16h");
+  assert.match(await say("sim"), /Pronto!/);
+  assert.equal(scheduleBlocks.blocks.length, 2);
+
+  // 7a. Mesmo período de novo: avisa, não duplica, não deixa pendente.
+  assert.match(
+    await say("bloqueia sexta das 14h às 16h"), /já está bloqueado/
+  );
+  assert.equal(scheduleBlocks.blocks.length, 2, "não duplicou");
+  assert.match(await say("sim"), /nenhuma alteração esperando/);
+  // Sobreposição parcial também não duplica.
+  assert.match(
+    await say("bloqueia sexta das 15h às 17h"), /já está bloqueado/
+  );
+  assert.equal(scheduleBlocks.blocks.length, 2, "parcial não duplicou");
+
+  // Desbloquear o dia remove os dois; desfazer rebloqueia os dois;
+  // desfazer de novo remove os dois (todos os ids guardados).
+  await say("tira o bloqueio de sexta");
+  assert.match(await say("sim"), /desbloqueado/);
+  assert.equal(scheduleBlocks.blocks.length, 0);
+  await say("desfaz");
+  assert.match(await say("sim"), /bloqueio voltou/);
+  assert.equal(scheduleBlocks.blocks.length, 2, "reblock recriou os dois");
+  await say("desfaz");
+  assert.match(await say("sim"), /Desfiz o bloqueio/);
+  assert.equal(scheduleBlocks.blocks.length, 0, "desfaz removeu todos os ids");
 });
 
 test("agenda (#77): adaptador Calendar cria evento marcado e conta só cliente", async () => {

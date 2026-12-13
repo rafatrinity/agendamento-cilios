@@ -32,8 +32,12 @@ Oi, Amanda! 💅 Aqui vão os comandos que você pode mandar para o número do A
 📅 DIA QUE NÃO VAI TRABALHAR
 • amanhã não trabalho
 • bloqueia dia 25/12
-• sexta só até as 15h
-• sexta começo às 11h
+• sexta trabalho até as 15h
+• sexta só a partir das 11h
+• bloqueia sexta das 14h às 16h
+• sexta não trabalho à tarde
+• próxima sexta não trabalho
+• tira o bloqueio de sexta
 • desbloqueia dia 25/12
 • quais dias estão bloqueados?
 
@@ -58,4 +62,6 @@ Se ele não entender, ele pergunta de novo em vez de chutar. É só escrever de 
 - Bloqueio de horário/dia (#77) já está no texto pronto; o bloqueio
   vira evento no Google Calendar e o site para de oferecer o horário.
   Agendamento já existente no período é avisado na confirmação e
-  nunca é cancelado sozinho.
+  nunca é cancelado sozinho. Um dia por comando; "próxima sexta" é a
+  sexta da semana seguinte; turno da manhã é 9h–12h e da tarde
+  12h–19h, sempre por extenso na confirmação.

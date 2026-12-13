@@ -240,9 +240,13 @@ está em [`docs/guia-comandos-whatsapp-amanda.md`](docs/guia-comandos-whatsapp-a
 (issue #75).
 
 Bloqueio de horário/dia (#77): "amanhã não trabalho", "bloqueia dia
-25/12", "sexta só até as 15h", "sexta começo às 11h", "desbloqueia
-dia 25/12" e "quais dias estão bloqueados?", com a mesma confirmação
-e auditoria. Decisão: o bloqueio vira **evento no Google Calendar**
+25/12", "sexta trabalho até as 15h", "sexta só a partir das 11h",
+"bloqueia sexta das 14h às 16h", "sexta não trabalho à tarde",
+"próxima sexta não trabalho" (semana seguinte), "tira o bloqueio de
+sexta", "desbloqueia dia 25/12" e "quais dias estão bloqueados?",
+com a mesma confirmação e auditoria. Frase ambígua esclarece, vários
+dias são um de cada vez e período já bloqueado não duplica. Decisão:
+o bloqueio vira **evento no Google Calendar**
 da profissional (marcado em `extendedProperties`), porque o
 `/freebusy` e a checagem de conflito do `/book` já leem o Calendar —
 o site para de oferecer o horário sem camada própria para
