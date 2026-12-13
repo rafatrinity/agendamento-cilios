@@ -1241,7 +1241,7 @@ test("Pix: polling reconfirma PAID e cobrança vencida vira EXPIRED sem tocar no
   });
 });
 
-test("Pix: falha do PagBank, CPF inválido e procedimento indisponível não criam cobrança", async () => {
+test("Pix: falha do PagBank, CPF inválido e procedimento divergente não criam cobrança", async () => {
   const options = pixServerOptions({
     pagbankPixCreateFn: async () => { throw new Error("PagBank Sandbox respondeu HTTP 502."); },
   });
@@ -1256,7 +1256,7 @@ test("Pix: falha do PagBank, CPF inválido e procedimento indisponível não cri
     const badCpf = await postPixOrder(baseUrl, { ...PIX_PAYLOAD, clientTaxId: "111.111.111-11" });
     assert.equal(badCpf.status, 400);
     const unavailable = await postPixOrder(baseUrl, { ...PIX_PAYLOAD, procId: "fio-a-fio" });
-    assert.equal(unavailable.status, 400);
+    assert.equal(unavailable.status, 409); // diverge da reserva, não do catálogo atual
   });
 });
 
@@ -1519,6 +1519,7 @@ const {
   createCatalogService,
   isEffectivelyAvailable,
   normalizeProcedure,
+  createFirestoreCatalogStore,
 } = require("./catalog");
 
 test("catálogo dinâmico: seed automático quando a coleção está vazia", async () => {
@@ -1550,10 +1551,10 @@ test("catálogo dinâmico: preço alterado no Firestore reflete sem deploy, com 
   assert.equal(first.procedures.find((p) => p.id === "volume-brasileiro").price, 120);
   const second = await service.getCatalog();
   assert.equal(second.source, "cache");
-  assert.equal(listCalls, 1);
+  assert.equal(listCalls, 2); // list + relistagem após seed dos faltantes
   now += 31_000;
   await service.getCatalog();
-  assert.equal(listCalls, 2);
+  assert.equal(listCalls, 4);
 });
 
 test("catálogo dinâmico: falha do Firestore cai para último conhecido e depois estático", async () => {
@@ -1624,5 +1625,66 @@ test("GET /catalog serve o catálogo dinâmico e /book valida preço dele", asyn
     );
     assert.equal(priced.ok, true);
     assert.equal(priced.booking.priceFormatted, "R$ 120,00"); // snapshot do preço da época
+  });
+});
+
+
+test("revisão Gemini: durationLabel recalculado, nome sanitizado, seed parcial e coalescência", async () => {
+  const normalized = normalizeProcedure({ id: "volume-brasileiro", durationMin: 75, name: "<script>alert(1)</script>" });
+  assert.equal(normalized.durationLabel, "1h15");
+  assert.ok(!/[<>]/.test(normalized.name));
+
+  const docs = new Map([["volume-brasileiro", { id: "volume-brasileiro", price: 120, available: true }]]);
+  let listCalls = 0;
+  const store = {
+    async list() { listCalls += 1; await new Promise((r) => setTimeout(r, 10)); return [...docs.values()]; },
+    async create(proc) { if (!docs.has(proc.id)) docs.set(proc.id, { ...proc }); return true; },
+  };
+  const service = createCatalogService({ store, cacheTtlMs: 0, nowFn: () => FIXED_NOW });
+  const [a, b] = await Promise.all([service.getCatalog(), service.getCatalog()]);
+  assert.equal(a.procedures.length, STATIC_CATALOG.length);
+  assert.equal(b.procedures.find((proc) => proc.id === "volume-brasileiro").price, 120);
+  assert.equal(docs.size, STATIC_CATALOG.length); // seed completou os faltantes
+  assert.ok(listCalls <= 2); // uma carga coalescida (+ relistagem pós-seed)
+});
+
+test("revisão Gemini: store Firestore REST encode/decode, 409 no create e 404 no update", async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (options.method === "POST") return { ok: false, status: 409, json: async () => ({}) };
+    if (options.method === "PATCH") return { ok: false, status: 404, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => ({ documents: [{ name: "projects/p/databases/(default)/documents/catalog/volume-brasileiro", fields: { id: { stringValue: "volume-brasileiro" }, price: { integerValue: "120" }, available: { booleanValue: true }, originalPrice: { nullValue: null } } }] }) };
+  };
+  const store = createFirestoreCatalogStore({ projectId: "p", fetchImpl, tokenFn: async () => "tok" });
+  const listed = await store.list();
+  assert.deepEqual(listed, [{ id: "volume-brasileiro", price: 120, available: true, originalPrice: null }]);
+  assert.equal(await store.create({ id: "volume-brasileiro", price: 120, available: true }), false);
+  const createBody = JSON.parse(calls[1].options.body);
+  assert.equal(createBody.fields.price.integerValue, "120");
+  assert.equal(createBody.fields.available.booleanValue, true);
+  assert.equal(await store.update("volume-brasileiro", { price: 110 }), null);
+  assert.match(calls[2].url, /updateMask\.fieldPaths=price/);
+});
+
+test("revisão Gemini: Pix usa snapshot da reserva e não bloqueia por indisponibilidade posterior", async () => {
+  let seenPayload = null;
+  const options = pixServerOptions({
+    catalogService: createCatalogService({
+      store: {
+        async list() { return [{ id: "volume-brasileiro", price: 999, originalPrice: null, available: false }]; },
+        async create() { return true; },
+      },
+      nowFn: () => FIXED_NOW,
+    }),
+    pixBookingVerifyFn: async () => ({ procId: "volume-brasileiro", price: 130, createdAtMs: FIXED_NOW }),
+    pagbankPixCreateFn: async (payload) => { seenPayload = payload; return pixRawOrder(payload.referenceId); },
+  });
+  await withServer(options, async (baseUrl) => {
+    const created = await postPixOrder(baseUrl);
+    assert.equal(created.status, 201);
+    assert.equal(seenPayload.amountCents, 12350); // 130 snapshot - 5%, não 999 do catálogo
+    const stored = await options.pixStore.getByReference(seenPayload.referenceId);
+    assert.equal(stored.originalAmountCents, 13000);
   });
 });

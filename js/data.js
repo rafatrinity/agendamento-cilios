@@ -216,7 +216,9 @@ export function applyRemoteCatalog(remoteProcedures, nowMs = Date.now()) {
       proc.durationMin = duration;
       proc.durationLabel = `${Math.floor(duration / 60)}h${String(duration % 60).padStart(2, "0")}`;
     }
-    if (typeof remote.name === "string" && remote.name.trim()) proc.name = remote.name.trim().slice(0, 80);
+    if (typeof remote.name === "string" && remote.name.replace(/[<>"'`]/g, "").trim()) {
+      proc.name = remote.name.replace(/[<>"'`]/g, "").trim().slice(0, 80);
+    }
     changed = true;
   }
   return changed;

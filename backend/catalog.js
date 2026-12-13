@@ -47,12 +47,15 @@ function normalizeProcedure(raw) {
   const blockedUntilMs = raw.blockedUntil ? Date.parse(raw.blockedUntil) : NaN;
   return {
     ...base,
-    name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 80) : base.name,
+    name: typeof raw.name === "string" && raw.name.replace(/[<>"'`]/g, "").trim()
+      ? raw.name.replace(/[<>"'`]/g, "").trim().slice(0, 80)
+      : base.name,
     price,
     originalPrice,
     available: typeof raw.available === "boolean" ? raw.available : base.available,
     blockedUntil: Number.isFinite(blockedUntilMs) ? new Date(blockedUntilMs).toISOString() : null,
     durationMin,
+    durationLabel: `${Math.floor(durationMin / 60)}h${String(durationMin % 60).padStart(2, "0")}`,
   };
 }
 
@@ -84,11 +87,13 @@ function createCatalogService(options = {}) {
 
   async function loadFromStore() {
     let docs = await store.list();
-    if (!docs.length) {
-      // Seed inicial: coleção vazia recebe o catálogo atual (PR #63).
+    const presentIds = new Set(docs.map((doc) => String((doc && doc.id) || "")));
+    const missing = STATIC_CATALOG.filter((proc) => !presentIds.has(proc.id));
+    if (missing.length) {
+      // Seed completa documentos faltantes (coleção vazia ou parcial).
       if (!seedPromise) {
         seedPromise = (async () => {
-          for (const proc of STATIC_CATALOG) await store.create(proc);
+          for (const proc of missing) await store.create(proc);
         })().finally(() => { seedPromise = null; });
       }
       await seedPromise;
@@ -100,32 +105,34 @@ function createCatalogService(options = {}) {
       if (normalized) byId.set(normalized.id, normalized);
     }
     if (!byId.size) throw new Error("Catálogo do Firestore sem procedimentos válidos.");
-    // Procedimento ausente no Firestore mantém o estático (nunca some).
     return STATIC_CATALOG.map((proc) => byId.get(proc.id) || { ...proc });
   }
 
+  let inFlightLoad = null;
   async function getCatalog() {
     const now = nowFn();
     if (cache && now < cache.expiresAt) {
       return { procedures: withEffectiveAvailability(cache.procedures, now), source: "cache" };
     }
-    if (store) {
-      try {
-        const procedures = await loadFromStore();
-        cache = { procedures, expiresAt: now + cacheTtlMs };
-        lastKnown = procedures;
-        return { procedures: withEffectiveAvailability(procedures, now), source: "firestore" };
-      } catch (err) {
-        console.error("Catálogo dinâmico indisponível, usando fallback:", err && err.message ? err.message : err);
-      }
+    if (!inFlightLoad) {
+      inFlightLoad = (async () => {
+        if (store) {
+          try {
+            const procedures = await loadFromStore();
+            cache = { procedures, expiresAt: nowFn() + cacheTtlMs };
+            lastKnown = procedures;
+            return { procedures, source: "firestore" };
+          } catch (err) {
+            console.error("Catálogo dinâmico indisponível, usando fallback:", err && err.message ? err.message : err);
+          }
+        }
+        const fallback = lastKnown || STATIC_CATALOG.map((proc) => ({ ...proc }));
+        cache = { procedures: fallback, expiresAt: nowFn() + Math.min(cacheTtlMs, 10_000) };
+        return { procedures: fallback, source: lastKnown ? "last-known" : "static" };
+      })().finally(() => { inFlightLoad = null; });
     }
-    const fallback = lastKnown || STATIC_CATALOG.map((proc) => ({ ...proc }));
-    // Cache curto também no fallback, para não martelar um Firestore fora.
-    cache = { procedures: fallback, expiresAt: now + Math.min(cacheTtlMs, 10_000) };
-    return {
-      procedures: withEffectiveAvailability(fallback, now),
-      source: lastKnown ? "last-known" : "static",
-    };
+    const { procedures, source } = await inFlightLoad;
+    return { procedures: withEffectiveAvailability(procedures, nowFn()), source };
   }
 
   return { getCatalog };

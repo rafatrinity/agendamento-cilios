@@ -634,10 +634,16 @@ function createAppServer(options = {}) {
     }
     const event = await response.json().catch(() => null);
     if (!event || event.status === "cancelled") return null;
-    const match = /\(([a-z0-9-]+)\)\s*\nCliente:/.exec(String(event.description || ""));
+    const description = String(event.description || "");
+    const match = /\(([a-z0-9-]+)\)\s*\nCliente:/.exec(description);
+    const priceMatch = /Valor:\s*R\$\s*([\d.]+(?:,\d{2})?)/.exec(description);
+    const snapshotPrice = priceMatch
+      ? Number(priceMatch[1].replace(/\./g, "").replace(",", "."))
+      : NaN;
     const createdAtMs = Date.parse(event.created || "");
     return {
       procId: match ? match[1] : null,
+      price: Number.isFinite(snapshotPrice) && snapshotPrice > 0 ? snapshotPrice : null,
       createdAtMs: Number.isFinite(createdAtMs) ? createdAtMs : null,
     };
   }
@@ -870,8 +876,10 @@ function createAppServer(options = {}) {
       if (!/^[A-Za-z0-9_-]{8,128}$/.test(bookingEventId)) {
         return sendJson(req, res, 400, { ok: false, error: "Agendamento não identificado. Sua reserva segue válida para pagamento no salão." });
       }
-      if (!proc || proc.available === false) {
-        return sendJson(req, res, 400, { ok: false, error: "Procedimento inválido ou indisponível no momento." });
+      // Reserva já criada: bloqueio/preço alterado depois do /book não
+      // recusa o Pix; o valor é o snapshot do evento (abaixo).
+      if (!proc) {
+        return sendJson(req, res, 400, { ok: false, error: "Procedimento inválido." });
       }
       if (clientName.length < 3 || clientName.length > 120) {
         return sendJson(req, res, 400, { ok: false, error: "Informe seu nome completo." });
@@ -925,7 +933,8 @@ function createAppServer(options = {}) {
           throw err;
         }
 
-        const amountCents = calculatePixAmountCents(proc.price);
+        const snapshotPrice = Number(booking.price) > 0 ? Number(booking.price) : proc.price;
+        const amountCents = calculatePixAmountCents(snapshotPrice);
         const expiresAt = new Date(expiresAtMs).toISOString();
         const notificationUrl = String(pixEnv.PAGBANK_WEBHOOK_URL || "").trim();
         const created = await pixCreateFn({
@@ -949,7 +958,7 @@ function createAppServer(options = {}) {
           orderId: sanitized.orderId,
           status: sanitized.status || "WAITING",
           amountCents,
-          originalAmountCents: Math.round(proc.price * 100),
+          originalAmountCents: Math.round(snapshotPrice * 100),
           discountPercent: PIX_DISCOUNT_PERCENT,
           paymentState: pixPaymentState(sanitized.status || "WAITING"),
           qrCodeText: sanitized.qrCodeText,
