@@ -765,9 +765,34 @@ function canonicalNumber(value) {
 
 function changeNotifyConfig(env = {}) {
   const enabledRaw = String(env.WHATSAPP_CHANGE_NOTIFY_ENABLED ?? "").trim().toLowerCase();
-  const enabled = !["off", "false", "0", "no", "nao", "não"].includes(enabledRaw);
+  const wanted = !["off", "false", "0", "no", "nao", "não"].includes(enabledRaw);
   const number = String(env.WHATSAPP_CHANGE_NOTIFY_NUMBER || "").replace(/\D/g, "");
-  return { enabled: enabled && Boolean(number), number };
+  const valid = /^\d{12,15}$/.test(number);
+  // Habilitado mas sem número válido: avisa no log em vez de falhar
+  // em silêncio a cada alteração.
+  const explicitlyOn = ["on", "true", "1", "yes", "sim"].includes(enabledRaw);
+  const warning = wanted && !valid && (explicitlyOn || Boolean(number))
+    ? "Aviso de alteração (#76) habilitado, mas "
+      + "WHATSAPP_CHANGE_NOTIFY_NUMBER está "
+      + (number ? `inválido (${number.length} dígitos, esperado 12-15 com DDI)`
+        : "ausente")
+      + "; nenhum aviso será enviado."
+    : null;
+  return { enabled: wanted && valid, number, valid, warning };
+}
+
+// Quem pediu a alteração, para o texto do aviso. Só chama de Amanda
+// o número profissional conhecido (META_PROFESSIONAL_RECIPIENTS sem o
+// número avisado); qualquer outro autorizado vai neutro e mascarado.
+function whoLabelFor(env, from, notifyNumber) {
+  const recipients = String(env.META_PROFESSIONAL_RECIPIENTS || "")
+    .split(",").map((value) => canonicalNumber(value)).filter(Boolean);
+  const sender = canonicalNumber(from);
+  if (sender && sender !== canonicalNumber(notifyNumber)
+    && recipients.includes(sender)) {
+    return "Amanda";
+  }
+  return `número autorizado ${maskNumber(from)}`;
 }
 
 function formatDateTimeBr(iso) {
@@ -845,7 +870,19 @@ async function sendChangeNotification(env, fetchImpl, to, body) {
     }
   );
   if (!response.ok) {
-    throw new Error(`Graph API respondeu HTTP ${response.status} ao avisar alteração.`);
+    // Só código/subcódigo da Meta no erro (log sanitizado): nada de
+    // mensagem completa, que pode trazer dado do destinatário.
+    let detail = "";
+    try {
+      const payload = await response.json();
+      const code = payload?.error?.code;
+      const subcode = payload?.error?.error_subcode;
+      if (Number.isFinite(code)) detail += ` código ${code}`;
+      if (Number.isFinite(subcode)) detail += ` subcódigo ${subcode}`;
+    } catch { /* corpo não-JSON: fica só o HTTP */ }
+    throw new Error(
+      `Graph API respondeu HTTP ${response.status}${detail} ao avisar alteração.`
+    );
   }
 }
 
@@ -860,6 +897,7 @@ function createWhatsAppCommandService(options = {}) {
   const nowFn = options.nowFn || (() => Date.now());
   const logger = options.logger || console;
   const notifyConfig = changeNotifyConfig(env);
+  if (notifyConfig.warning) logger.warn(notifyConfig.warning);
   const onChangeApplied = typeof options.onChangeApplied === "function"
     ? options.onChangeApplied : null;
   const notifyFetch = options.fetchImpl || fetch;
@@ -908,7 +946,8 @@ function createWhatsAppCommandService(options = {}) {
     if (notifyConfig.enabled
       && canonicalNumber(from) !== canonicalNumber(notifyConfig.number)) {
       const body = formatChangeNotification({
-        audit, before: pending.before, after: pending.patch, whoLabel: "Amanda",
+        audit, before: pending.before, after: pending.patch,
+        whoLabel: whoLabelFor(env, from, notifyConfig.number),
       });
       try {
         if (onChangeApplied) {
@@ -1069,6 +1108,8 @@ module.exports = {
   createMemoryCommandStore,
   createWhatsAppCommandService,
   limitsFromEnv,
+  sendChangeNotification,
+  whoLabelFor,
   parseCommand,
   parseDeadline,
 };
