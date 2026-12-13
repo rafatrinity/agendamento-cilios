@@ -143,12 +143,6 @@ function formatDateBR(dateIso) {
   return `${String(day).padStart(2, "0")}/${String(month).padStart(2, "0")}/${year}`;
 }
 
-function escapeHtml(value = "") {
-  return String(value).replace(/[&<>"']/g, (char) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  })[char]);
-}
-
 function formatWhatsAppNumber(phone) {
   let digits = String(phone || "").replace(/\D/g, "");
   const countryCode = process.env.WHATSAPP_DEFAULT_COUNTRY_CODE || "55";
@@ -245,29 +239,19 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
     return { ok: false, status: 400, error: "Informe seu nome completo." };
   }
 
-  const notificationPreference = String(data.notificationPreference || "whatsapp").trim();
-  if (!["whatsapp", "email", "both"].includes(notificationPreference)) {
-    return { ok: false, status: 400, error: "Preferência de confirmação inválida." };
-  }
-
-  const clientEmail = String(data.clientEmail || "").trim();
-  if ((notificationPreference === "email" || notificationPreference === "both") &&
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)) {
-    return { ok: false, status: 400, error: "Informe um e-mail válido para receber a confirmação." };
-  }
-
+  // A notificação automática vai só para a profissional; telefone/WhatsApp
+  // da cliente é o contato principal e é sempre obrigatório.
+  // notificationPreference/clientEmail de clientes antigos são ignorados.
   const rawClientPhone = String(data.clientPhone || "").trim();
   const rawPhoneDigits = rawClientPhone.replace(/\D/g, "");
   const phoneDigits = rawPhoneDigits.length === 13 && rawPhoneDigits.startsWith("55")
     ? rawPhoneDigits.slice(2)
     : rawPhoneDigits;
-  if ((notificationPreference === "whatsapp" || notificationPreference === "both") &&
-      !/^(?:11|12|13|14|15|16|17|18|19|21|22|24|27|28|31|32|33|34|35|37|38|41|42|43|44|45|46|47|48|49|51|53|54|55|61|62|63|64|65|66|67|68|69|71|73|74|75|77|79|81|82|83|84|85|86|87|88|89|91|92|93|94|95|96|97|98|99)9\d{8}$/.test(phoneDigits)) {
+  if (!/^(?:11|12|13|14|15|16|17|18|19|21|22|24|27|28|31|32|33|34|35|37|38|41|42|43|44|45|46|47|48|49|51|53|54|55|61|62|63|64|65|66|67|68|69|71|73|74|75|77|79|81|82|83|84|85|86|87|88|89|91|92|93|94|95|96|97|98|99)9\d{8}$/.test(phoneDigits)) {
     return { ok: false, status: 400, error: "Informe um celular brasileiro válido com DDD." };
   }
   const clientPhone = phoneDigits;
 
-  const normalizedEmail = notificationPreference === "whatsapp" ? "" : clientEmail.toLowerCase();
   const intakeSensitivity = ["yes", "no"].includes(String(data.intakeSensitivity || ""))
     ? String(data.intakeSensitivity)
     : "";
@@ -284,8 +268,6 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
       time,
       clientName,
       phoneDigits,
-      clientEmail: normalizedEmail,
-      notificationPreference,
       intakeSensitivity,
       intakeRemoval,
       intakeNotes,
@@ -310,8 +292,6 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
       end,
       clientName,
       clientPhone,
-      clientEmail,
-      notificationPreference,
       intakeSensitivity,
       intakeRemoval,
       intakeNotes,
@@ -384,100 +364,94 @@ async function queryFreeBusy(dateIso, token, fetchImpl = fetch) {
   return calInfo.busy;
 }
 
-async function sendEmailConfirmation(booking, fetchImpl = fetch) {
-  if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) {
-    return { channel: "email", status: "not_configured" };
-  }
-
-  const safe = {
-    name: escapeHtml(booking.clientName),
-    procedure: escapeHtml(booking.procName),
-    date: escapeHtml(formatDateBR(booking.dateIso)),
-    time: escapeHtml(booking.time),
-    address: escapeHtml(STUDIO_ADDRESS),
-  };
-  const html = `
-    <div style="font-family:Arial,sans-serif;line-height:1.6;color:#342b28">
-      <h2>Agendamento confirmado — Atelier Cílios</h2>
-      <p>Olá, <strong>${safe.name}</strong>! Seu horário foi registrado.</p>
-      <p><strong>Procedimento:</strong> ${safe.procedure}<br>
-      <strong>Data:</strong> ${safe.date}<br>
-      <strong>Horário:</strong> ${safe.time}<br>
-      <strong>Local:</strong> ${safe.address}</p>
-      <p>Em caso de necessidade, entre em contato com o Atelier.</p>
-    </div>`;
-
-  const response = await fetchImpl("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from: process.env.EMAIL_FROM,
-      to: [booking.clientEmail],
-      subject: "Confirmação do seu agendamento — Atelier Cílios",
-      html,
-    }),
-  });
-  if (!response.ok) {
-    const detail = await response.text();
-    console.error("Falha no envio de e-mail:", response.status, detail);
-    return { channel: "email", status: "failed" };
-  }
-  return { channel: "email", status: "sent" };
+function collapseTemplateWhitespace(value) {
+  return String(value || "").replace(/\s+/g, " ").trim();
 }
 
-async function sendWhatsAppConfirmation(booking, fetchImpl = fetch) {
-  const { META_ACCESS_TOKEN, META_PHONE_NUMBER_ID } = process.env;
-  if (!META_ACCESS_TOKEN || !META_PHONE_NUMBER_ID || !process.env.META_TEMPLATE_NAME) {
-    return { channel: "whatsapp", status: "not_configured" };
+// Notificação exclusiva à profissional (nunca à cliente): template
+// notificacao_profissional para os números configurados, com link wa.me
+// e saudação pré-preenchida para ela confirmar com a cliente.
+async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) {
+  const rawRecipients = process.env.META_PROFESSIONAL_RECIPIENTS !== undefined
+    ? process.env.META_PROFESSIONAL_RECIPIENTS
+    : "5521974527006,5521973844875";
+  const recipients = [...new Set(
+    String(rawRecipients)
+      .split(",")
+      .map((item) => item.replace(/\D/g, ""))
+      .filter((item) => /^\d{12,15}$/.test(item))
+  )];
+
+  if (!recipients.length) {
+    return [{ channel: "whatsapp", status: "failed" }];
   }
 
-  const to = formatWhatsAppNumber(booking.clientPhone);
-  if (!/^\d{12,13}$/.test(to)) {
-    return { channel: "whatsapp", status: "failed", reason: "invalid_phone" };
+  const { META_ACCESS_TOKEN, META_PHONE_NUMBER_ID } = process.env;
+  if (!META_ACCESS_TOKEN || !META_PHONE_NUMBER_ID) {
+    return recipients.map((to) => ({
+      channel: "whatsapp",
+      recipient: `***${to.slice(-4)}`,
+      status: "not_configured",
+    }));
   }
 
   const apiVersion = process.env.META_API_VERSION || "v27.0";
-  const templateName = process.env.META_TEMPLATE_NAME || "confirmacao_cilios";
+  const templateName =
+    process.env.META_PROFESSIONAL_TEMPLATE_NAME || "notificacao_profissional";
   const language = process.env.META_TEMPLATE_LANGUAGE || "pt_BR";
+  const clientName = collapseTemplateWhitespace(booking.clientName);
+  const notes = collapseTemplateWhitespace(booking.intakeNotes) || "Sem observações";
+  const greeting = encodeURIComponent(
+    `Oi, ${clientName}! Aqui é a Amanda, do Atelier Cílios ✨ Posso confirmar seu agendamento? 😊`
+  );
   const parameters = [
-    booking.clientName,
-    booking.procName,
+    clientName,
+    collapseTemplateWhitespace(booking.procName),
     formatDateBR(booking.dateIso),
-    booking.time,
-    STUDIO_ADDRESS,
+    collapseTemplateWhitespace(booking.time),
+    formatWhatsAppNumber(booking.clientPhone),
+    notes,
+    greeting,
   ].map((text) => ({ type: "text", text: String(text) }));
 
-  const response = await fetchImpl(
-    `https://graph.facebook.com/${apiVersion}/${META_PHONE_NUMBER_ID}/messages`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${META_ACCESS_TOKEN}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        recipient_type: "individual",
-        to,
-        type: "template",
-        template: {
-          name: templateName,
-          language: { code: language },
-          components: [{ type: "body", parameters }],
-        },
-      }),
+  return Promise.all(recipients.map(async (to) => {
+    const recipient = `***${to.slice(-4)}`;
+    try {
+      const response = await fetchImpl(
+        `https://graph.facebook.com/${apiVersion}/${META_PHONE_NUMBER_ID}/messages`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${META_ACCESS_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            messaging_product: "whatsapp",
+            recipient_type: "individual",
+            to,
+            type: "template",
+            template: {
+              name: templateName,
+              language: { code: language },
+              components: [{ type: "body", parameters }],
+            },
+          }),
+        }
+      );
+      if (!response.ok) {
+        const detail = await response.text();
+        console.error(
+          "Falha no envio de WhatsApp para profissional:",
+          recipient, response.status, detail
+        );
+        return { channel: "whatsapp", recipient, status: "failed" };
+      }
+      return { channel: "whatsapp", recipient, status: "sent" };
+    } catch (error) {
+      console.error("Erro no envio de WhatsApp para profissional:", recipient, error);
+      return { channel: "whatsapp", recipient, status: "failed" };
     }
-  );
-
-  if (!response.ok) {
-    const detail = await response.text();
-    console.error("Falha no envio de WhatsApp:", response.status, detail);
-    return { channel: "whatsapp", status: "failed" };
-  }
-  return { channel: "whatsapp", status: "sent" };
+  }));
 }
 
 function getClientIp(req) {
@@ -778,9 +752,7 @@ function createAppServer(options = {}) {
               description: `Procedimento: ${booking.procName} (${booking.procId})
 Cliente: ${booking.clientName}
 WhatsApp: ${booking.clientPhone}
-E-mail: ${booking.clientEmail}
 Valor: ${booking.priceFormatted}
-Confirmação: ${booking.notificationPreference}
 Intake mínimo:
 Sensibilidade/alergia conhecida: ${intakeSensitivityLabels[booking.intakeSensitivity] || "Não informado"}
 Remoção de extensão: ${intakeRemovalLabels[booking.intakeRemoval] || "Não"}
@@ -802,21 +774,14 @@ Uso: preparo do atendimento. Dados sensíveis e observações são restritos à 
         }
 
         const created = await eventRes.json();
-        const notificationTasks = [];
-        if (booking.notificationPreference === "whatsapp" || booking.notificationPreference === "both") {
-          notificationTasks.push(sendWhatsAppConfirmation(booking, fetchImpl));
+        // Falha na notificação à profissional nunca desfaz o agendamento.
+        let notifications;
+        try {
+          notifications = await sendProfessionalWhatsAppNotification(booking, fetchImpl);
+        } catch (error) {
+          console.error("Erro inesperado na notificação:", error);
+          notifications = [{ channel: "whatsapp", status: "failed" }];
         }
-        if (booking.notificationPreference === "email" || booking.notificationPreference === "both") {
-          notificationTasks.push(sendEmailConfirmation(booking, fetchImpl));
-        }
-        const notifications = await Promise.all(notificationTasks.map(async (task) => {
-          try {
-            return await task;
-          } catch (error) {
-            console.error("Erro inesperado na notificação:", error);
-            return { channel: "unknown", status: "failed" };
-          }
-        }));
 
         const responsePayload = {
           ok: true,

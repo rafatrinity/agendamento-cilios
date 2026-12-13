@@ -12,12 +12,13 @@ catálogo e a agenda da profissional no Google Calendar.
 2. O cliente escolhe data e horário e confirma o agendamento
    (`POST /book`). O backend revalida catálogo, horário, conflito e
    duplicidade no servidor e cria o evento no Google Calendar.
-3. Depois de criar o evento, o backend tenta enviar as notificações
-   selecionadas (WhatsApp e/ou e-mail) e informa o status de cada canal
-   na resposta, em `notifications`. Se a notificação falhar, o agendamento
-   continua registrado.
-4. O login com Google no frontend é opcional e serve só para preencher
-   nome e e-mail da cliente; o agendamento em si não depende dele.
+3. Depois de criar o evento, o backend avisa a profissional por WhatsApp
+   (template `notificacao_profissional`, nunca para a cliente) e informa o
+   status por destinatário na resposta, em `notifications`. Se a
+   notificação falhar, o agendamento continua registrado; a profissional
+   confirma com a cliente pelo link `wa.me` da mensagem.
+4. O login com Google no frontend é opcional e serve só para preencher o
+   nome da cliente; o agendamento em si não depende dele.
 
 ## Estrutura
 
@@ -68,7 +69,7 @@ Para apontar o frontend local para um backend local, ajuste
 ## Testes
 
 Os testes usam autenticação e `fetch` mockados. Não acessam Google
-Calendar, WhatsApp ou e-mail reais e não exigem credenciais. Não criam
+Calendar ou WhatsApp reais e não exigem credenciais. Não criam
 agendamento real.
 
 ```bash
@@ -117,27 +118,25 @@ só na configuração do serviço.
 | `WHATSAPP_DEFAULT_COUNTRY_CODE` | Código do país para telefones locais | `55` |
 | `META_ACCESS_TOKEN` | Token da WhatsApp Cloud API | sem padrão (sem ele, o canal retorna `not_configured`) |
 | `META_PHONE_NUMBER_ID` | ID do número remetente | sem padrão |
-| `META_TEMPLATE_NAME` | Nome do template WhatsApp aprovado | `confirmacao_cilios` |
+| `META_PROFESSIONAL_TEMPLATE_NAME` | Nome do template WhatsApp da profissional | `notificacao_profissional` |
+| `META_PROFESSIONAL_RECIPIENTS` | Destinatários da profissional, separados por vírgula (só dígitos, com DDI) | `5521974527006,5521973844875` |
 | `META_TEMPLATE_LANGUAGE` | Idioma do template | `pt_BR` |
 | `META_API_VERSION` | Versão da Graph API | `v27.0` |
-| `RESEND_API_KEY` | Chave da API Resend | sem padrão (sem ela, o canal retorna `not_configured`) |
-| `EMAIL_FROM` | Remetente verificado no Resend | sem padrão |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Caminho do JSON da conta de serviço (só local; no Cloud Run usa a conta anexada) | sem padrão |
 
-### Confirmações automáticas por WhatsApp e e-mail
+### Notificação à profissional por WhatsApp
 
-O endpoint `POST /book` aceita `notificationPreference` (`whatsapp`,
-`email` ou `both`) e `clientEmail`. O template WhatsApp atual
-(`confirmacao_cilios`) deve ser aprovado pela Meta e conter cinco
-parâmetros de corpo, nesta ordem: nome da cliente, procedimento, data,
-horário e endereço do estúdio. O domínio usado em `EMAIL_FROM` precisa
-estar validado no Resend. Sem as credenciais, o agendamento continua
-sendo registrado, mas o backend devolve `not_configured` para o canal
-correspondente.
-
-A mudança do destinatário da notificação de WhatsApp para a profissional
-(ver issue #42) ainda não foi implementada; o comportamento documentado
-acima é o do código atual.
+Após criar o evento, o backend envia o template `notificacao_profissional`
+(`META_PROFESSIONAL_TEMPLATE_NAME`, aprovado pela Meta) somente para os
+números de `META_PROFESSIONAL_RECIPIENTS` — nunca para a cliente, e sem
+e-mail de confirmação. Os sete parâmetros do template são: nome da
+cliente, procedimento, data, horário, telefone da cliente só com dígitos
+(com DDI, para o link `wa.me`), observações do intake (ou
+"Sem observações") e a saudação pré-preenchida codificada com
+`encodeURIComponent`. O telefone/WhatsApp da cliente é obrigatório no
+formulário. Sem `META_ACCESS_TOKEN`/`META_PHONE_NUMBER_ID`, o agendamento
+continua sendo registrado e cada destinatário retorna `not_configured` em
+`notifications` (números mascarados na resposta).
 
 ## Deploy
 
