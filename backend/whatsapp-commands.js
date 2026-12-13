@@ -21,6 +21,15 @@
 //   última alteração aplicada (para o "desfaz").
 // - `whatsapp_audit`: registro de cada alteração aplicada (quem, quando,
 //   comando, antes/depois). Nunca guarda número completo nem segredo.
+// Aviso de alteração (#76): toda alteração confirmada e aplicada
+// avisa o Rafael (WHATSAPP_CHANGE_NOTIFY_NUMBER) com antes/depois,
+// quem e quando, reaproveitando o registro de auditoria. Falha no
+// aviso nunca bloqueia nem desfaz a alteração da Amanda; é só logada
+// de forma sanitizada. Desligável com WHATSAPP_CHANGE_NOTIFY_ENABLED=off.
+// Janela de 24h: o aviso é texto livre; fora da janela a Meta pode
+// recusar e a falha fica no log (o template aprovado existente é de
+// agendamento, não serve para este aviso). Alteração feita pelo
+// próprio Rafael não gera aviso para ele mesmo.
 // Sem Firestore configurado, comandos de alteração não são aplicados:
 // a resposta explica que ainda não está ativo. Consulta também exige a
 // store para dedupe persistente; sem ela, nada é processado aqui e o
@@ -743,6 +752,140 @@ function buildChange(command, proc, limits, nowMs) {
   }
 }
 
+
+// --- Aviso de alteração ao Rafael (#76) ---
+function canonicalNumber(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  // Forma brasileira com/sem o 9º dígito é o mesmo número.
+  if (digits.startsWith("55") && digits.length === 13 && digits[4] === "9") {
+    return digits.slice(0, 4) + digits.slice(5);
+  }
+  return digits;
+}
+
+function changeNotifyConfig(env = {}) {
+  const enabledRaw = String(env.WHATSAPP_CHANGE_NOTIFY_ENABLED ?? "").trim().toLowerCase();
+  const wanted = !["off", "false", "0", "no", "nao", "não"].includes(enabledRaw);
+  const number = String(env.WHATSAPP_CHANGE_NOTIFY_NUMBER || "").replace(/\D/g, "");
+  const valid = /^\d{12,15}$/.test(number);
+  // Habilitado mas sem número válido: avisa no log em vez de falhar
+  // em silêncio a cada alteração.
+  const explicitlyOn = ["on", "true", "1", "yes", "sim"].includes(enabledRaw);
+  const warning = wanted && !valid && (explicitlyOn || Boolean(number))
+    ? "Aviso de alteração (#76) habilitado, mas "
+      + "WHATSAPP_CHANGE_NOTIFY_NUMBER está "
+      + (number ? `inválido (${number.length} dígitos, esperado 12-15 com DDI)`
+        : "ausente")
+      + "; nenhum aviso será enviado."
+    : null;
+  return { enabled: wanted && valid, number, valid, warning };
+}
+
+// Quem pediu a alteração, para o texto do aviso. Só chama de Amanda
+// o número profissional conhecido (META_PROFESSIONAL_RECIPIENTS sem o
+// número avisado); qualquer outro autorizado vai neutro e mascarado.
+function whoLabelFor(env, from, notifyNumber) {
+  const recipients = String(env.META_PROFESSIONAL_RECIPIENTS || "")
+    .split(",").map((value) => canonicalNumber(value)).filter(Boolean);
+  const sender = canonicalNumber(from);
+  if (sender && sender !== canonicalNumber(notifyNumber)
+    && recipients.includes(sender)) {
+    return "Amanda";
+  }
+  return `número autorizado ${maskNumber(from)}`;
+}
+
+function formatDateTimeBr(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: TIME_ZONE, day: "2-digit", month: "2-digit", year: "numeric",
+    hour: "2-digit", minute: "2-digit",
+  }).format(date);
+}
+
+// Texto do aviso a partir do registro de auditoria (antes/depois),
+// sem número completo nem dado pessoal além de quem pediu.
+function formatChangeNotification({ audit, before, after, whoLabel }) {
+  const lines = [
+    "🔔 Alteração no site pelo WhatsApp",
+    `Quem: ${whoLabel} • ${formatDateTimeBr(audit.at)}`,
+    audit.summary,
+  ];
+  const changes = [];
+  if (before && after) {
+    if (after.price !== undefined && after.price !== before.price) {
+      changes.push(`Preço: ${formatPrice(before.price)} → ${formatPrice(after.price)}`);
+    }
+    if (after.available !== undefined && after.available !== before.available) {
+      changes.push(
+        `Disponibilidade: ${before.available ? "disponível" : "indisponível"}`
+        + ` → ${after.available ? "disponível" : "indisponível"}`
+      );
+    }
+    if (after.blockedUntil !== undefined
+      && (after.blockedUntil || null) !== (before.blockedUntil || null)) {
+      changes.push(after.blockedUntil
+        ? `Bloqueado até ${formatDateBr(after.blockedUntil)} (volta sozinho)`
+        : "Bloqueio temporário removido");
+    }
+    if (after.promoUntil !== undefined
+      && (after.promoUntil || null) !== (before.promoUntil || null)) {
+      changes.push(after.promoUntil
+        ? `Promoção até ${formatDateBr(after.promoUntil)}`
+        : "Promoção encerrada/sem prazo");
+    }
+  }
+  if (changes.length) lines.push(...changes);
+  return lines.join("\n");
+}
+
+// Envio do aviso via Graph API (texto livre, janela de 24h). Lança em
+// falha; quem chama isola o erro para nunca afetar a alteração.
+async function sendChangeNotification(env, fetchImpl, to, body) {
+  const { META_ACCESS_TOKEN, META_PHONE_NUMBER_ID } = env;
+  if (!META_ACCESS_TOKEN || !META_PHONE_NUMBER_ID) {
+    throw new Error("WhatsApp não configurado para aviso de alteração.");
+  }
+  const apiVersion = env.META_API_VERSION || "v27.0";
+  const signal = typeof AbortSignal !== "undefined"
+    && typeof AbortSignal.timeout === "function"
+    ? AbortSignal.timeout(8_000) : undefined;
+  const response = await fetchImpl(
+    `https://graph.facebook.com/${apiVersion}/${META_PHONE_NUMBER_ID}/messages`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${META_ACCESS_TOKEN}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to,
+        type: "text",
+        text: { body },
+      }),
+      signal,
+    }
+  );
+  if (!response.ok) {
+    // Só código/subcódigo da Meta no erro (log sanitizado): nada de
+    // mensagem completa, que pode trazer dado do destinatário.
+    let detail = "";
+    try {
+      const payload = await response.json();
+      const code = payload?.error?.code;
+      const subcode = payload?.error?.error_subcode;
+      if (Number.isFinite(code)) detail += ` código ${code}`;
+      if (Number.isFinite(subcode)) detail += ` subcódigo ${subcode}`;
+    } catch { /* corpo não-JSON: fica só o HTTP */ }
+    throw new Error(
+      `Graph API respondeu HTTP ${response.status}${detail} ao avisar alteração.`
+    );
+  }
+}
+
 // Serviço de comandos: recebe a mensagem autorizada e devolve o texto
 // de resposta. Alteração só depois do "sim"; estado e auditoria na
 // store; catálogo atualizado via catalogService.updateProcedure.
@@ -753,6 +896,11 @@ function createWhatsAppCommandService(options = {}) {
   const limits = options.limits || limitsFromEnv(env);
   const nowFn = options.nowFn || (() => Date.now());
   const logger = options.logger || console;
+  const notifyConfig = changeNotifyConfig(env);
+  if (notifyConfig.warning) logger.warn(notifyConfig.warning);
+  const onChangeApplied = typeof options.onChangeApplied === "function"
+    ? options.onChangeApplied : null;
+  const notifyFetch = options.fetchImpl || fetch;
   const recentByNumber = new Map(); // flood: máx. 20 msgs/min por número
 
   function floodLimited(key, nowMs) {
@@ -792,6 +940,29 @@ function createWhatsAppCommandService(options = {}) {
       }),
       updatedAt: audit.at,
     });
+    // Aviso ao Rafael (#76): depois de aplicado e auditado, isolado —
+    // falha aqui nunca bloqueia nem desfaz a alteração. Alteração do
+    // próprio Rafael não avisa ele mesmo.
+    if (notifyConfig.enabled
+      && canonicalNumber(from) !== canonicalNumber(notifyConfig.number)) {
+      const body = formatChangeNotification({
+        audit, before: pending.before, after: pending.patch,
+        whoLabel: whoLabelFor(env, from, notifyConfig.number),
+      });
+      try {
+        if (onChangeApplied) {
+          await onChangeApplied({ to: notifyConfig.number, body, audit });
+        } else {
+          await sendChangeNotification(env, notifyFetch, notifyConfig.number, body);
+        }
+      } catch (error) {
+        logger.error(
+          "Falha ao avisar alteração pelo WhatsApp:",
+          maskNumber(notifyConfig.number),
+          String(error && error.message ? error.message : error).slice(0, 200)
+        );
+      }
+    }
     return pending.doneText;
   }
 
@@ -928,12 +1099,17 @@ function createWhatsAppCommandService(options = {}) {
 
 module.exports = {
   HELP_TEXT,
+  canonicalNumber,
+  changeNotifyConfig,
+  formatChangeNotification,
   buildChange,
   createConfiguredCommandStore,
   createFirestoreCommandStore,
   createMemoryCommandStore,
   createWhatsAppCommandService,
   limitsFromEnv,
+  sendChangeNotification,
+  whoLabelFor,
   parseCommand,
   parseDeadline,
 };

@@ -1989,12 +1989,14 @@ test("WhatsApp webhook: limite só consome mensagem autenticada e aceita número
 
 // --- Comandos pelo WhatsApp (issues #69/#70) ---
 const {
+  changeNotifyConfig,
   createMemoryCommandStore,
   createWhatsAppCommandService,
   parseCommand,
+  sendChangeNotification,
 } = require("./whatsapp-commands");
 
-function makeCommandHarness() {
+function makeCommandHarness(options = {}) {
   const docs = new Map(STATIC_CATALOG.map((proc) => [proc.id, { ...proc }]));
   const catalogStore = {
     async list() { return [...docs.values()].map((doc) => ({ ...doc })); },
@@ -2011,7 +2013,10 @@ function makeCommandHarness() {
   });
   const store = createMemoryCommandStore();
   const service = createWhatsAppCommandService({
-    catalogService, store, env: {}, nowFn: () => now,
+    catalogService, store, env: options.env || {}, nowFn: () => now,
+    onChangeApplied: options.onChangeApplied,
+    fetchImpl: options.fetchImpl,
+    logger: options.logger,
   });
   let seq = 0;
   const say = (text, from = "5521973844875") => service.handleMessage({
@@ -2368,4 +2373,144 @@ test("comandos WhatsApp: reavaliação Gemini — \"dia DD/MM\" é prazo igual a
   assert.match(await say("bloqueia o egípcio dia 30/12"), /30\/12/);
   await say("sim");
   assert.equal(docs.get("volume-egipcio").blockedUntil, block.blockedUntil);
+});
+
+test("aviso de alteração (#76): Amanda confirma, Rafael é avisado com antes/depois", async () => {
+  const notices = [];
+  const { docs, say } = makeCommandHarness({
+    env: {
+      WHATSAPP_CHANGE_NOTIFY_NUMBER: "5521974527006",
+      META_PROFESSIONAL_RECIPIENTS: "5521974527006,5521973844875",
+    },
+    onChangeApplied: async (notice) => { notices.push(notice); },
+  });
+  await say("quais são os preços?");
+  await say("volume brasileiro agora é 120");
+  await say("não");
+  assert.equal(notices.length, 0, "consulta e cancelamento não avisam");
+  await say("volume brasileiro agora é 120");
+  const done = await say("sim");
+  assert.match(done, /agora é R\$ 120/);
+  assert.equal(docs.get("volume-brasileiro").price, 120);
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].to, "5521974527006");
+  assert.match(notices[0].body, /Quem: Amanda/);
+  assert.match(notices[0].body, /Volume Brasileiro de R\$ 130 para R\$ 120/);
+  assert.match(notices[0].body, /Preço: R\$ 130 → R\$ 120/);
+  assert.doesNotMatch(notices[0].body, /5521973844875/);
+});
+
+test("aviso de alteração (#76): falha no aviso não afeta alteração nem resposta", async () => {
+  const errors = [];
+  const { docs, say } = makeCommandHarness({
+    env: { WHATSAPP_CHANGE_NOTIFY_NUMBER: "5521974527006" },
+    onChangeApplied: async () => { throw new Error("Graph API respondeu HTTP 400"); },
+    logger: { log() {}, error(...args) { errors.push(args.join(" ")); } },
+  });
+  await say("bloqueia o egípcio por 3 dias");
+  const done = await say("sim");
+  assert.match(done, /ficou indisponível/);
+  assert.ok(docs.get("volume-egipcio").blockedUntil, "alteração aplicada apesar da falha");
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /Falha ao avisar alteração/);
+  assert.doesNotMatch(errors[0], /5521974527006/, "log sem número completo");
+});
+
+test("aviso de alteração (#76): desligável e Rafael não avisa ele mesmo", async () => {
+  const notices = [];
+  const off = makeCommandHarness({
+    env: {
+      WHATSAPP_CHANGE_NOTIFY_NUMBER: "5521974527006",
+      WHATSAPP_CHANGE_NOTIFY_ENABLED: "off",
+    },
+    onChangeApplied: async (notice) => { notices.push(notice); },
+  });
+  await off.say("volume brasileiro agora é 120");
+  await off.say("sim");
+  assert.equal(notices.length, 0, "desligado por configuração");
+
+  const own = makeCommandHarness({
+    env: { WHATSAPP_CHANGE_NOTIFY_NUMBER: "5521974527006" },
+    onChangeApplied: async (notice) => { notices.push(notice); },
+  });
+  // Rafael comanda do próprio número (forma sem o 9 também é ele).
+  await own.say("volume brasileiro agora é 120", "552174527006");
+  await own.say("sim", "552174527006");
+  assert.equal(own.docs.get("volume-brasileiro").price, 120);
+  assert.equal(notices.length, 0, "alteração do próprio Rafael não gera aviso");
+});
+
+test("aviso de alteração (#76): envio via Graph API e código de erro sanitizado", async () => {
+  const calls = [];
+  const okFetch = async (url, options) => {
+    calls.push({ url, options });
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  await sendChangeNotification(
+    { META_ACCESS_TOKEN: "token-teste", META_PHONE_NUMBER_ID: "123" },
+    okFetch, "5521974527006", "texto do aviso"
+  );
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /graph\.facebook\.com\/v27\.0\/123\/messages$/);
+  const sent = JSON.parse(calls[0].options.body);
+  assert.equal(sent.to, "5521974527006");
+  assert.equal(sent.type, "text");
+  assert.equal(sent.text.body, "texto do aviso");
+
+  const failFetch = async () => ({
+    ok: false,
+    status: 400,
+    json: async () => ({
+      error: { code: 131047, error_subcode: 2494010, message: "detalhe com dado" },
+    }),
+  });
+  await assert.rejects(
+    sendChangeNotification(
+      { META_ACCESS_TOKEN: "token-teste", META_PHONE_NUMBER_ID: "123" },
+      failFetch, "5521974527006", "texto"
+    ),
+    (error) => {
+      assert.match(error.message, /HTTP 400 código 131047 subcódigo 2494010/);
+      assert.doesNotMatch(error.message, /detalhe com dado/);
+      return true;
+    }
+  );
+});
+
+test("aviso de alteração (#76): número inválido/ausente avisa e não envia; quem desconhecido é neutro", async () => {
+  assert.equal(changeNotifyConfig({}).enabled, false);
+  assert.equal(changeNotifyConfig({}).warning, null, "sem configuração, sem ruído");
+  assert.match(
+    changeNotifyConfig({ WHATSAPP_CHANGE_NOTIFY_ENABLED: "on" }).warning,
+    /ausente/
+  );
+  const invalid = changeNotifyConfig({ WHATSAPP_CHANGE_NOTIFY_NUMBER: "123" });
+  assert.equal(invalid.enabled, false);
+  assert.match(invalid.warning, /inválido \(3 dígitos/);
+  assert.equal(
+    changeNotifyConfig({
+      WHATSAPP_CHANGE_NOTIFY_NUMBER: "123",
+      WHATSAPP_CHANGE_NOTIFY_ENABLED: "off",
+    }).warning,
+    null,
+    "desligado de propósito não gera aviso"
+  );
+
+  const warnings = [];
+  const notices = [];
+  const { say } = makeCommandHarness({
+    env: {
+      WHATSAPP_CHANGE_NOTIFY_NUMBER: "5521974527006",
+      META_PROFESSIONAL_RECIPIENTS: "5521974527006,5521973844875",
+    },
+    onChangeApplied: async (notice) => { notices.push(notice); },
+    logger: { log() {}, warn(...args) { warnings.push(args.join(" ")); }, error() {} },
+  });
+  // Outro número autorizado que não é o da Amanda nem o do Rafael.
+  await say("volume brasileiro agora é 120", "5521988887777");
+  await say("sim", "5521988887777");
+  assert.equal(notices.length, 1);
+  assert.match(notices[0].body, /Quem: número autorizado \*\*\*7777/);
+  assert.doesNotMatch(notices[0].body, /Quem: Amanda/);
+  assert.equal(warnings.length, 0);
 });
