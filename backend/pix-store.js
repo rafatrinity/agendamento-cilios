@@ -1,0 +1,199 @@
+"use strict";
+
+// Persistência dos pedidos Pix transparentes (issue #57).
+//
+// Em produção/sandbox publicado o registro precisa ser durável: a memória
+// do Cloud Run não é ledger financeiro. O backend só habilita o Pix com
+// PIX_PAYMENT_STORE=firestore (projeto em FIRESTORE_PROJECT_ID ou
+// GOOGLE_CLOUD_PROJECT) ou com uma store injetada nos testes.
+//
+// O registro guarda apenas dados sanitizados do pedido (referência,
+// agendamento, procedimento, valores, status, QR e expiração). CPF e
+// e-mail da cliente nunca são persistidos nem logados aqui.
+
+function createMemoryPixStore() {
+  const records = new Map();
+  return {
+    kind: "memory",
+    async getByReference(referenceId) {
+      const record = records.get(referenceId);
+      return record ? { ...record } : null;
+    },
+    async getByOrderId(orderId) {
+      for (const record of records.values()) {
+        if (record.orderId === orderId) return { ...record };
+      }
+      return null;
+    },
+    // Cria somente se ainda não existir (idempotência por referência):
+    // retorna { record, created }.
+    async create(record) {
+      const existing = records.get(record.referenceId);
+      if (existing) return { record: { ...existing }, created: false };
+      records.set(record.referenceId, { ...record });
+      return { record: { ...record }, created: true };
+    },
+    async update(referenceId, patch) {
+      const existing = records.get(referenceId);
+      if (!existing) return null;
+      const updated = { ...existing, ...patch };
+      records.set(referenceId, updated);
+      return { ...updated };
+    },
+  };
+}
+
+function encodeFirestoreFields(record) {
+  const fields = {};
+  for (const [key, value] of Object.entries(record)) {
+    if (value === null || value === undefined) continue;
+    if (typeof value === "number" && Number.isInteger(value)) {
+      fields[key] = { integerValue: String(value) };
+    } else if (typeof value === "boolean") {
+      fields[key] = { booleanValue: value };
+    } else {
+      fields[key] = { stringValue: String(value) };
+    }
+  }
+  return fields;
+}
+
+function decodeFirestoreFields(fields) {
+  const record = {};
+  for (const [key, value] of Object.entries(fields || {})) {
+    if (!value || typeof value !== "object") continue;
+    if ("stringValue" in value) record[key] = value.stringValue;
+    else if ("integerValue" in value) record[key] = Number(value.integerValue);
+    else if ("booleanValue" in value) record[key] = value.booleanValue;
+  }
+  return record;
+}
+
+// Store durável via API REST do Firestore, autenticada com as credenciais
+// padrão do Cloud Run (service account do serviço). Sem dependência nova:
+// usa fetch e google-auth-library, já presente no backend.
+function createFirestorePixStore(options = {}) {
+  const projectId = String(options.projectId || "").trim();
+  if (!projectId) throw new Error("FIRESTORE_PROJECT_ID não configurado.");
+  const collection = String(options.collection || "pix_orders").trim();
+  const fetchImpl = options.fetchImpl || fetch;
+  const database = String(options.database || "(default)").trim();
+  const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}`
+    + `/databases/${encodeURIComponent(database)}/documents`;
+  let authClientPromise = null;
+
+  async function accessToken() {
+    if (typeof options.tokenFn === "function") return options.tokenFn();
+    if (!authClientPromise) {
+      const { GoogleAuth } = require("google-auth-library");
+      const auth = new GoogleAuth({
+        scopes: ["https://www.googleapis.com/auth/datastore"],
+      });
+      authClientPromise = auth.getClient();
+    }
+    const client = await authClientPromise;
+    const { token } = await client.getAccessToken();
+    return token;
+  }
+
+  async function request(path, { method = "GET", body } = {}) {
+    const token = await accessToken();
+    const response = await fetchImpl(`${baseUrl}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    return { ok: response.ok, status: response.status, payload };
+  }
+
+  function docPath(referenceId) {
+    return `/${encodeURIComponent(collection)}/${encodeURIComponent(referenceId)}`;
+  }
+
+  const store = {
+    kind: "firestore",
+    async getByReference(referenceId) {
+      const { ok, status, payload } = await request(docPath(referenceId));
+      if (status === 404) return null;
+      if (!ok) throw new Error(`Firestore respondeu HTTP ${status} ao ler pedido Pix.`);
+      return decodeFirestoreFields(payload && payload.fields);
+    },
+    async getByOrderId(orderId) {
+      const { ok, status, payload } = await request(":runQuery", {
+        method: "POST",
+        body: {
+          structuredQuery: {
+            from: [{ collectionId: collection }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: "orderId" },
+                op: "EQUAL",
+                value: { stringValue: String(orderId) },
+              },
+            },
+            limit: 1,
+          },
+        },
+      });
+      if (!ok) throw new Error(`Firestore respondeu HTTP ${status} ao buscar pedido Pix.`);
+      const rows = Array.isArray(payload) ? payload : [];
+      const found = rows.find((row) => row && row.document);
+      return found ? decodeFirestoreFields(found.document.fields) : null;
+    },
+    async create(record) {
+      // documentId = referenceId: a criação falha com 409 se já existir,
+      // o que torna clique duplo/reentrega idempotentes entre instâncias.
+      const { ok, status } = await request(
+        `/${encodeURIComponent(collection)}?documentId=${encodeURIComponent(record.referenceId)}`,
+        { method: "POST", body: { fields: encodeFirestoreFields(record) } }
+      );
+      if (status === 409) {
+        return { record: await store.getByReference(record.referenceId), created: false };
+      }
+      if (!ok) throw new Error(`Firestore respondeu HTTP ${status} ao criar pedido Pix.`);
+      return { record: { ...record }, created: true };
+    },
+    async update(referenceId, patch) {
+      const mask = Object.keys(patch)
+        .map((key) => `updateMask.fieldPaths=${encodeURIComponent(key)}`)
+        .join("&");
+      const { ok, status, payload } = await request(`${docPath(referenceId)}?${mask}&currentDocument.exists=true`, {
+        method: "PATCH",
+        body: { fields: encodeFirestoreFields(patch) },
+      });
+      if (status === 404) return null;
+      if (!ok) throw new Error(`Firestore respondeu HTTP ${status} ao atualizar pedido Pix.`);
+      return decodeFirestoreFields(payload && payload.fields);
+    },
+  };
+  return store;
+}
+
+// Retorna a store durável configurada ou null quando nenhuma foi
+// configurada. Memória nunca é escolhida implicitamente aqui: quem chama
+// decide (testes injetam a store de memória explicitamente).
+function createConfiguredPixStore(env = process.env, options = {}) {
+  const mode = String(env.PIX_PAYMENT_STORE || "").trim().toLowerCase();
+  if (mode !== "firestore") return null;
+  return createFirestorePixStore({
+    projectId: env.FIRESTORE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT,
+    collection: env.FIRESTORE_PIX_COLLECTION || "pix_orders",
+    fetchImpl: options.fetchImpl,
+    tokenFn: options.tokenFn,
+  });
+}
+
+module.exports = {
+  createConfiguredPixStore,
+  createFirestorePixStore,
+  createMemoryPixStore,
+};

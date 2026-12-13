@@ -98,6 +98,7 @@ em `js/data.js` (`CONFIG`):
 | `STUDIO_NAME`, `STUDIO_ADDRESS` | Nome e endereço exibidos na página |
 | `BOOKING_WINDOW_DAYS` | Janela máxima de agendamento em dias corridos (30) |
 | `MIN_BOOKING_LEAD_MINUTES` | Antecedência mínima em minutos (60) |
+| `PIX_TRANSPARENT_ENABLED` | Pix transparente na página (#57); `false` por padrão |
 
 ## Variáveis de ambiente do backend
 
@@ -123,6 +124,29 @@ só na configuração do serviço.
 | `META_TEMPLATE_LANGUAGE` | Idioma do template | `pt_BR` |
 | `META_API_VERSION` | Versão da Graph API | `v27.0` |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Caminho do JSON da conta de serviço (só local; no Cloud Run usa a conta anexada) | sem padrão |
+| `PAGBANK_ENVIRONMENT` | Ambiente PagBank; só `sandbox` é aceito pelo cliente atual | `sandbox` |
+| `PAGBANK_ACCESS_TOKEN` | Token PagBank Sandbox (Secret Manager no Cloud Run) | sem padrão |
+| `PAGBANK_PIX_TRANSPARENT_ENABLED` | Habilita os endpoints de Pix transparente (#57) | `false` |
+| `PAGBANK_WEBHOOK_URL` | URL pública do webhook enviada como `notification_urls` no pedido Pix | sem padrão |
+| `PIX_PAYMENT_STORE` | Persistência durável dos pedidos Pix; use `firestore` | sem padrão (Pix retorna 503) |
+| `FIRESTORE_PROJECT_ID` | Projeto do Firestore dos pedidos Pix | `GOOGLE_CLOUD_PROJECT` |
+| `FIRESTORE_PIX_COLLECTION` | Coleção dos pedidos Pix | `pix_orders` |
+
+### Pix transparente (issue #57)
+
+Pagamento antecipado **opcional** dentro da própria página, sem
+redirecionamento: o horário é reservado e bloqueado primeiro (taxa de
+reserva R$ 0,00) e só depois a cliente pode pagar com Pix com 5% de
+desconto calculado no servidor, numa janela de 5 minutos a partir da
+criação da reserva. Se expirar ou fechar a página, o agendamento
+continua válido para pagamento normal no salão. O pedido é registrado
+de forma durável (Firestore) com referência idempotente ligada ao
+evento do Calendar; CPF/e-mail não são persistidos. A confirmação
+financeira vem do webhook reconfirmado na API, com polling sanitizado
+como complemento. Sandbox primeiro, atrás de flag desligada por padrão
+nos dois lados (`PIX_TRANSPARENT_ENABLED` no frontend e
+`PAGBANK_PIX_TRANSPARENT_ENABLED` no backend); produção só após a
+Etapa B da #51 e autorização explícita.
 
 ### Notificação à profissional por WhatsApp
 

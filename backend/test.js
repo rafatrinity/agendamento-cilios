@@ -1082,3 +1082,209 @@ test("POST /pagbank/sandbox/webhook resume notificação avulsa CHAR_ com campos
     }
   );
 });
+
+// --- Pix transparente (#57) -------------------------------------------------
+const { createMemoryPixStore } = require("./pix-store");
+const { calculatePixAmountCents, pixReferenceId } = require("./index");
+
+const PIX_ORDER_ID = "ORDE_11111111-2222-4333-8444-555555555555";
+const PIX_PAYLOAD = {
+  bookingEventId: "evento-calendario-57",
+  procId: "volume-brasileiro",
+  clientName: "Maria Silva",
+  clientEmail: "maria.teste@example.com",
+  clientTaxId: "529.982.247-25",
+  amountCents: 1, // deve ser ignorado: valor vem do catálogo do servidor
+};
+
+function pixRawOrder(referenceId, status) {
+  return {
+    id: PIX_ORDER_ID,
+    reference_id: referenceId,
+    customer: { name: "Maria Silva", email: "maria.teste@example.com", tax_id: "52998224725" },
+    qr_codes: [{
+      amount: { value: 12350 },
+      expiration_date: new Date(FIXED_NOW + 5 * 60_000).toISOString(),
+      text: "pix-copia-e-cola-teste",
+      links: [{ rel: "QRCODE.PNG", href: "https://sandbox.example/qr.png" }],
+    }],
+    charges: status ? [{ id: "CHAR_teste", status, amount: { value: 12350 } }] : [],
+  };
+}
+
+function pixServerOptions(overrides = {}) {
+  return {
+    pagbankEnv: {
+      PAGBANK_ENVIRONMENT: "sandbox",
+      PAGBANK_ACCESS_TOKEN: "token-de-teste",
+      PAGBANK_PIX_TRANSPARENT_ENABLED: "true",
+    },
+    pixStore: createMemoryPixStore(),
+    pixBookingVerifyFn: async () => ({ procId: "volume-brasileiro", createdAtMs: FIXED_NOW }),
+    pagbankPixCreateFn: async (payload) => pixRawOrder(payload.referenceId),
+    pagbankPixGetFn: async () => pixRawOrder(pixReferenceId(PIX_PAYLOAD.bookingEventId), "PAID"),
+    ...overrides,
+  };
+}
+
+async function postPixOrder(baseUrl, payload = PIX_PAYLOAD) {
+  const res = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+test("Pix: flag desligada por padrão retorna 403 sem chamar o PagBank", async () => {
+  let calls = 0;
+  await withServer(
+    pixServerOptions({
+      pagbankEnv: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-de-teste" },
+      pagbankPixCreateFn: async () => { calls += 1; },
+      pagbankPixGetFn: async () => { calls += 1; },
+    }),
+    async (baseUrl) => {
+      const created = await postPixOrder(baseUrl);
+      assert.equal(created.status, 403);
+      const status = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
+      assert.equal(status.status, 403);
+      assert.equal(calls, 0);
+    }
+  );
+});
+
+test("Pix: criação usa catálogo com desconto de 5%, expira em 5 min, persiste e deduplica", async () => {
+  assert.equal(calculatePixAmountCents(130), 12350);
+  const options = pixServerOptions();
+  let createCalls = 0;
+  let seenPayload = null;
+  options.pagbankPixCreateFn = async (payload) => {
+    createCalls += 1;
+    seenPayload = payload;
+    return pixRawOrder(payload.referenceId);
+  };
+  await withServer(options, async (baseUrl) => {
+    const first = await postPixOrder(baseUrl);
+    assert.equal(first.status, 201);
+    assert.equal(first.body.order.amountCents, 12350);
+    assert.equal(first.body.order.originalAmountCents, 13000);
+    assert.equal(first.body.order.discountPercent, 5);
+    assert.equal(first.body.order.status, "WAITING");
+    assert.equal(first.body.order.qrCodeText, "pix-copia-e-cola-teste");
+    assert.equal(
+      first.body.order.expiresAt,
+      new Date(FIXED_NOW + 5 * 60_000).toISOString()
+    );
+    assert.equal(seenPayload.amountCents, 12350);
+    assert.equal(seenPayload.referenceId, pixReferenceId(PIX_PAYLOAD.bookingEventId));
+    const serialized = JSON.stringify(first.body);
+    assert.equal(serialized.includes("52998224725"), false);
+    assert.equal(serialized.includes("maria.teste@example.com"), false);
+
+    const stored = await options.pixStore.getByReference(seenPayload.referenceId);
+    assert.equal(stored.orderId, PIX_ORDER_ID);
+    assert.equal(stored.bookingEventId, PIX_PAYLOAD.bookingEventId);
+    assert.equal("clientTaxId" in stored, false);
+    assert.equal("clientEmail" in stored, false);
+
+    const duplicate = await postPixOrder(baseUrl);
+    assert.equal(duplicate.status, 200);
+    assert.equal(duplicate.body.duplicate, true);
+    assert.equal(duplicate.body.order.orderId, PIX_ORDER_ID);
+    assert.equal(createCalls, 1);
+  });
+});
+
+test("Pix: janela de 5 minutos expirada retorna 410 sem criar cobrança e mantém a reserva", async () => {
+  let createCalls = 0;
+  await withServer(
+    pixServerOptions({
+      pixBookingVerifyFn: async () => ({
+        procId: "volume-brasileiro",
+        createdAtMs: FIXED_NOW - 6 * 60_000,
+      }),
+      pagbankPixCreateFn: async () => { createCalls += 1; },
+    }),
+    async (baseUrl) => {
+      const result = await postPixOrder(baseUrl);
+      assert.equal(result.status, 410);
+      assert.match(result.body.error, /reserva segue válida/);
+      assert.equal(createCalls, 0);
+    }
+  );
+});
+
+test("Pix: polling reconfirma PAID e cobrança vencida vira EXPIRED sem tocar no agendamento", async () => {
+  const options = pixServerOptions();
+  await withServer(options, async (baseUrl) => {
+    await postPixOrder(baseUrl);
+    const paid = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
+    assert.equal(paid.status, 200);
+    assert.equal((await paid.json()).order.status, "PAID");
+    const stored = await options.pixStore.getByOrderId(PIX_ORDER_ID);
+    assert.equal(stored.status, "PAID");
+  });
+
+  let now = FIXED_NOW;
+  const expiring = pixServerOptions({
+    nowFn: () => now,
+    pagbankPixGetFn: async () => pixRawOrder(pixReferenceId(PIX_PAYLOAD.bookingEventId)),
+  });
+  await withServer(expiring, async (baseUrl) => {
+    await postPixOrder(baseUrl);
+    now = FIXED_NOW + 6 * 60_000;
+    const res = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
+    assert.equal((await res.json()).order.status, "EXPIRED");
+    const stored = await expiring.pixStore.getByOrderId(PIX_ORDER_ID);
+    assert.equal(stored.status, "EXPIRED");
+  });
+});
+
+test("Pix: falha do PagBank, CPF inválido e procedimento indisponível não criam cobrança", async () => {
+  const options = pixServerOptions({
+    pagbankPixCreateFn: async () => { throw new Error("PagBank Sandbox respondeu HTTP 502."); },
+  });
+  await withServer(options, async (baseUrl) => {
+    const failed = await postPixOrder(baseUrl);
+    assert.equal(failed.status, 502);
+    assert.match(failed.body.error, /reserva segue válida/);
+    assert.equal(
+      await options.pixStore.getByReference(pixReferenceId(PIX_PAYLOAD.bookingEventId)),
+      null
+    );
+    const badCpf = await postPixOrder(baseUrl, { ...PIX_PAYLOAD, clientTaxId: "111.111.111-11" });
+    assert.equal(badCpf.status, 400);
+    const unavailable = await postPixOrder(baseUrl, { ...PIX_PAYLOAD, procId: "fio-a-fio" });
+    assert.equal(unavailable.status, 400);
+  });
+});
+
+test("Pix: webhook reconfirmado atualiza o registro durável e reentrega deduplica", async () => {
+  const crypto = require("crypto");
+  const token = "token-de-teste";
+  const referenceId = pixReferenceId(PIX_PAYLOAD.bookingEventId);
+  const payload = pixRawOrder(referenceId, "PAID");
+  const rawBody = JSON.stringify(payload);
+  const authenticity = crypto.createHash("sha256").update(`${token}-${rawBody}`).digest("hex");
+  const options = pixServerOptions({
+    pagbankWebhookOrderFn: async () => payload,
+  });
+  await withServer(options, async (baseUrl) => {
+    await postPixOrder(baseUrl);
+    const post = () => fetch(`${baseUrl}/pagbank/sandbox/webhook`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-authenticity-token": authenticity,
+      },
+      body: rawBody,
+    });
+    const first = await post();
+    assert.equal(first.status, 200);
+    assert.equal((await options.pixStore.getByReference(referenceId)).status, "PAID");
+    const redelivery = await post();
+    assert.equal((await redelivery.json()).duplicate, true);
+    assert.equal((await options.pixStore.getByReference(referenceId)).status, "PAID");
+  });
+});

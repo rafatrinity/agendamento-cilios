@@ -3160,3 +3160,95 @@ img {
     max-height: min(91dvh, 920px);
   }
 }
+
+/* Pix transparente (#57): pagamento opcional na própria página,
+   seguindo a identidade do Atelier e mobile-first. */
+.pix-payment {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--accent-light);
+}
+
+.pix-payment h3 {
+  font-family: var(--serif);
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+
+.pix-payment-note {
+  color: var(--text-muted);
+  font-size: 0.88rem;
+}
+
+.pix-countdown {
+  color: var(--accent-dark);
+  font-variant-numeric: tabular-nums;
+}
+
+.pix-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.pix-fields label,
+.pix-copy-label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.pix-fields input,
+.pix-copy-text {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.pix-generate {
+  min-height: 52px;
+}
+
+.pix-qr {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 18px;
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.pix-qr-image {
+  max-width: min(220px, 70vw);
+  height: auto;
+}
+
+.pix-copy-label {
+  width: 100%;
+}
+
+.pix-copy-text {
+  resize: vertical;
+  word-break: break-all;
+}
+
+.pix-copy {
+  min-height: 48px;
+  width: 100%;
+}
+
+.pix-status {
+  min-height: 1.4em;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+}

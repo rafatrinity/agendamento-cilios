@@ -88,3 +88,46 @@ export async function syncToGoogleCalendarAPI(booking) {
   }
 }
 
+
+// Pix transparente (#57): o frontend só recebe QR Code, copia-e-cola,
+// valor, expiração e status sanitizado. Token PagBank nunca vem ao
+// navegador e nenhum meio redireciona para fora da página.
+export async function createPixOrder(payload) {
+  if (!CONFIG.FREEBUSY_API_URL) {
+    throw new Error("Serviço de pagamento indisponível no momento.");
+  }
+  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
+  let res;
+  try {
+    res = await fetch(`${base}/pagbank/sandbox/pix/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error("Não foi possível conectar ao serviço de pagamento. Sua reserva segue válida.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.ok || !data?.order) {
+    throw new Error(data?.error || "Não foi possível gerar a cobrança Pix no momento.");
+  }
+  return data.order;
+}
+
+export async function fetchPixOrderStatus(orderId) {
+  if (!CONFIG.FREEBUSY_API_URL) {
+    throw new Error("Serviço de pagamento indisponível no momento.");
+  }
+  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
+  let res;
+  try {
+    res = await fetch(`${base}/pagbank/sandbox/pix/orders/${encodeURIComponent(orderId)}`);
+  } catch {
+    throw new Error("Não foi possível consultar o status do pagamento Pix.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.ok || !data?.order) {
+    throw new Error(data?.error || "Não foi possível consultar o status do Pix.");
+  }
+  return data.order;
+}

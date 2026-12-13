@@ -138,6 +138,43 @@ function createPagBankClient(options = {}) {
       }
       return request(`/orders/${orderId}`);
     },
+
+    async createPixOrder({
+      referenceId,
+      customerName,
+      customerEmail,
+      customerTaxId,
+      itemName,
+      amountCents,
+      expiresAt,
+      notificationUrls,
+    }) {
+      const body = {
+        reference_id: String(referenceId),
+        customer: {
+          name: String(customerName),
+          email: String(customerEmail),
+          tax_id: String(customerTaxId),
+        },
+        items: [
+          {
+            name: String(itemName),
+            quantity: 1,
+            unit_amount: Number(amountCents),
+          },
+        ],
+        qr_codes: [
+          {
+            amount: { value: Number(amountCents) },
+            expiration_date: String(expiresAt),
+          },
+        ],
+      };
+      if (Array.isArray(notificationUrls) && notificationUrls.length > 0) {
+        body.notification_urls = notificationUrls.map((url) => String(url));
+      }
+      return request("/orders", { method: "POST", body });
+    },
   };
 }
 
@@ -209,13 +246,59 @@ function summarizePagBankWebhook(payload) {
   };
 }
 
+// Sanitiza o pedido Pix retornado pela API PagBank para uso no frontend:
+// nunca expõe dados do cliente, credenciais ou payload bruto.
+function sanitizePixOrder(order) {
+  if (!order || typeof order !== "object") return null;
+  const charges = Array.isArray(order.charges) ? order.charges : [];
+  const firstCharge = charges.length > 0 && charges[0] && typeof charges[0] === "object"
+    ? charges[0]
+    : null;
+  const qrCodes = Array.isArray(order.qr_codes) ? order.qr_codes : [];
+  const firstQrCode = qrCodes.length > 0 && qrCodes[0] && typeof qrCodes[0] === "object"
+    ? qrCodes[0]
+    : null;
+  const links = firstQrCode && Array.isArray(firstQrCode.links) ? firstQrCode.links : [];
+  const pngLink = links.find((link) => link && link.rel === "QRCODE.PNG" && link.href);
+
+  let status = null;
+  if (firstCharge && firstCharge.status) {
+    status = String(firstCharge.status);
+  } else if (firstQrCode) {
+    status = "WAITING";
+  } else if (order.status) {
+    status = String(order.status);
+  }
+
+  const qrAmount = firstQrCode && firstQrCode.amount && Number.isFinite(firstQrCode.amount.value)
+    ? firstQrCode.amount.value
+    : null;
+  const chargeAmount = firstCharge && firstCharge.amount && Number.isFinite(firstCharge.amount.value)
+    ? firstCharge.amount.value
+    : null;
+
+  return {
+    orderId: order.id ? String(order.id) : null,
+    referenceId: order.reference_id ? String(order.reference_id) : null,
+    status,
+    amountCents: qrAmount !== null ? qrAmount : chargeAmount,
+    qrCodeText: firstQrCode && firstQrCode.text ? String(firstQrCode.text) : null,
+    qrCodeImageUrl: pngLink ? String(pngLink.href) : null,
+    expiresAt: firstQrCode && firstQrCode.expiration_date
+      ? String(firstQrCode.expiration_date)
+      : null,
+  };
+}
+
 module.exports = {
+  ORDER_ID_PATTERN,
   PAGBANK_SANDBOX_BASE_URL,
   PagBankApiError,
   createPagBankClient,
   getPagBankConfig,
   getPagBankSandboxStatus,
   publicPagBankStatus,
+  sanitizePixOrder,
   summarizePagBankWebhook,
   verifyPagBankWebhookAuthenticity,
 };
