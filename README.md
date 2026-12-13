@@ -123,6 +123,9 @@ só na configuração do serviço.
 | `META_PROFESSIONAL_RECIPIENTS` | Destinatários da profissional, separados por vírgula (só dígitos, com DDI) | `5521974527006,5521973844875` |
 | `META_TEMPLATE_LANGUAGE` | Idioma do template | `pt_BR` |
 | `META_API_VERSION` | Versão da Graph API | `v27.0` |
+| `META_WEBHOOK_VERIFY_TOKEN` | Token de verificação do webhook de entrada (#68), inventado por você e repetido no app da Meta; guarde no Secret Manager | sem padrão (sem ele, o webhook responde 503) |
+| `META_APP_SECRET` | App secret do app `beauty amanda` (valida `X-Hub-Signature-256`); guarde no Secret Manager, nunca no Git/chat | sem padrão (sem ele, o webhook responde 503) |
+| `META_WEBHOOK_AUTHORIZED_NUMBERS` | Números que podem comandar pelo WhatsApp, separados por vírgula (só dígitos, com DDI); aceita a forma brasileira com ou sem o 9º dígito | sem padrão (obrigatória para o webhook responder; sem ela vale `META_PROFESSIONAL_RECIPIENTS`, e sem as duas ninguém é autorizado) |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Caminho do JSON da conta de serviço (só local; no Cloud Run usa a conta anexada) | sem padrão |
 | `PAGBANK_ENVIRONMENT` | Ambiente PagBank; só `sandbox` é aceito pelo cliente atual | `sandbox` |
 | `PAGBANK_ACCESS_TOKEN` | Token PagBank Sandbox (Secret Manager no Cloud Run) | sem padrão |
@@ -168,6 +171,46 @@ cliente, procedimento, data, horário, telefone da cliente só com dígitos
 formulário. Sem `META_ACCESS_TOKEN`/`META_PHONE_NUMBER_ID`, o agendamento
 continua sendo registrado e cada destinatário retorna `not_configured` em
 `notifications` (números mascarados na resposta).
+
+### Receber mensagens da profissional pelo WhatsApp (issue #68)
+
+A profissional pode mandar mensagem para o número da Meta e o backend
+recebe em `GET/POST /whatsapp/webhook`: verificação por
+`hub.challenge`, assinatura `X-Hub-Signature-256` obrigatória, só
+números autorizados recebem resposta (terceiros são ignorados),
+reentregas são deduplicadas pelo id da mensagem e o registro em log é
+sanitizado (número mascarado). A resposta vai como texto livre dentro
+da janela de 24h aberta pela mensagem recebida. Os comandos em
+linguagem natural (preço, promoção, bloquear/desbloquear) são a
+issue #69; até lá a resposta é um "recebi".
+
+**Configuração manual no app da Meta (uma vez, feita pelo Rafael):**
+
+1. No [Meta for Developers](https://developers.facebook.com/apps),
+   abra o app `beauty amanda` → **WhatsApp → Configuração** (ou
+   **Webhooks**) e edite a URL de callback para
+   `https://agendamento-cilios-freebusy-72i374rkrq-rj.a.run.app/whatsapp/webhook`.
+2. Invente um token de verificação (texto longo e aleatório), cole no
+   campo **Verify token** do painel e guarde o mesmo valor no Cloud
+   Run como `META_WEBHOOK_VERIFY_TOKEN` (Secret Manager).
+3. Em **Configurações do app → Básico**, copie o **App secret** e
+   guarde no Cloud Run como `META_APP_SECRET` (Secret Manager). Não
+   cole nenhum dos dois no Git nem no chat.
+4. Assine o campo **`messages`** do webhook do WhatsApp e confirme
+   que a WABA de teste está assinada no app (WhatsApp → Configuração
+   → Webhooks / `subscribed_apps`).
+5. Configure no Cloud Run `META_WEBHOOK_AUTHORIZED_NUMBERS` com os
+   números da Amanda e do Rafael (só dígitos, com DDI, separados por
+   vírgula). Sem essa variável — e sem `META_PROFESSIONAL_RECIPIENTS`
+   — ninguém é autorizado e toda mensagem é ignorada.
+6. Teste: mande uma mensagem do número do salão ou do Rafael para o
+   número da Meta (+1 555-139-9670 no ambiente de teste) e confira a
+   resposta "Recebi sua mensagem" e o log sanitizado no Cloud Run.
+
+Sem `META_WEBHOOK_VERIFY_TOKEN`/`META_APP_SECRET` o webhook responde
+503 e nada é processado (fail-closed); sem números autorizados
+configurados, as mensagens são ignoradas. O agendamento, o catálogo
+dinâmico e o Pix não dependem dele.
 
 ## Deploy
 

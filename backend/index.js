@@ -11,6 +11,12 @@ const {
 } = require("./pagbank");
 const { createConfiguredPixStore } = require("./pix-store");
 const { STATIC_CATALOG, catalogMap, createConfiguredCatalogService } = require("./catalog");
+const {
+  createWhatsAppWebhookProcessor,
+  extractIncomingMessages,
+  verifyWebhookChallenge,
+  verifyWebhookSignature,
+} = require("./whatsapp-webhook");
 const CALENDAR_ID = process.env.CALENDAR_ID || "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com";
 const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ";
 const TIME_ZONE = "America/Sao_Paulo";
@@ -175,7 +181,9 @@ function readJsonBody(req) {
   });
 }
 
-function readRawBody(req) {
+// Corpo bruto em Buffer, para assinaturas HMAC byte a byte (webhook
+// do WhatsApp). readRawBody mantém a versão string do PagBank.
+function readRawBodyBuffer(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
@@ -188,9 +196,13 @@ function readRawBody(req) {
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
   });
+}
+
+async function readRawBody(req) {
+  return (await readRawBodyBuffer(req)).toString("utf8");
 }
 
 function formatDateBR(dateIso) {
@@ -435,6 +447,11 @@ function collapseTemplateWhitespace(value) {
 // notificacao_profissional para os números configurados, com link wa.me
 // e saudação pré-preenchida para ela confirmar com a cliente.
 async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) {
+  // Padrão mantido por enquanto: META_PROFESSIONAL_RECIPIENTS ainda
+  // não está configurada no Cloud Run, e remover o padrão quebraria a
+  // notificação à profissional que já está no ar. Quando a variável
+  // for configurada (passo manual junto à ativação do webhook #68),
+  // este padrão pode sair, como já saiu o do webhook.
   const rawRecipients = process.env.META_PROFESSIONAL_RECIPIENTS !== undefined
     ? process.env.META_PROFESSIONAL_RECIPIENTS
     : "5521974527006,5521973844875";
@@ -606,6 +623,28 @@ function createAppServer(options = {}) {
   const catalogLimiter = createRateLimiter({
     windowMs: 60_000,
     maxRequests: Number(options.catalogMaxPerMin || 60),
+  });
+  // Webhook de entrada do WhatsApp (#68): recebe mensagens da
+  // profissional para os comandos da #69. Fail-closed sem
+  // META_WEBHOOK_VERIFY_TOKEN/META_APP_SECRET (configuração manual no
+  // app da Meta, ver README); só números autorizados recebem resposta.
+  const whatsappWebhookEnv = options.whatsappWebhookEnv || process.env;
+  const whatsappWebhookProcessor = options.whatsappWebhookProcessor
+    || createWhatsAppWebhookProcessor({
+      env: whatsappWebhookEnv,
+      fetchImpl,
+      nowFn,
+      onCommand: options.whatsappCommandHandler,
+    });
+  // Limite só para mensagens já autenticadas (assinatura válida):
+  // statuses da Meta e requisições sem assinatura não consomem cota.
+  const whatsappWebhookLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.whatsappWebhookMaxPerMin || 60),
+  });
+  const whatsappWebhookVerifyLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.whatsappWebhookVerifyMaxPerMin || 30),
   });
 
   // Confirma no Calendar que a reserva existe, não foi cancelada e é do
@@ -1044,6 +1083,73 @@ function createAppServer(options = {}) {
         console.error("Erro ao consultar pedido Pix Sandbox:", err && err.message ? err.message : err);
         return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do Pix." });
       }
+    }
+
+    if (url.pathname === "/whatsapp/webhook" && (req.method === "GET" || req.method === "POST")) {
+      if (req.method === "GET") {
+        const limit = whatsappWebhookVerifyLimiter(clientIp, nowFn());
+        if (!limit.allowed) {
+          return sendJson(req, res, 429, { ok: false, error: "Muitas notificações em sequência." }, {
+            "Retry-After": String(limit.retryAfterSec),
+          });
+        }
+        const verification = verifyWebhookChallenge(url.searchParams, whatsappWebhookEnv);
+        if (!verification.ok) {
+          return sendJson(req, res, verification.status, { ok: false, error: verification.error });
+        }
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+        return res.end(verification.challenge);
+      }
+      // Fail-closed antes de ler o corpo: sem app secret, nada é
+      // processado e nenhum byte do payload é consumido.
+      if (!String(whatsappWebhookEnv.META_APP_SECRET || "")) {
+        return sendJson(req, res, 503, { ok: false, error: "Webhook do WhatsApp não configurado." });
+      }
+      let rawBody;
+      try {
+        rawBody = await readRawBodyBuffer(req);
+      } catch {
+        return sendJson(req, res, 400, { ok: false, error: "Payload inválido." });
+      }
+      const signature = verifyWebhookSignature(
+        rawBody, req.headers["x-hub-signature-256"], whatsappWebhookEnv
+      );
+      if (signature === "not_configured") {
+        return sendJson(req, res, 503, { ok: false, error: "Webhook do WhatsApp não configurado." });
+      }
+      if (signature !== "valid") {
+        console.warn("Webhook WhatsApp recusado: assinatura inválida.");
+        return sendJson(req, res, 401, { ok: false, error: "Assinatura inválida." });
+      }
+      let payload;
+      try {
+        payload = JSON.parse(rawBody.toString("utf8"));
+      } catch {
+        return sendJson(req, res, 400, { ok: false, error: "JSON inválido." });
+      }
+      // Statuses (entregue/lido) e outros campos: 200 sem processar e
+      // sem consumir o limite, que vale só para mensagens reais já
+      // autenticadas. Assim, picos de status da Meta nem atacantes
+      // sem assinatura válida esgotam a cota dos comandos.
+      if (extractIncomingMessages(payload).length === 0) {
+        return sendJson(req, res, 200, { ok: true, processed: 0, duplicates: 0, ignored: 0 });
+      }
+      const limit = whatsappWebhookLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { ok: false, error: "Muitas notificações em sequência." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      // Responde 200 mesmo se a resposta à profissional falhar (o erro
+      // fica no log): erro aqui faria a Meta reentregar em cascata, e a
+      // deduplicação por id da mensagem protege o reprocessamento.
+      const results = await whatsappWebhookProcessor.processPayload(payload);
+      return sendJson(req, res, 200, {
+        ok: true,
+        processed: results.filter((item) => item.status === "processed").length,
+        duplicates: results.filter((item) => item.status === "duplicate").length,
+        ignored: results.filter((item) => item.status.startsWith("ignored")).length,
+      });
     }
 
     if (req.method === "GET" && url.pathname === "/catalog") {
