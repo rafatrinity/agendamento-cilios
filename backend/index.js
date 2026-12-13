@@ -11,6 +11,11 @@ const {
 } = require("./pagbank");
 const { createConfiguredPixStore } = require("./pix-store");
 const { STATIC_CATALOG, catalogMap, createConfiguredCatalogService } = require("./catalog");
+const {
+  createWhatsAppWebhookProcessor,
+  verifyWebhookChallenge,
+  verifyWebhookSignature,
+} = require("./whatsapp-webhook");
 const CALENDAR_ID = process.env.CALENDAR_ID || "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com";
 const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ";
 const TIME_ZONE = "America/Sao_Paulo";
@@ -607,6 +612,22 @@ function createAppServer(options = {}) {
     windowMs: 60_000,
     maxRequests: Number(options.catalogMaxPerMin || 60),
   });
+  // Webhook de entrada do WhatsApp (#68): recebe mensagens da
+  // profissional para os comandos da #69. Fail-closed sem
+  // META_WEBHOOK_VERIFY_TOKEN/META_APP_SECRET (configuração manual no
+  // app da Meta, ver README); só números autorizados recebem resposta.
+  const whatsappWebhookEnv = options.whatsappWebhookEnv || process.env;
+  const whatsappWebhookProcessor = options.whatsappWebhookProcessor
+    || createWhatsAppWebhookProcessor({
+      env: whatsappWebhookEnv,
+      fetchImpl,
+      nowFn,
+      onCommand: options.whatsappCommandHandler,
+    });
+  const whatsappWebhookLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.whatsappWebhookMaxPerMin || 60),
+  });
 
   // Confirma no Calendar que a reserva existe, não foi cancelada e é do
   // procedimento informado; devolve quando ela foi criada (início da
@@ -1044,6 +1065,55 @@ function createAppServer(options = {}) {
         console.error("Erro ao consultar pedido Pix Sandbox:", err && err.message ? err.message : err);
         return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do Pix." });
       }
+    }
+
+    if (url.pathname === "/whatsapp/webhook" && (req.method === "GET" || req.method === "POST")) {
+      const limit = whatsappWebhookLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { ok: false, error: "Muitas notificações em sequência." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      if (req.method === "GET") {
+        const verification = verifyWebhookChallenge(url.searchParams, whatsappWebhookEnv);
+        if (!verification.ok) {
+          return sendJson(req, res, verification.status, { ok: false, error: verification.error });
+        }
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+        return res.end(verification.challenge);
+      }
+      let rawBody;
+      try {
+        rawBody = await readRawBody(req);
+      } catch {
+        return sendJson(req, res, 400, { ok: false, error: "Payload inválido." });
+      }
+      const signature = verifyWebhookSignature(
+        rawBody, req.headers["x-hub-signature-256"], whatsappWebhookEnv
+      );
+      if (signature === "not_configured") {
+        return sendJson(req, res, 503, { ok: false, error: "Webhook do WhatsApp não configurado." });
+      }
+      if (signature !== "valid") {
+        console.warn("Webhook WhatsApp recusado: assinatura inválida.");
+        return sendJson(req, res, 401, { ok: false, error: "Assinatura inválida." });
+      }
+      let payload;
+      try {
+        payload = JSON.parse(rawBody);
+      } catch {
+        return sendJson(req, res, 400, { ok: false, error: "JSON inválido." });
+      }
+      // Responde 200 mesmo se a resposta à profissional falhar (o erro
+      // fica no log): erro aqui faria a Meta reentregar em cascata, e a
+      // deduplicação por id da mensagem protege o reprocessamento.
+      const results = await whatsappWebhookProcessor.processPayload(payload);
+      return sendJson(req, res, 200, {
+        ok: true,
+        processed: results.filter((item) => item.status === "processed").length,
+        duplicates: results.filter((item) => item.status === "duplicate").length,
+        ignored: results.filter((item) => item.status.startsWith("ignored")).length,
+      });
     }
 
     if (req.method === "GET" && url.pathname === "/catalog") {

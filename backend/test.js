@@ -1688,3 +1688,226 @@ test("revisão Gemini: Pix usa snapshot da reserva e não bloqueia por indisponi
     assert.equal(stored.originalAmountCents, 13000);
   });
 });
+
+// Webhook de entrada do WhatsApp (#68): verificação, assinatura,
+// autorização, dedupe e resposta só para números autorizados.
+const whatsappWebhookCrypto = require("crypto");
+const {
+  extractIncomingMessages,
+  parseAuthorizedNumbers,
+} = require("./whatsapp-webhook");
+
+const WHATSAPP_WEBHOOK_ENV = {
+  META_WEBHOOK_VERIFY_TOKEN: "verify-token-de-teste",
+  META_APP_SECRET: "app-secret-de-teste",
+  META_ACCESS_TOKEN: "meta-token-test",
+  META_PHONE_NUMBER_ID: "1534197203101565",
+};
+
+function whatsappIncomingPayload({ from = "5521973844875", id = "wamid.teste-1", text = "oi" } = {}) {
+  return {
+    object: "whatsapp_business_account",
+    entry: [{
+      id: "1821300612483921",
+      changes: [{
+        field: "messages",
+        value: {
+          messaging_product: "whatsapp",
+          metadata: {
+            display_phone_number: "15551399670",
+            phone_number_id: "1534197203101565",
+          },
+          messages: [{
+            from,
+            id,
+            timestamp: "1765632000",
+            type: "text",
+            text: { body: text },
+          }],
+        },
+      }],
+    }],
+  };
+}
+
+function signWhatsAppPayload(rawBody, secret = WHATSAPP_WEBHOOK_ENV.META_APP_SECRET) {
+  return "sha256=" + whatsappWebhookCrypto
+    .createHmac("sha256", secret).update(rawBody, "utf8").digest("hex");
+}
+
+async function postWhatsAppWebhook(baseUrl, payload, { secret, signature } = {}) {
+  const rawBody = JSON.stringify(payload);
+  return fetch(`${baseUrl}/whatsapp/webhook`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Hub-Signature-256": signature !== undefined
+        ? signature
+        : signWhatsAppPayload(rawBody, secret),
+    },
+    body: rawBody,
+  });
+}
+
+test("WhatsApp webhook: verificação devolve o challenge só com o token certo", async () => {
+  await withServer({ whatsappWebhookEnv: WHATSAPP_WEBHOOK_ENV }, async (baseUrl) => {
+    const ok = await fetch(
+      `${baseUrl}/whatsapp/webhook?hub.mode=subscribe`
+      + "&hub.verify_token=verify-token-de-teste&hub.challenge=desafio-123"
+    );
+    assert.equal(ok.status, 200);
+    assert.equal(await ok.text(), "desafio-123");
+
+    const wrong = await fetch(
+      `${baseUrl}/whatsapp/webhook?hub.mode=subscribe`
+      + "&hub.verify_token=errado&hub.challenge=desafio-123"
+    );
+    assert.equal(wrong.status, 403);
+  });
+  // Sem token configurado, fail-closed: nada é verificado.
+  await withServer({ whatsappWebhookEnv: {} }, async (baseUrl) => {
+    const res = await fetch(
+      `${baseUrl}/whatsapp/webhook?hub.mode=subscribe`
+      + "&hub.verify_token=qualquer&hub.challenge=desafio-123"
+    );
+    assert.equal(res.status, 503);
+  });
+});
+
+test("WhatsApp webhook: mensagem autorizada recebe resposta e reentrega deduplica", async () => {
+  const sent = [];
+  const fetchMock = async (url, options) => {
+    sent.push({ url: String(url), body: JSON.parse(options.body) });
+    return { ok: true, status: 200, async text() { return "{}"; } };
+  };
+  await withServer(
+    { whatsappWebhookEnv: WHATSAPP_WEBHOOK_ENV, fetchImpl: fetchMock },
+    async (baseUrl) => {
+      const payload = whatsappIncomingPayload({ text: "volume brasileiro agora é 120" });
+      const first = await postWhatsAppWebhook(baseUrl, payload);
+      assert.equal(first.status, 200);
+      assert.deepEqual(await first.json(), { ok: true, processed: 1, duplicates: 0, ignored: 0 });
+      assert.equal(sent.length, 1);
+      assert.match(sent[0].url, /graph\.facebook\.com\/v27\.0\/1534197203101565\/messages/);
+      assert.equal(sent[0].body.to, "5521973844875");
+      assert.equal(sent[0].body.type, "text");
+      assert.match(sent[0].body.text.body, /Recebi sua mensagem/);
+      assert.equal(sent[0].body.context.message_id, "wamid.teste-1");
+
+      const duplicate = await postWhatsAppWebhook(baseUrl, payload);
+      assert.equal(duplicate.status, 200);
+      assert.deepEqual(await duplicate.json(), { ok: true, processed: 0, duplicates: 1, ignored: 0 });
+      assert.equal(sent.length, 1); // sem segunda resposta
+    }
+  );
+});
+
+test("WhatsApp webhook: terceiro é ignorado sem resposta e assinatura inválida é recusada", async () => {
+  const sent = [];
+  const fetchMock = async (url, options) => {
+    sent.push({ url: String(url), body: JSON.parse(options.body) });
+    return { ok: true, status: 200, async text() { return "{}"; } };
+  };
+  await withServer(
+    { whatsappWebhookEnv: WHATSAPP_WEBHOOK_ENV, fetchImpl: fetchMock },
+    async (baseUrl) => {
+      const thirdParty = await postWhatsAppWebhook(
+        baseUrl, whatsappIncomingPayload({ from: "5521999998888", id: "wamid.terceiro" })
+      );
+      assert.equal(thirdParty.status, 200);
+      assert.deepEqual(await thirdParty.json(), { ok: true, processed: 0, duplicates: 0, ignored: 1 });
+      assert.equal(sent.length, 0);
+
+      const forged = await postWhatsAppWebhook(
+        baseUrl, whatsappIncomingPayload({ id: "wamid.forjado" }), { secret: "segredo-errado" }
+      );
+      assert.equal(forged.status, 401);
+      assert.equal(sent.length, 0);
+
+      const unsigned = await postWhatsAppWebhook(
+        baseUrl, whatsappIncomingPayload({ id: "wamid.sem-assinatura" }), { signature: "" }
+      );
+      assert.equal(unsigned.status, 401);
+      assert.equal(sent.length, 0);
+    }
+  );
+  // Sem META_APP_SECRET, fail-closed mesmo com assinatura presente.
+  await withServer(
+    { whatsappWebhookEnv: { META_WEBHOOK_VERIFY_TOKEN: "verify-token-de-teste" } },
+    async (baseUrl) => {
+      const res = await postWhatsAppWebhook(baseUrl, whatsappIncomingPayload());
+      assert.equal(res.status, 503);
+    }
+  );
+});
+
+test("WhatsApp webhook: payload de status não processa nada e gancho de comando responde", async () => {
+  const sent = [];
+  const fetchMock = async (url, options) => {
+    sent.push({ url: String(url), body: JSON.parse(options.body) });
+    return { ok: true, status: 200, async text() { return "{}"; } };
+  };
+  const commands = [];
+  await withServer(
+    {
+      whatsappWebhookEnv: WHATSAPP_WEBHOOK_ENV,
+      fetchImpl: fetchMock,
+      whatsappCommandHandler: async (message) => {
+        commands.push(message);
+        return "Entendi: Volume Brasileiro de R$ 130 para R$ 120. Confirma? Responda sim ou não.";
+      },
+    },
+    async (baseUrl) => {
+      const statusPayload = {
+        object: "whatsapp_business_account",
+        entry: [{
+          id: "1821300612483921",
+          changes: [{
+            field: "messages",
+            value: {
+              messaging_product: "whatsapp",
+              metadata: { phone_number_id: "1534197203101565" },
+              statuses: [{ id: "wamid.status", status: "delivered", recipient_id: "5521973844875" }],
+            },
+          }],
+        }],
+      };
+      const statusRes = await postWhatsAppWebhook(baseUrl, statusPayload);
+      assert.equal(statusRes.status, 200);
+      assert.deepEqual(await statusRes.json(), { ok: true, processed: 0, duplicates: 0, ignored: 0 });
+      assert.equal(sent.length, 0);
+      assert.equal(commands.length, 0);
+
+      const commandRes = await postWhatsAppWebhook(
+        baseUrl, whatsappIncomingPayload({ id: "wamid.comando", text: "brasileiro 120" })
+      );
+      assert.equal(commandRes.status, 200);
+      assert.equal(commands.length, 1);
+      assert.equal(commands[0].from, "5521973844875");
+      assert.equal(commands[0].text, "brasileiro 120");
+      assert.equal(sent.length, 1);
+      assert.match(sent[0].body.text.body, /Confirma\?/);
+    }
+  );
+});
+
+test("WhatsApp webhook: números autorizados configuráveis e extração de mensagens", () => {
+  assert.deepEqual(
+    [...parseAuthorizedNumbers({})].sort(),
+    ["5521973844875", "5521974527006"]
+  );
+  assert.deepEqual(
+    [...parseAuthorizedNumbers({ META_WEBHOOK_AUTHORIZED_NUMBERS: "+55 21 97384-4875, lixo" })],
+    ["5521973844875"]
+  );
+  assert.deepEqual(
+    [...parseAuthorizedNumbers({ META_PROFESSIONAL_RECIPIENTS: "5521974527006" })],
+    ["5521974527006"]
+  );
+  const messages = extractIncomingMessages(whatsappIncomingPayload({ text: "  oi  " }));
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].from, "5521973844875");
+  assert.equal(messages[0].text, "oi");
+  assert.deepEqual(extractIncomingMessages({ entry: [] }), []);
+  assert.deepEqual(extractIncomingMessages(null), []);
+});
