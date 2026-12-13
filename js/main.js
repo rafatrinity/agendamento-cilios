@@ -1,7 +1,7 @@
-import { CONFIG, PROCEDURES, BASE_SLOTS, UPCOMING_DAYS, formatBRL, getSlotUnavailableReason } from "./data.js";
+import { CONFIG, PROCEDURES, BASE_SLOTS, UPCOMING_DAYS, formatBRL, getSlotUnavailableReason, applyRemoteCatalog } from "./data.js";
 import { state } from "./state.js";
 import { showToast, maskPhone } from "./ui.js";
-import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus } from "./api.js";
+import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, fetchCatalog } from "./api.js";
 import { updateGoogleUI, initGoogleIdentity, connectGoogleAccount, disconnectGoogleAccount } from "./auth.js";
 
 const PROCEDURE_PRESENTATION = {
@@ -1140,6 +1140,11 @@ async function handleBookingSubmit(event, intent = "salon") {
 
 document.addEventListener("DOMContentLoaded", () => {
   renderCatalog();
+  // Catálogo dinâmico (#67): renderiza já com o estático e atualiza
+  // preço/promoção/disponibilidade quando o backend responde.
+  fetchCatalog().then((remote) => {
+    if (remote && applyRemoteCatalog(remote)) renderCatalog();
+  });
   restorePixPaymentSection();
   updateGoogleUI();
 

@@ -433,3 +433,41 @@ test("Pix transparente: fallback da imagem do QR e restauração após reload se
   );
   assert.doesNotMatch(saveBlock, /clientTaxId|clientEmail|clientName|clientPhone|cpf/i);
 });
+
+// --- Catálogo dinâmico (issue #67) ---
+import { applyRemoteCatalog } from "../js/data.js";
+import { fetchCatalog } from "../js/api.js";
+
+test("frontend aplica catálogo remoto sobre o estático e ignora inválidos", () => {
+  const brasileiro = PROCEDURES.find((p) => p.id === "volume-brasileiro");
+  const original = { price: brasileiro.price, originalPrice: brasileiro.originalPrice, available: brasileiro.available };
+  try {
+    const changed = applyRemoteCatalog([
+      { id: "volume-brasileiro", price: 120, originalPrice: 180, available: true },
+      { id: "volume-russo", price: 180, originalPrice: 230, available: true, blockedUntil: "2999-01-01T00:00:00.000Z" },
+      { id: "desconhecido", price: 1 },
+      { id: "fio-a-fio", price: -10, available: "sim" },
+    ]);
+    assert.equal(changed, true);
+    assert.equal(brasileiro.price, 120);
+    assert.equal(brasileiro.originalPrice, 180);
+    assert.equal(PROCEDURES.find((p) => p.id === "volume-russo").available, false); // bloqueio vigente
+    assert.equal(PROCEDURES.find((p) => p.id === "fio-a-fio").price, 150); // inválido mantém estático
+    assert.equal(applyRemoteCatalog(null), false);
+  } finally {
+    brasileiro.price = original.price;
+    brasileiro.originalPrice = original.originalPrice;
+    brasileiro.available = original.available;
+    const russo = PROCEDURES.find((p) => p.id === "volume-russo");
+    russo.available = true;
+    russo.blockedUntil = null;
+  }
+});
+
+test("frontend fetchCatalog retorna null em falha e mantém o estático", async () => {
+  globalThis.fetch = async () => { throw new Error("rede fora"); };
+  assert.equal(await fetchCatalog(), null);
+  globalThis.fetch = async () => ({ ok: true, status: 200, async json() { return { procedures: [{ id: "volume-brasileiro", price: 120 }] }; } });
+  const remote = await fetchCatalog();
+  assert.equal(remote[0].price, 120);
+});

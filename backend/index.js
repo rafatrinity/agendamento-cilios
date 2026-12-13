@@ -10,6 +10,7 @@ const {
   verifyPagBankWebhookAuthenticity,
 } = require("./pagbank");
 const { createConfiguredPixStore } = require("./pix-store");
+const { STATIC_CATALOG, catalogMap, createConfiguredCatalogService } = require("./catalog");
 const CALENDAR_ID = process.env.CALENDAR_ID || "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com";
 const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ";
 const TIME_ZONE = "America/Sao_Paulo";
@@ -60,16 +61,10 @@ const DEFAULT_ALLOWED_ORIGINS = [
   "http://127.0.0.1:8080",
 ];
 
-const PROCEDURES_CATALOG = Object.freeze({
-  "volume-brasileiro": { id: "volume-brasileiro", name: "Volume Brasileiro", price: 130, originalPrice: 180, available: true, durationMin: 120 },
-  "volume-russo": { id: "volume-russo", name: "Volume Russo", price: 180, originalPrice: 230, available: true, durationMin: 150 },
-  "fio-a-fio": { id: "fio-a-fio", name: "Fio a Fio Clássico", price: 150, available: false, durationMin: 90 },
-  "volume-egipcio": { id: "volume-egipcio", name: "Volume Egípcio", price: 200, available: false, durationMin: 120 },
-  "manutencao-brasileiro": { id: "manutencao-brasileiro", name: "Manutenção Volume Brasileiro", price: 100, originalPrice: 120, available: true, durationMin: 60 },
-  "manutencao-russo": { id: "manutencao-russo", name: "Manutenção Volume Russo", price: 130, originalPrice: 150, available: true, durationMin: 90 },
-  "manutencao-fio-a-fio": { id: "manutencao-fio-a-fio", name: "Manutenção Fio a Fio", price: 100, available: false, durationMin: 60 },
-  "manutencao-egipcio": { id: "manutencao-egipcio", name: "Manutenção Volume Egípcio", price: 135, available: false, durationMin: 75 },
-});
+// Catálogo estático embutido = seed/fallback do catálogo dinâmico (#67).
+// A fonte de verdade em produção é o Firestore (coleção `catalog`);
+// PROCEDURES_CATALOG segue exportado para testes e fallback síncrono.
+const PROCEDURES_CATALOG = Object.freeze(catalogMap(STATIC_CATALOG.map((proc) => ({ ...proc }))));
 
 function getAllowedOrigins() {
   const extra = String(process.env.ALLOWED_ORIGINS || "")
@@ -236,13 +231,13 @@ function hasBusyOverlap(start, end, busyIntervals) {
   });
 }
 
-function validateAndResolveBooking(data, nowMs = Date.now()) {
+function validateAndResolveBooking(data, nowMs = Date.now(), catalog = PROCEDURES_CATALOG) {
   if (!data || typeof data !== "object") {
     return { ok: false, status: 400, error: "Payload inválido." };
   }
 
   const procId = typeof data.procId === "string" ? data.procId.trim() : "";
-  const proc = PROCEDURES_CATALOG[procId];
+  const proc = catalog[procId];
   if (!proc) {
     return { ok: false, status: 400, error: "Procedimento inválido ou não encontrado no catálogo." };
   }
@@ -604,6 +599,14 @@ function createAppServer(options = {}) {
   const pixGetFn = options.pagbankPixGetFn
     || ((orderId) => createPagBankClient({ fetchImpl, env: pixEnv }).getOrder(orderId));
   const pixInFlight = new Map();
+  // Catálogo dinâmico (#67): Firestore quando configurado, com cache
+  // curto, seed automático e fallback estático. Nunca quebra o fluxo.
+  const catalogService = options.catalogService
+    || createConfiguredCatalogService(options.catalogEnv || process.env, { fetchImpl, nowFn });
+  const catalogLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.catalogMaxPerMin || 60),
+  });
 
   // Confirma no Calendar que a reserva existe, não foi cancelada e é do
   // procedimento informado; devolve quando ela foi criada (início da
@@ -859,7 +862,8 @@ function createAppServer(options = {}) {
       }
       const bookingEventId = typeof data.bookingEventId === "string" ? data.bookingEventId.trim() : "";
       const procId = typeof data.procId === "string" ? data.procId.trim() : "";
-      const proc = PROCEDURES_CATALOG[procId];
+      const { procedures: pixCatalogProcedures } = await catalogService.getCatalog();
+      const proc = catalogMap(pixCatalogProcedures)[procId];
       const clientName = String(data.clientName || "").trim();
       const clientEmail = String(data.clientEmail || "").trim().toLowerCase();
       const clientTaxId = String(data.clientTaxId || "").replace(/\D/g, "");
@@ -1033,6 +1037,19 @@ function createAppServer(options = {}) {
       }
     }
 
+    if (req.method === "GET" && url.pathname === "/catalog") {
+      const limit = catalogLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { error: "Muitas consultas em sequência. Aguarde alguns instantes." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      const { procedures, source } = await catalogService.getCatalog();
+      return sendJson(req, res, 200, { ok: true, source, procedures }, {
+        "Cache-Control": "public, max-age=30",
+      });
+    }
+
     if (req.method === "GET" && url.pathname === "/freebusy") {
       const limit = freebusyLimiter(clientIp, nowFn());
       if (!limit.allowed) {
@@ -1075,7 +1092,8 @@ function createAppServer(options = {}) {
         return sendJson(req, res, 400, { error: err.message || "Payload inválido." });
       }
 
-      const validation = validateAndResolveBooking(rawData, nowFn());
+      const { procedures: catalogProcedures } = await catalogService.getCatalog();
+      const validation = validateAndResolveBooking(rawData, nowFn(), catalogMap(catalogProcedures));
       if (!validation.ok) {
         return sendJson(req, res, validation.status, { error: validation.error });
       }
