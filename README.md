@@ -136,6 +136,9 @@ só na configuração do serviço.
 | `FIRESTORE_PIX_COLLECTION` | Coleção dos pedidos Pix | `pix_orders` |
 | `CATALOG_STORE` | Catálogo dinâmico (#67): com `FIRESTORE_PROJECT_ID` definido, preços/promoção/disponibilidade vêm da coleção `catalog` do Firestore (seed automático do catálogo atual, cache de 30s, fallback estático se o Firestore cair); use `off`/`static` para desligar | ligado com projeto |
 | `FIRESTORE_CATALOG_COLLECTION` | Coleção do catálogo dinâmico | `catalog` |
+| `WHATSAPP_COMMAND_STORE` | Estado/auditoria/dedupe dos comandos pelo WhatsApp (#69) no Firestore (coleções `whatsapp_state`, `whatsapp_audit`, `whatsapp_processed`); use `off` para desligar | ligado com `FIRESTORE_PROJECT_ID` |
+| `WHATSAPP_COMMAND_MIN_PRICE` / `WHATSAPP_COMMAND_MAX_PRICE` | Limites de preço aceitos por comando (#70) | `30` / `1000` |
+| `WHATSAPP_COMMAND_MAX_DISCOUNT_PERCENT` | Desconto máximo aceito por comando (#70) | `60` |
 
 ### Pix transparente (issue #57)
 
@@ -180,9 +183,7 @@ recebe em `GET/POST /whatsapp/webhook`: verificação por
 números autorizados recebem resposta (terceiros são ignorados),
 reentregas são deduplicadas pelo id da mensagem e o registro em log é
 sanitizado (número mascarado). A resposta vai como texto livre dentro
-da janela de 24h aberta pela mensagem recebida. Os comandos em
-linguagem natural (preço, promoção, bloquear/desbloquear) são a
-issue #69; até lá a resposta é um "recebi".
+da janela de 24h aberta pela mensagem recebida.
 
 **Configuração manual no app da Meta (uma vez, feita pelo Rafael):**
 
@@ -211,6 +212,27 @@ Sem `META_WEBHOOK_VERIFY_TOKEN`/`META_APP_SECRET` o webhook responde
 503 e nada é processado (fail-closed); sem números autorizados
 configurados, as mensagens são ignoradas. O agendamento, o catálogo
 dinâmico e o Pix não dependem dele.
+
+### Comandos da profissional pelo WhatsApp (issues #69/#70)
+
+Com o webhook ativo, a Amanda altera o site conversando com o número
+da Meta, em português simples, sem GitHub nem deploy. Exemplos:
+"quais são os preços?", "volume brasileiro agora é 120",
+"promoção: russo 150 até domingo", "bloqueia o egípcio por 3 dias"
+(acabou o material; volta sozinho), "desbloqueia o fio a fio"
+(chegou material), "manutenção do brasileiro 90", "desfaz" e
+"ajuda". O parser é determinístico (sem IA externa): pedido ambíguo
+gera pergunta de esclarecimento, nunca chute, e **nenhuma alteração
+é aplicada sem o "sim"** dela — o sistema responde "Entendi: Volume
+Brasileiro de R$ 130 para R$ 120. Confirma? Responda sim ou não" e a
+confirmação vence em 10 minutos. Limites configuráveis de preço e
+desconto recusam pedido fora do combinado sem aplicar; procedimento
+nunca é apagado pelo WhatsApp. Estado da conversa, dedupe persistente
+por id de mensagem e auditoria (quem, quando, comando, antes/depois,
+número mascarado) ficam no Firestore; a alteração grava no catálogo
+dinâmico (#67) e invalida o cache, refletindo no site em até ~60s.
+Promoção e bloqueio com prazo vencem sozinhos (preço cheio e
+disponibilidade voltam sem ninguém mexer).
 
 ## Deploy
 
