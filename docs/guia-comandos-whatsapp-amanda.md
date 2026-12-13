@@ -29,6 +29,18 @@ Oi, Amanda! 💅 Aqui vão os comandos que você pode mandar para o número do A
 • acabou o material, bloqueia o brasileiro por 3 dias
 • chegou material, desbloqueia o fio a fio
 
+📅 DIA QUE NÃO VAI TRABALHAR
+• amanhã não trabalho
+• bloqueia dia 25/12
+• sexta trabalho até as 15h
+• sexta só a partir das 11h
+• bloqueia sexta das 14h às 16h
+• sexta não trabalho à tarde
+• próxima sexta não trabalho
+• tira o bloqueio de sexta
+• desbloqueia dia 25/12
+• quais dias estão bloqueados?
+
 ↩️ ERROU?
 • desfaz (volta a última alteração)
 • ajuda (mostra os exemplos de novo)
@@ -47,5 +59,9 @@ Se ele não entender, ele pergunta de novo em vez de chutar. É só escrever de 
 - A promoção e o bloqueio com prazo vencem sozinhos: o preço cheio
   e a disponibilidade voltam sem ninguém mexer.
 - O `desfaz` também pede confirmação com `sim` antes de voltar.
-- Se o comando de bloqueio de horário (#77) entrar depois,
-  atualizar este guia e o texto pronto.
+- Bloqueio de horário/dia (#77) já está no texto pronto; o bloqueio
+  vira evento no Google Calendar e o site para de oferecer o horário.
+  Agendamento já existente no período é avisado na confirmação e
+  nunca é cancelado sozinho. Um dia por comando; "próxima sexta" é a
+  sexta da semana seguinte; turno da manhã é 9h–12h e da tarde
+  12h–19h, sempre por extenso na confirmação.

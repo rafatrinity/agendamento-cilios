@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const {
   PROCEDURES_CATALOG,
   createAppServer,
+  createCalendarScheduleBlocks,
   validateAndResolveBooking,
 } = require("./index");
 
@@ -2015,6 +2016,7 @@ function makeCommandHarness(options = {}) {
   const service = createWhatsAppCommandService({
     catalogService, store, env: options.env || {}, nowFn: () => now,
     onChangeApplied: options.onChangeApplied,
+    scheduleBlocks: options.scheduleBlocks,
     fetchImpl: options.fetchImpl,
     logger: options.logger,
   });
@@ -2059,6 +2061,16 @@ test("guia da Amanda: todos os exemplos do texto pronto são entendidos pelo par
     ["encerra a promoção do brasileiro", "end_promo", "volume-brasileiro"],
     ["acabou o material, bloqueia o brasileiro por 3 dias", "block", "volume-brasileiro"],
     ["chegou material, desbloqueia o fio a fio", "unblock", "fio-a-fio"],
+    ["amanhã não trabalho", "schedule_block", null],
+    ["bloqueia dia 25/12", "schedule_block", null],
+    ["sexta trabalho até as 15h", "schedule_block", null],
+    ["sexta só a partir das 11h", "schedule_block", null],
+    ["bloqueia sexta das 14h às 16h", "schedule_block", null],
+    ["sexta não trabalho à tarde", "schedule_block", null],
+    ["próxima sexta não trabalho", "schedule_block", null],
+    ["tira o bloqueio de sexta", "schedule_unblock", null],
+    ["desbloqueia dia 25/12", "schedule_unblock", null],
+    ["quais dias estão bloqueados?", "schedule_query", null],
     ["desfaz", "undo", null],
     ["ajuda", "help", null],
     ["sim", "confirm", null],
@@ -2513,4 +2525,262 @@ test("aviso de alteração (#76): número inválido/ausente avisa e não envia; 
   assert.match(notices[0].body, /Quem: número autorizado \*\*\*7777/);
   assert.doesNotMatch(notices[0].body, /Quem: Amanda/);
   assert.equal(warnings.length, 0);
+});
+
+// --- Bloqueio de horário/dia pelo WhatsApp (#77) ---
+function makeScheduleBlocksFake(conflicts = 0) {
+  const blocks = [];
+  let seq = 0;
+  return {
+    blocks,
+    async listFuture() { return blocks.map((block) => ({ ...block })); },
+    async create(block) {
+      const created = { ...block, id: `block-${seq += 1}` };
+      blocks.push(created);
+      return { id: created.id };
+    },
+    async remove(id) {
+      const index = blocks.findIndex((block) => block.id === id);
+      if (index >= 0) blocks.splice(index, 1);
+    },
+    async countConflicts() { return conflicts; },
+  };
+}
+
+test("agenda (#77): parser resolve datas relativas e horários no fuso do salão", () => {
+  // FIXED_NOW: quinta 10/12/2026 12:00 BRT.
+  assert.deepEqual(parseCommand("amanhã não trabalho", FIXED_NOW), {
+    kind: "schedule_block",
+    block: { dateIso: "2026-12-11", startMin: 540, endMin: 1140 },
+    summary: "sexta-feira, 11/12/2026: sem atendimento o dia todo",
+  });
+  assert.equal(parseCommand("bloqueia dia 25/12", FIXED_NOW).block.dateIso, "2026-12-25");
+  const until = parseCommand("sexta só até as 15h", FIXED_NOW);
+  assert.deepEqual(until.block, { dateIso: "2026-12-11", startMin: 900, endMin: 1140 });
+  assert.match(until.summary, /sexta-feira, 11\/12\/2026: atendimento só até as 15h/);
+  const from = parseCommand("sexta começo às 11h", FIXED_NOW);
+  assert.deepEqual(from.block, { dateIso: "2026-12-11", startMin: 540, endMin: 660 });
+  assert.equal(parseCommand("desbloqueia dia 25/12", FIXED_NOW).kind, "schedule_unblock");
+  assert.equal(parseCommand("quais dias estão bloqueados?", FIXED_NOW).kind, "schedule_query");
+  // Com procedimento, continua sendo bloqueio de procedimento (#69).
+  assert.equal(parseCommand("bloqueia o egípcio dia 30/12", FIXED_NOW).kind, "block");
+  // Ambíguos/fora das regras: esclarece, nunca chuta.
+  assert.equal(parseCommand("só até as 15h", FIXED_NOW).kind, "clarify");
+  assert.match(parseCommand("sexta só até as 20h", FIXED_NOW).text, /9h às 19h/);
+  assert.match(parseCommand("bloqueia dia 13/12", FIXED_NOW).text, /já não atende/);
+  assert.match(parseCommand("bloqueia dia 31/02", FIXED_NOW).text, /não existe/);
+  assert.match(parseCommand("bloqueia dia 01/12/2026", FIXED_NOW).text, /já passou/);
+});
+
+test("agenda (#77): bloquear com confirmação, conflito avisado, consultar, desbloquear e desfazer", async () => {
+  const scheduleBlocks = makeScheduleBlocksFake(2);
+  const notices = [];
+  const { store, say } = makeCommandHarness({
+    env: {
+      WHATSAPP_CHANGE_NOTIFY_NUMBER: "5521974527006",
+      META_PROFESSIONAL_RECIPIENTS: "5521974527006,5521973844875",
+    },
+    onChangeApplied: async (notice) => { notices.push(notice); },
+    scheduleBlocks,
+  });
+  assert.match(await say("quais dias estão bloqueados?"), /Nenhum dia/);
+  const confirm = await say("amanhã não trabalho");
+  assert.match(confirm, /sexta-feira, 11\/12\/2026/);
+  assert.match(confirm, /já tem 2 agendamentos/);
+  assert.match(confirm, /NÃO serão cancelados/);
+  assert.equal(scheduleBlocks.blocks.length, 0, "nada sem o sim");
+  assert.match(await say("sim"), /Pronto!/);
+  assert.equal(scheduleBlocks.blocks.length, 1);
+  assert.equal(store.audits.length, 1);
+  assert.match(notices[0].body, /sem atendimento o dia todo/);
+  assert.match(await say("quais dias estão bloqueados?"), /11\/12\/2026/);
+
+  assert.match(await say("desbloqueia dia 11/12"), /desbloquear/);
+  assert.match(await say("não"), /cancelei/);
+  assert.equal(scheduleBlocks.blocks.length, 1, "não cancela o desbloqueio");
+  await say("desbloqueia dia 11/12");
+  assert.match(await say("sim"), /desbloqueado/);
+  assert.equal(scheduleBlocks.blocks.length, 0);
+  assert.match(await say("desbloqueia dia 11/12"), /Não encontrei bloqueio/);
+
+  // Desfaz volta o bloqueio removido; desfaz de novo remove.
+  await say("desfaz");
+  await say("sim");
+  assert.equal(scheduleBlocks.blocks.length, 1, "desfazer o desbloqueio rebloqueia");
+});
+
+test("agenda (#77) revisão Gemini: remoção, turno/janela, próxima semana e vários dias", () => {
+  // FIXED_NOW: quinta 10/12/2026 12:00 BRT.
+  // 1. Tirar/remover/cancelar bloqueio é desbloquear, nunca inverter.
+  for (const phrase of [
+    "tira o bloqueio de sexta",
+    "remove o bloqueio de sexta",
+    "cancela o bloqueio de sexta",
+  ]) {
+    const command = parseCommand(phrase, FIXED_NOW);
+    assert.equal(command.kind, "schedule_unblock", phrase);
+    assert.equal(command.block.dateIso, "2026-12-11", phrase);
+  }
+  assert.equal(
+    parseCommand("tira o bloqueio dia 25/12", FIXED_NOW).kind,
+    "schedule_unblock"
+  );
+  assert.equal(parseCommand("tira o bloqueio do egípcio", FIXED_NOW).kind, "unblock");
+
+  // 2. Turno/janela não vira dia inteiro em silêncio.
+  assert.deepEqual(parseCommand("sexta não trabalho à tarde", FIXED_NOW).block,
+    { dateIso: "2026-12-11", startMin: 720, endMin: 1140 });
+  assert.deepEqual(parseCommand("bloqueia dia 25/12 de manhã", FIXED_NOW).block,
+    { dateIso: "2026-12-25", startMin: 540, endMin: 720 });
+  assert.deepEqual(parseCommand("bloqueia sexta das 14h às 16h", FIXED_NOW).block,
+    { dateIso: "2026-12-11", startMin: 840, endMin: 960 });
+  assert.deepEqual(parseCommand("sexta só trabalho de manhã", FIXED_NOW).block,
+    { dateIso: "2026-12-11", startMin: 720, endMin: 1140 });
+  assert.equal(parseCommand("sexta trabalho à tarde", FIXED_NOW).kind, "clarify");
+  assert.equal(parseCommand("sexta das 14h às 16h", FIXED_NOW).kind, "clarify");
+  assert.equal(
+    parseCommand("bloqueia sexta das 16h às 14h", FIXED_NOW).kind, "clarify"
+  );
+
+  // 3. "próxima sexta"/"sexta que vem" é a semana seguinte, nunca hoje
+  // nem a sexta imediata.
+  assert.equal(
+    parseCommand("próxima sexta não trabalho", FIXED_NOW).block.dateIso,
+    "2026-12-18"
+  );
+  assert.equal(
+    parseCommand("sexta que vem não trabalho", FIXED_NOW).block.dateIso,
+    "2026-12-18"
+  );
+  const fridayNow = Date.parse("2026-12-11T12:00:00-03:00");
+  assert.equal(
+    parseCommand("sexta não trabalho", fridayNow).block.dateIso, "2026-12-11"
+  );
+  assert.equal(
+    parseCommand("próxima sexta não trabalho", fridayNow).block.dateIso,
+    "2026-12-18"
+  );
+  assert.equal(
+    parseCommand("sexta que vem não trabalho", fridayNow).block.dateIso,
+    "2026-12-18"
+  );
+
+  // 4. Vários dias: esclarece um de cada vez, nunca só a primeira data.
+  for (const phrase of [
+    "bloqueia de 25/12 até 28/12",
+    "bloqueia dias 25/12 e 26/12",
+    "bloqueia sexta e sábado",
+    "bloqueia sexta por 3 dias",
+  ]) {
+    const command = parseCommand(phrase, FIXED_NOW);
+    assert.equal(command.kind, "clarify", phrase);
+    assert.match(command.text, /um dia de cada vez/, phrase);
+  }
+
+  // 5. "desfaz" com complemento não desfaz alteração genérica.
+  const specificUndo = parseCommand("desfaz o bloqueio de sexta", FIXED_NOW);
+  assert.equal(specificUndo.kind, "clarify");
+  assert.match(specificUndo.text, /tira o bloqueio de sexta/);
+  assert.equal(parseCommand("desfaz", FIXED_NOW).kind, "undo");
+  assert.equal(parseCommand("desfaz por favor", FIXED_NOW).kind, "undo");
+
+  // 6. Limites de atendimento sem pedir procedimento.
+  assert.deepEqual(parseCommand("sexta trabalho até as 15h", FIXED_NOW).block,
+    { dateIso: "2026-12-11", startMin: 900, endMin: 1140 });
+  assert.deepEqual(parseCommand("sexta só a partir das 11h", FIXED_NOW).block,
+    { dateIso: "2026-12-11", startMin: 540, endMin: 660 });
+  // E o sentido inverso continua distinto, sem inverter.
+  assert.deepEqual(
+    parseCommand("sexta não trabalho até as 15h", FIXED_NOW).block,
+    { dateIso: "2026-12-11", startMin: 540, endMin: 900 }
+  );
+  assert.equal(parseCommand("bloqueia sexta até as 15h", FIXED_NOW).kind, "clarify");
+});
+
+test("agenda (#77) revisão Gemini: duplicado não cria e desfaz múltiplo remove todos", async () => {
+  const scheduleBlocks = makeScheduleBlocksFake(0);
+  const { say } = makeCommandHarness({ scheduleBlocks });
+
+  // Dois bloqueios no mesmo dia, sem sobreposição.
+  await say("bloqueia sexta das 9h às 12h");
+  assert.match(await say("sim"), /Pronto!/);
+  await say("bloqueia sexta das 14h às 16h");
+  assert.match(await say("sim"), /Pronto!/);
+  assert.equal(scheduleBlocks.blocks.length, 2);
+
+  // 7a. Mesmo período de novo: avisa, não duplica, não deixa pendente.
+  assert.match(
+    await say("bloqueia sexta das 14h às 16h"), /já está bloqueado/
+  );
+  assert.equal(scheduleBlocks.blocks.length, 2, "não duplicou");
+  assert.match(await say("sim"), /nenhuma alteração esperando/);
+  // Sobreposição parcial também não duplica.
+  assert.match(
+    await say("bloqueia sexta das 15h às 17h"), /já está bloqueado/
+  );
+  assert.equal(scheduleBlocks.blocks.length, 2, "parcial não duplicou");
+
+  // Desbloquear o dia remove os dois; desfazer rebloqueia os dois;
+  // desfazer de novo remove os dois (todos os ids guardados).
+  await say("tira o bloqueio de sexta");
+  assert.match(await say("sim"), /desbloqueado/);
+  assert.equal(scheduleBlocks.blocks.length, 0);
+  await say("desfaz");
+  assert.match(await say("sim"), /bloqueio voltou/);
+  assert.equal(scheduleBlocks.blocks.length, 2, "reblock recriou os dois");
+  await say("desfaz");
+  assert.match(await say("sim"), /Desfiz o bloqueio/);
+  assert.equal(scheduleBlocks.blocks.length, 0, "desfaz removeu todos os ids");
+});
+
+test("agenda (#77): adaptador Calendar cria evento marcado e conta só cliente", async () => {
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({ url: String(url), options });
+    if ((options.method || "GET") === "POST") {
+      return { ok: true, status: 200, json: async () => ({ id: "evt-block-1" }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        items: [
+          {
+            id: "evt-cliente", status: "confirmed",
+            start: { dateTime: "2026-12-11T10:00:00-03:00" },
+            end: { dateTime: "2026-12-11T12:00:00-03:00" },
+          },
+          {
+            id: "evt-block-1", status: "confirmed",
+            start: { dateTime: "2026-12-11T09:00:00-03:00" },
+            end: { dateTime: "2026-12-11T19:00:00-03:00" },
+            extendedProperties: {
+              private: {
+                museScheduleBlock: "1", dateIso: "2026-12-11",
+                startMin: "540", endMin: "1140",
+              },
+            },
+          },
+        ],
+      }),
+    };
+  };
+  const blocks = createCalendarScheduleBlocks({
+    auth: makeAuthMock(), fetchImpl, calendarId: "cal-teste",
+  });
+  const created = await blocks.create({ dateIso: "2026-12-11", startMin: 540, endMin: 1140 });
+  assert.equal(created.id, "evt-block-1");
+  const createBody = JSON.parse(calls[0].options.body);
+  assert.equal(createBody.extendedProperties.private.museScheduleBlock, "1");
+  assert.equal(createBody.start.dateTime, "2026-12-11T09:00:00-03:00");
+  assert.equal(createBody.transparency, "opaque");
+  const future = await blocks.listFuture(FIXED_NOW);
+  assert.deepEqual(future, [{
+    id: "evt-block-1", dateIso: "2026-12-11", startMin: 540, endMin: 1140,
+  }]);
+  assert.equal(
+    await blocks.countConflicts({ dateIso: "2026-12-11", startMin: 540, endMin: 1140 }),
+    1,
+    "só o agendamento da cliente conta como conflito"
+  );
 });

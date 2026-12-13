@@ -552,6 +552,126 @@ function getClientIp(req) {
   return req.socket?.remoteAddress || "unknown";
 }
 
+// Bloqueios de agenda (#77) como eventos no Google Calendar da
+// profissional: o /freebusy e a checagem do /book já leem o Calendar,
+// então nenhum horário bloqueado é oferecido nem agendado, sem camada
+// própria para sincronizar. Eventos marcados em extendedProperties
+// para distinguir de agendamento de cliente.
+function blockDateTimeIso(dateIso, minutes) {
+  const hour = String(Math.floor(minutes / 60)).padStart(2, "0");
+  const minute = String(minutes % 60).padStart(2, "0");
+  return `${dateIso}T${hour}:${minute}:00-03:00`;
+}
+
+function createCalendarScheduleBlocks({ auth, fetchImpl = fetch, calendarId = CALENDAR_ID } = {}) {
+  const base = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`;
+  async function call(url, options = {}) {
+    const client = await auth.getClient();
+    const { token } = await client.getAccessToken();
+    const signal = typeof AbortSignal !== "undefined"
+      && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(8_000) : undefined;
+    const response = await fetchImpl(url, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        ...(options.headers || {}),
+      },
+      signal,
+    });
+    return response;
+  }
+  async function listEvents(timeMinMs, timeMaxMs, onlyBlocks) {
+    const params = new URLSearchParams({
+      timeMin: new Date(timeMinMs).toISOString(),
+      timeMax: new Date(timeMaxMs).toISOString(),
+      singleEvents: "true",
+      orderBy: "startTime",
+      maxResults: "250",
+    });
+    if (onlyBlocks) {
+      params.set("privateExtendedProperty", "museScheduleBlock=1");
+    }
+    const response = await call(`${base}?${params}`);
+    if (!response.ok) {
+      throw new Error(`Calendar list respondeu HTTP ${response.status}.`);
+    }
+    const data = await response.json().catch(() => null);
+    return Array.isArray(data?.items) ? data.items : [];
+  }
+  function toBlock(event) {
+    const priv = event.extendedProperties?.private || {};
+    if (priv.museScheduleBlock !== "1" || !priv.dateIso) return null;
+    return {
+      id: event.id,
+      dateIso: priv.dateIso,
+      startMin: Number(priv.startMin),
+      endMin: Number(priv.endMin),
+    };
+  }
+  return {
+    async listFuture(nowMs) {
+      const events = await listEvents(nowMs, nowMs + 91 * 86_400_000, true);
+      return events
+        .filter((event) => event.status !== "cancelled")
+        .map(toBlock)
+        .filter((block) => block && Number.isFinite(block.startMin)
+          && Number.isFinite(block.endMin))
+        .sort((a, b) => `${a.dateIso}${a.startMin}`.localeCompare(`${b.dateIso}${b.startMin}`));
+    },
+    async create(block) {
+      const response = await call(base, {
+        method: "POST",
+        body: JSON.stringify({
+          summary: "Bloqueio pelo WhatsApp — sem atendimento",
+          description: "Bloqueio de horário criado pelo comando do WhatsApp (#77). "
+            + "Apagar este evento libera o horário no site.",
+          start: { dateTime: blockDateTimeIso(block.dateIso, block.startMin), timeZone: TIME_ZONE },
+          end: { dateTime: blockDateTimeIso(block.dateIso, block.endMin), timeZone: TIME_ZONE },
+          transparency: "opaque",
+          extendedProperties: {
+            private: {
+              museScheduleBlock: "1",
+              dateIso: block.dateIso,
+              startMin: String(block.startMin),
+              endMin: String(block.endMin),
+            },
+          },
+        }),
+      });
+      if (!response.ok) {
+        throw new Error(`Calendar create respondeu HTTP ${response.status}.`);
+      }
+      const event = await response.json().catch(() => null);
+      return { id: event?.id || null };
+    },
+    async remove(id) {
+      if (!id) return;
+      const response = await call(`${base}/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (!response.ok && response.status !== 404 && response.status !== 410) {
+        throw new Error(`Calendar delete respondeu HTTP ${response.status}.`);
+      }
+    },
+    // Agendamentos de cliente no período (nunca cancelados daqui).
+    async countConflicts(block) {
+      const startMs = Date.parse(blockDateTimeIso(block.dateIso, block.startMin));
+      const endMs = Date.parse(blockDateTimeIso(block.dateIso, block.endMin));
+      const events = await listEvents(startMs, endMs, false);
+      return events.filter((event) => {
+        if (event.status === "cancelled") return false;
+        if (event.extendedProperties?.private?.museScheduleBlock === "1") return false;
+        const start = Date.parse(event.start?.dateTime || "");
+        const end = Date.parse(event.end?.dateTime || "");
+        return Number.isFinite(start) && Number.isFinite(end)
+          && start < endMs && end > startMs;
+      }).length;
+    },
+  };
+}
+
 function createAppServer(options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
   const nowFn = options.nowFn || (() => Date.now());
@@ -648,6 +768,9 @@ function createAppServer(options = {}) {
       env: options.whatsappCommandEnv || process.env,
       fetchImpl,
       onChangeApplied: options.whatsappChangeNotifyFn,
+      scheduleBlocks: options.scheduleBlocks !== undefined
+        ? options.scheduleBlocks
+        : createCalendarScheduleBlocks({ auth, fetchImpl }),
       nowFn,
     });
   const whatsappWebhookProcessor = options.whatsappWebhookProcessor
@@ -1366,6 +1489,7 @@ module.exports = {
   PROCEDURES_CATALOG,
   calculatePixAmountCents,
   createAppServer,
+  createCalendarScheduleBlocks,
   isValidCpf,
   pixReferenceId,
   pixPaymentState,
