@@ -451,13 +451,49 @@
           <section id="bookingReviewPanel" class="booking-review-panel hidden" aria-live="polite" aria-labelledby="bookingReviewTitle">
             <div class="step-title"><span class="step-num">3</span><div><strong id="bookingReviewTitle">Revise seu agendamento</strong><p>Confira os dados antes de confirmar a reserva.</p></div></div>
             <div id="bookingReviewSummary" class="booking-review-summary"></div>
+            <div id="pixOfferCard" class="pix-offer hidden">
+              <span class="pix-offer-badge">5% de desconto</span>
+              <h4 id="pixOfferTitle">Pague antecipado no Pix e economize</h4>
+              <p id="pixOfferText" class="pix-offer-text"></p>
+              <p class="pix-offer-note">Ao clicar em pagar antecipado, seu horário já fica reservado e o QR Code abre aqui na página. Se não pagar, o agendamento continua pelo valor cheio e a profissional confirma com você pelo WhatsApp — nada é cancelado automaticamente.</p>
+              <div class="pix-fields">
+                <label>E-mail para o Pix
+                  <input id="pixOfferEmail" class="pix-email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com">
+                </label>
+                <label>CPF para gerar a cobrança
+                  <input id="pixOfferTaxId" class="pix-tax-id" type="text" autocomplete="off" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" aria-label="CPF para gerar a cobrança">
+                </label>
+              </div>
+              <p id="pixOfferError" class="field-error hidden" role="alert"></p>
+            </div>
           </section>
           <div id="bookingModalActions" class="modal-actions">
             <button id="cancelModalBtn" class="btn btn-secondary" type="button">Cancelar</button>
             <button id="reviewBackBtn" class="btn btn-secondary hidden" type="button">Voltar e editar</button>
+            <button id="payAdvanceBtn" class="btn btn-primary hidden" type="button">Pagar antecipado com Pix</button>
             <button id="confirmBookingBtn" class="btn btn-primary" type="submit">Revisar agendamento</button>
           </div>
         </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom sheet do Pix (#57): sobe como a página de detalhes. Fechar
+       não cancela agendamento nem Pix; nenhum cancelamento é automático. -->
+  <div id="pixSheetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pixSheetTitle">
+    <div class="modal-card pix-sheet-card">
+      <div class="pix-sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <span class="modal-kicker">Pagamento antecipado</span>
+          <h3 id="pixSheetTitle">Pix com 5% de desconto</h3>
+        </div>
+        <button id="closePixSheetBtn" class="icon-close" type="button" aria-label="Fechar Pix (o agendamento continua reservado)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body pix-sheet-body">
+        <div id="pixSheetContent"></div>
       </div>
     </div>
   </div>

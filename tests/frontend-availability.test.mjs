@@ -356,20 +356,55 @@ test("Pix transparente: api cria e consulta pedido na nossa página, sem redirec
   );
 });
 
-test("Pix transparente: seção só após reserva, com QR/copia-e-cola e reserva mantida ao expirar", async () => {
-  const [mainSource, styleSource] = await Promise.all([
+test("Pix redesign: dados primeiro, cartão de desconto e bottom sheet, sem cancelamento automático", async () => {
+  const [mainSource, styleSource, indexSource] = await Promise.all([
     readFile(new URL("../js/main.js", import.meta.url), "utf8"),
     readFile(new URL("../styles.css", import.meta.url), "utf8"),
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
   ]);
-  assert.match(mainSource, /CONFIG\.PIX_TRANSPARENT_ENABLED && apiResult\?\.eventId/);
-  assert.match(mainSource, /setupPixPaymentSection\(card, booking, apiResult\)/);
-  assert.match(mainSource, /taxa de reserva é R\$ 0,00/);
-  assert.match(mainSource, /reserva continua válida/);
+  // Cartão de desconto na revisão (dados já preenchidos) + dois CTAs.
+  assert.match(indexSource, /id="pixOfferCard"/);
+  assert.match(indexSource, /id="payAdvanceBtn"[^>]*>Pagar antecipado com Pix/);
+  assert.match(mainSource, /Pague antecipado no Pix e economize/);
+  assert.match(mainSource, /Pagar antecipado com Pix · /);
+  assert.match(mainSource, /confirmBtn\.textContent = "Concluir agendamento"/);
+  assert.match(indexSource, /nada é cancelado automaticamente/);
+  // Ambos os CTAs confirmam uma única vez.
+  assert.match(mainSource, /bookingSubmissionInFlight/);
+  assert.match(mainSource, /confirmedBookingAttemptKey === attemptKey/);
+  assert.match(mainSource, /handleBookingSubmit\(event, "pix"\)/);
+  assert.match(mainSource, /fromPixField && bookingReviewStage \? "pix" : "salon"/);
+  assert.match(mainSource, /paymentIntent: intent === "pix"/);
+  // Sheet sobe como detalhes, fecha sem cancelar, reabre o mesmo Pix.
+  assert.match(indexSource, /id="pixSheetModal"[^>]*role="dialog" aria-modal="true"/);
+  assert.match(mainSource, /openPixSheet\(booking, apiResult, null/);
+  assert.match(mainSource, /Fechar o sheet não cancela agendamento nem Pix/);
+  assert.match(mainSource, /Reabrir Pix com desconto/);
+  assert.match(styleSource, /#pixSheetModal \.pix-sheet-card \{[^}]*animation: detailsSheetRise/s);
+  assert.match(styleSource, /prefers-reduced-motion/);
+  // Não pago mantém reserva e valor cheio; nenhum cancelamento automático.
+  assert.match(mainSource, /ficou como não pago/);
+  assert.match(mainSource, /continua reservado pelo valor cheio/);
+  assert.doesNotMatch(mainSource, /horário foi liberado|liberar o horário|cancelar o agendamento automaticamente/i);
   assert.match(mainSource, /pix-copy-text/);
   assert.match(mainSource, /setInterval\(pollStatus, 5000\)/);
   assert.doesNotMatch(mainSource, /pagseguro\.com|pagbank\.com\.br/);
-  assert.match(styleSource, /\.pix-payment\s*\{/);
   assert.match(styleSource, /\.pix-copy\s*\{[^}]*min-height:\s*48px/s);
+  // Escape no sheet usa o mesmo caminho do botão/backdrop (foco no
+  // botão de reabrir), não o fechamento genérico de modal.
+  assert.match(mainSource, /activeModalId === "pixSheetModal"\) closePixSheet\(\);/);
+  // Hierarquia: oferta Pix visível => concluir secundário; sem oferta
+  // (flag desligada/fora da revisão) => concluir primário de novo.
+  assert.match(styleSource, /\.btn-secondary\s*\{/);
+  assert.match(mainSource, /confirmBtn\?\.classList\.toggle\("btn-secondary", offerVisible\)/);
+  assert.match(mainSource, /confirmBtn\?\.classList\.toggle\("btn-primary", !offerVisible\)/);
+  // Reabrir após falha reaproveita e-mail/CPF só da memória da página,
+  // sem auto-gerar e sem persistir PII.
+  assert.match(mainSource, /options\.clientEmail = emailInput\.value\.trim\(\)/);
+  assert.match(mainSource, /options\.clientTaxId = taxIdInput\.value\.replace/);
+  assert.match(mainSource, /\.\.\.\(pixSheetState\?\.options \|\| \{\}\), autoGenerate: false/);
+  assert.doesNotMatch(mainSource, /sessionStorage\.setItem\([^)]*(clientEmail|clientTaxId)/);
+  assert.doesNotMatch(mainSource, /localStorage\.setItem\([^)]*(clientEmail|clientTaxId|pixCredentials)/);
 });
 
 test("Pix transparente: validação local de e-mail/CPF com dígito verificador e máscara", async () => {
@@ -382,7 +417,7 @@ test("Pix transparente: validação local de e-mail/CPF com dígito verificador 
   assert.match(mainSource, /taxIdInput\.value = maskPixCpf\(taxIdInput\.value\)/);
   assert.match(mainSource, /maxlength="14"/);
   // Envio continua só com dígitos, sem a máscara.
-  assert.match(mainSource, /const clientTaxId = taxIdInput\.value\.replace\(\/\\D\/g, ""\)/);
+  assert.match(mainSource, /replace\(\/\\D\/g, ""\)/);
 });
 
 test("Pix transparente: fallback da imagem do QR e restauração após reload sem dados sensíveis", async () => {

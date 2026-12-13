@@ -105,11 +105,12 @@ function formatBRL(value) {
   return `R$ ${Number(value).toFixed(2).replace(".", ",")}`;
 }
 
-// Pix transparente (issue #57): pagamento antecipado opcional após o
-// agendamento já bloqueado no Calendar, com desconto de 5% calculado no
-// servidor e janela de 5 minutos a partir da criação da reserva. Expirar
-// ou fechar a página nunca cancela o agendamento: a reserva segue válida
-// para pagamento normal no salão.
+// Pix transparente (issue #57): dados primeiro; clicar em pagar
+// antecipado confirma/bloqueia o agendamento e gera o QR no bottom
+// sheet, com desconto de 5% calculado no servidor e janela de 5 minutos.
+// Não pagar nunca cancela nem libera o horário: o agendamento continua
+// pelo valor cheio, como não pago, para a profissional conversar no
+// WhatsApp. Cancelamento é só manual, na agenda, após conversa.
 const PIX_DISCOUNT_PERCENT = 5;
 const PIX_PAYMENT_WINDOW_MS = 5 * 60_000;
 
@@ -134,6 +135,12 @@ function pixReferenceId(bookingEventId) {
   return `pix57-${hash.slice(0, 32)}`;
 }
 
+function pixPaymentState(status) {
+  if (status === "PAID") return "paid_discount";
+  if (["EXPIRED", "DECLINED", "CANCELED"].includes(status)) return "unpaid_full_price";
+  return "awaiting_payment";
+}
+
 function publicPixOrder(record) {
   if (!record) return null;
   return {
@@ -148,6 +155,7 @@ function publicPixOrder(record) {
       ? record.originalAmountCents
       : null,
     discountPercent: PIX_DISCOUNT_PERCENT,
+    paymentState: pixPaymentState(record.status),
     qrCodeText: record.qrCodeText || null,
     qrCodeImageUrl: record.qrCodeImageUrl || null,
     expiresAt: record.expiresAt || null,
@@ -314,6 +322,9 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
     ? String(data.intakeRemoval)
     : "no";
   const intakeNotes = String(data.intakeNotes || "").trim().slice(0, 300);
+  const paymentIntent = ["pix_advance", "salon"].includes(String(data.paymentIntent || ""))
+    ? String(data.paymentIntent)
+    : "";
 
   const requestHash = crypto
     .createHash("sha256")
@@ -326,6 +337,7 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
       intakeSensitivity,
       intakeRemoval,
       intakeNotes,
+      paymentIntent,
     }))
     .digest("hex");
 
@@ -350,6 +362,7 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
       intakeSensitivity,
       intakeRemoval,
       intakeNotes,
+      paymentIntent,
       requestId,
       requestHash,
     },
@@ -455,7 +468,13 @@ async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) 
     process.env.META_PROFESSIONAL_TEMPLATE_NAME || "notificacao_profissional";
   const language = process.env.META_TEMPLATE_LANGUAGE || "pt_BR";
   const clientName = collapseTemplateWhitespace(booking.clientName);
-  const notes = collapseTemplateWhitespace(booking.intakeNotes) || "Sem observações";
+  const paymentNote = booking.paymentIntent === "pix_advance"
+    ? `Pagamento: cliente clicou em pagar antecipado no Pix (5% de desconto se pagar; se não pagar, NÃO PAGO e valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
+    : booking.paymentIntent === "salon"
+      ? `Pagamento: no salão, valor cheio ${booking.priceFormatted}`
+      : "";
+  const notes = [collapseTemplateWhitespace(booking.intakeNotes), paymentNote]
+    .filter(Boolean).join(" | ") || "Sem observações";
   const greeting = encodeURIComponent(
     `Oi, ${clientName}! Aqui é a Amanda, do Atelier Cílios ✨ Posso confirmar seu agendamento? 😊`
   );
@@ -631,11 +650,13 @@ function createAppServer(options = {}) {
       status = "EXPIRED";
     }
     if (status === record.status) return record;
+    const paymentState = pixPaymentState(status);
     const updated = await pixStore.update(record.referenceId, {
       status,
+      paymentState,
       updatedAt: new Date(nowFn()).toISOString(),
     });
-    return updated || { ...record, status };
+    return updated || { ...record, status, paymentState };
   }
 
   const inFlightRequests = new Map();
@@ -926,6 +947,7 @@ function createAppServer(options = {}) {
           amountCents,
           originalAmountCents: Math.round(proc.price * 100),
           discountPercent: PIX_DISCOUNT_PERCENT,
+          paymentState: pixPaymentState(sanitized.status || "WAITING"),
           qrCodeText: sanitized.qrCodeText,
           qrCodeImageUrl: sanitized.qrCodeImageUrl || "",
           expiresAt: sanitized.expiresAt || expiresAt,
@@ -1106,6 +1128,11 @@ function createAppServer(options = {}) {
 Cliente: ${booking.clientName}
 WhatsApp: ${booking.clientPhone}
 Valor: ${booking.priceFormatted}
+Pagamento: ${booking.paymentIntent === "pix_advance"
+                ? `cliente clicou em pagar antecipado no Pix — aguardando pagamento com 5% de desconto; se não pagar, agendamento NÃO PAGO pelo valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
+                : booking.paymentIntent === "salon"
+                  ? `no salão, valor cheio ${booking.priceFormatted}`
+                  : "não informado"}
 Intake mínimo:
 Sensibilidade/alergia conhecida: ${intakeSensitivityLabels[booking.intakeSensitivity] || "Não informado"}
 Remoção de extensão: ${intakeRemovalLabels[booking.intakeRemoval] || "Não"}
@@ -1141,6 +1168,9 @@ Uso: preparo do atendimento. Dados sensíveis e observações são restritos à 
           eventId: created.id,
           htmlLink: created.htmlLink,
           notifications,
+          paymentIntent: booking.paymentIntent || null,
+          paymentState: booking.paymentIntent === "pix_advance" ? "awaiting_payment" : "pay_at_salon_full_price",
+          priceFormatted: booking.priceFormatted,
         };
         completedRequests.set(booking.requestId, {
           payload: responsePayload,
@@ -1183,6 +1213,7 @@ module.exports = {
   createAppServer,
   isValidCpf,
   pixReferenceId,
+  pixPaymentState,
   createRateLimiter,
   getAllowedOrigins,
   hasBusyOverlap,

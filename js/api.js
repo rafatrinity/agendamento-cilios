@@ -69,7 +69,8 @@ export async function syncToGoogleCalendarAPI(booking) {
         clientPhone: booking.clientPhone,
         intakeSensitivity: booking.intake?.sensitivity || "",
         intakeRemoval: booking.intake?.removal || "no",
-        intakeNotes: booking.intake?.notes || ""
+        intakeNotes: booking.intake?.notes || "",
+        paymentIntent: booking.paymentIntent || ""
       })
     });
     const result = await res.json().catch(() => ({}));
