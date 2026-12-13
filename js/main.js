@@ -429,7 +429,7 @@ function closeActiveModal(expectedModalId = null) {
   if (!activeModalId || (expectedModalId && activeModalId !== expectedModalId)) return;
   document.getElementById(activeModalId)?.classList.add("hidden");
   activeModalId = null;
-  const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
+  const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal", "pixSheetModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
   if (!anotherModalIsOpen) document.getElementById("consultFloatingWidget")?.classList.remove("is-modal-open");
   const target = modalReturnFocus;
   modalReturnFocus = null;
@@ -495,11 +495,16 @@ function closeBookingModal() {
   closeActiveModal("bookingModal");
 }
 
-// Pix transparente (#57): etapa opcional DEPOIS da reserva já bloqueada.
-// Janela de 5 minutos com desconto de 5%; expirar ou fechar a página não
-// cancela o agendamento, que segue válido para pagamento no salão. Sem
-// redirecionamento: QR Code e copia-e-cola aparecem aqui na página.
+// Pix transparente (#57), regra definitiva: dados primeiro, mensagem de
+// desconto, e clicar em pagar antecipado CONFIRMA o agendamento, bloqueia
+// a agenda, avisa a profissional e abre o bottom sheet com QR/copia-e-
+// cola. Não pagar nunca cancela nem libera o horário: continua pelo valor
+// cheio, como não pago, para conversa no WhatsApp. Cancelamento é só
+// manual da profissional na agenda. Sem redirecionamento.
 let pixTimers = [];
+let pixSheetState = null; // { booking, apiResult, order, finished }
+let bookingSubmissionInFlight = false;
+let confirmedBookingAttemptKey = null;
 
 function stopPixTimers() {
   pixTimers.forEach((timer) => clearInterval(timer));
@@ -595,15 +600,12 @@ function restorePixPaymentSection() {
   `;
   // textContent, nunca innerHTML, para dado vindo do sessionStorage.
   card.querySelector(".pix-restored-proc").textContent = saved.procName || "Seu agendamento";
-  setupPixPaymentSection(
-    card,
-    { proc: { name: saved.procName, price: Number(saved.procPrice) || 0 } },
-    {},
-    saved
-  );
+  const booking = { proc: { name: saved.procName, price: Number(saved.procPrice) || 0 } };
+  addPixReopenNote(card, booking, {}, saved);
+  openPixSheet(booking, {}, saved);
 }
 
-function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null) {
+function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, options = {}) {
   stopPixTimers();
   const deadlineMs = Date.now() + CONFIG.PIX_PAYMENT_WINDOW_MINUTES * 60_000;
   const discounted = booking.proc.price * (100 - CONFIG.PIX_DISCOUNT_PERCENT) / 100;
@@ -611,12 +613,12 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null) 
   const section = document.createElement("div");
   section.className = "pix-payment";
   section.innerHTML = `
-    <h3>Pague antecipado com Pix e ganhe ${CONFIG.PIX_DISCOUNT_PERCENT}% de desconto</h3>
-    <p class="pix-payment-note">Seu horário já está reservado e a taxa de reserva é R$ 0,00.
-      Se quiser, pague agora por <strong class="pix-amount"></strong> (em vez de
-      <span class="pix-original"></span>) dentro de
-      <strong class="pix-countdown" aria-live="polite"></strong>.
-      Se o prazo expirar, sua reserva continua válida e você paga normalmente no salão.</p>
+    <p class="pix-reserved-banner">✓ Horário reservado para você</p>
+    <p class="pix-payment-note">Pague <strong class="pix-amount"></strong> (em vez de
+      <s class="pix-original"></s>) dentro de
+      <strong class="pix-countdown" aria-live="polite"></strong> para garantir os
+      ${CONFIG.PIX_DISCOUNT_PERCENT}% de desconto. Se não pagar, seu agendamento
+      continua pelo valor cheio e a profissional confirma pelo WhatsApp — nada é cancelado automaticamente.</p>
     <div class="pix-fields">
       <label>E-mail para o Pix
         <input class="pix-email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com">
@@ -631,7 +633,7 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null) 
       <label class="pix-copy-label">Pix copia e cola
         <textarea class="pix-copy-text" readonly rows="3"></textarea>
       </label>
-      <button class="btn btn-secondary pix-copy" type="button">Copiar código Pix</button>
+      <button class="btn btn-primary pix-copy" type="button">Copiar código Pix</button>
     </div>
     <p class="pix-status" role="status" aria-live="polite"></p>
   `;
@@ -646,12 +648,14 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null) 
   let order = null;
   let finished = false;
 
-  const finish = (message) => {
+  const finish = (message, paid = false) => {
     finished = true;
     clearPixSession();
     stopPixTimers();
     generateBtn.disabled = true;
     statusEl.textContent = message;
+    if (pixSheetState) { pixSheetState.finished = true; pixSheetState.paid = paid; }
+    updatePixReopenNote(paid);
   };
 
   const tickCountdown = () => {
@@ -660,7 +664,7 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null) 
     if (remainingMs <= 0) {
       countdownEl.textContent = "0:00";
       if (!finished && order?.status !== "PAID") {
-        finish("O prazo do Pix com desconto expirou. Sua reserva continua válida: pague normalmente no salão e a profissional confirmará pelo WhatsApp.");
+        finish("O prazo do Pix com desconto acabou e ele ficou como não pago. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.");
       }
       return;
     }
@@ -676,11 +680,11 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null) 
       const updated = await fetchPixOrderStatus(order.orderId);
       order = updated;
       if (updated.status === "PAID") {
-        finish("Pagamento Pix confirmado com desconto. Seu horário está reservado; a profissional confirmará pelo WhatsApp.");
+        finish("Pagamento Pix confirmado com desconto ✓ Seu horário está reservado; a profissional confirmará pelo WhatsApp.", true);
       } else if (updated.status === "EXPIRED") {
-        finish("O Pix expirou sem pagamento. Sua reserva continua válida: pague normalmente no salão.");
+        finish("O Pix expirou sem pagamento. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.");
       } else if (["DECLINED", "CANCELED"].includes(updated.status)) {
-        finish("O pagamento Pix não foi concluído. Sua reserva continua válida para pagamento no salão.");
+        finish("O pagamento Pix não foi concluído e ficou como não pago. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.");
       } else {
         statusEl.textContent = "Aguardando confirmação do pagamento Pix…";
       }
@@ -691,6 +695,8 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null) 
   };
 
   const taxIdInput = section.querySelector(".pix-tax-id");
+  if (options.clientEmail) section.querySelector(".pix-email").value = options.clientEmail;
+  if (options.clientTaxId) taxIdInput.value = maskPixCpf(options.clientTaxId);
   taxIdInput.addEventListener("input", () => {
     taxIdInput.value = maskPixCpf(taxIdInput.value);
   });
@@ -713,16 +719,16 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null) 
     qrBox.classList.remove("hidden");
   };
 
-  generateBtn.addEventListener("click", async () => {
-    const clientEmail = section.querySelector(".pix-email").value.trim();
-    const clientTaxId = taxIdInput.value.replace(/\D/g, "");
+  const generatePixOrder = async () => {
+    const clientEmail = (section.querySelector(".pix-email").value || options.clientEmail || "").trim();
+    const clientTaxId = String(taxIdInput.value || options.clientTaxId || "").replace(/\D/g, "");
     if (!isValidPixEmail(clientEmail)) {
-      statusEl.textContent = "Informe um e-mail válido para gerar o Pix. Sua reserva já está garantida.";
+      statusEl.textContent = "Informe um e-mail válido para gerar o Pix. Seu agendamento já está reservado."; section.querySelector(".pix-fields").classList.remove("hidden"); generateBtn.classList.remove("hidden");
       section.querySelector(".pix-email").focus();
       return;
     }
     if (!isValidPixCpf(clientTaxId)) {
-      statusEl.textContent = "Informe um CPF válido para gerar o Pix. Sua reserva já está garantida.";
+      statusEl.textContent = "Informe um CPF válido para gerar o Pix. Seu agendamento já está reservado."; section.querySelector(".pix-fields").classList.remove("hidden"); generateBtn.classList.remove("hidden");
       taxIdInput.focus();
       return;
     }
@@ -737,23 +743,27 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null) 
         clientTaxId,
       });
       if (order.status === "PAID") {
-        finish("Pagamento Pix confirmado com desconto. Seu horário está reservado; a profissional confirmará pelo WhatsApp.");
+        finish("Pagamento Pix confirmado com desconto ✓ Seu horário está reservado; a profissional confirmará pelo WhatsApp.", true);
         return;
       }
       if (order.status === "EXPIRED") {
-        finish("O Pix expirou sem pagamento. Sua reserva continua válida: pague normalmente no salão.");
+        finish("O Pix expirou sem pagamento. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.");
         return;
       }
       showOrderQr(order);
+      if (pixSheetState) pixSheetState.order = order;
       savePixSession(order, booking);
       statusEl.textContent = "Escaneie o QR Code ou copie o código para pagar sem sair desta página.";
       tickCountdown();
       pixTimers.push(setInterval(pollStatus, 5000));
     } catch (error) {
       generateBtn.disabled = false;
-      statusEl.textContent = error.message || "Não foi possível gerar o Pix. Sua reserva segue válida.";
+      section.querySelector(".pix-fields").classList.remove("hidden");
+      generateBtn.classList.remove("hidden");
+      statusEl.textContent = (error.message || "Não foi possível gerar o Pix.") + " Seu agendamento continua reservado pelo valor cheio.";
     }
-  });
+  };
+  generateBtn.addEventListener("click", generatePixOrder);
 
   section.querySelector(".pix-copy").addEventListener("click", async () => {
     const text = section.querySelector(".pix-copy-text").value;
@@ -771,13 +781,81 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null) 
     section.querySelector(".pix-fields").classList.add("hidden");
     generateBtn.classList.add("hidden");
     showOrderQr(order);
-    statusEl.textContent = "Escaneie o QR Code ou copie o código para pagar sem sair desta página.";
+    statusEl.textContent = "Copie o código Pix ou escaneie o QR Code para pagar sem sair desta página.";
     tickCountdown();
     pixTimers.push(setInterval(pollStatus, 5000));
+  } else if (options.autoGenerate) {
+    section.querySelector(".pix-fields").classList.add("hidden");
+    generateBtn.classList.add("hidden");
+    statusEl.textContent = "Gerando seu Pix com desconto…";
+    generatePixOrder();
   }
 }
 
-function renderLastBooking(booking, gcalUrl, apiResult) {
+function openPixSheet(booking, apiResult, restoredOrder = null, options = {}) {
+  const content = document.getElementById("pixSheetContent");
+  if (!content) return;
+  content.innerHTML = "";
+  pixSheetState = { booking, apiResult, order: restoredOrder, finished: false, paid: false, options };
+  setupPixPaymentSection(content, booking, apiResult, restoredOrder, options);
+  showModal("pixSheetModal");
+}
+
+function closePixSheet() {
+  // Fechar o sheet não cancela agendamento nem Pix.
+  closeActiveModal("pixSheetModal");
+  updatePixReopenNote(Boolean(pixSheetState?.paid));
+  document.getElementById("pixReopenBtn")?.focus();
+}
+
+function addPixReopenNote(card, booking, apiResult, restoredOrder = null) {
+  card.querySelector(".pix-reopen-note")?.remove();
+  const note = document.createElement("div");
+  note.className = "pix-reopen-note";
+  note.innerHTML = `
+    <p class="pix-reopen-text" role="status">Pix aguardando pagamento — seu horário já está reservado. Se não pagar, o agendamento continua pelo valor cheio.</p>
+    <button id="pixReopenBtn" class="btn btn-primary" type="button">Reabrir Pix com desconto</button>`;
+  card.appendChild(note);
+  note.querySelector("#pixReopenBtn").addEventListener("click", () => {
+    const saved = loadPixSession() || restoredOrder;
+    openPixSheet(booking, apiResult, saved);
+  });
+}
+
+function updatePixReopenNote(paid = false) {
+  const note = document.querySelector(".pix-reopen-note");
+  if (!note) return;
+  const text = note.querySelector(".pix-reopen-text");
+  const button = note.querySelector("#pixReopenBtn");
+  if (paid) {
+    text.textContent = "Pagamento Pix confirmado com desconto ✓ Seu horário está reservado.";
+    button?.classList.add("hidden");
+  } else if (pixSheetState?.finished) {
+    text.textContent = "Pix não pago — seu agendamento continua reservado pelo valor cheio e a profissional confirmará pelo WhatsApp.";
+    button?.classList.add("hidden");
+  }
+}
+
+function renderPixOffer(proc) {
+  const card = document.getElementById("pixOfferCard");
+  const payBtn = document.getElementById("payAdvanceBtn");
+  const confirmBtn = document.getElementById("confirmBookingBtn");
+  const enabled = Boolean(CONFIG.PIX_TRANSPARENT_ENABLED && proc);
+  card?.classList.toggle("hidden", !enabled || !bookingReviewStage);
+  payBtn?.classList.toggle("hidden", !enabled || !bookingReviewStage);
+  if (!enabled) return;
+  const discounted = proc.price * (100 - CONFIG.PIX_DISCOUNT_PERCENT) / 100;
+  const savings = proc.price - discounted;
+  document.getElementById("pixOfferTitle").textContent =
+    `Pague antecipado no Pix e economize ${formatBRL(savings)}`;
+  document.getElementById("pixOfferText").textContent =
+    `De ${formatBRL(proc.price)} por ${formatBRL(discounted)} pagando agora pelo Pix. ` +
+    `Prefere pagar no salão? Conclua o agendamento e pague ${formatBRL(proc.price)} no atendimento.`;
+  payBtn.textContent = `Pagar antecipado com Pix · ${formatBRL(discounted)}`;
+  if (bookingReviewStage) confirmBtn.textContent = "Concluir agendamento";
+}
+
+function renderLastBooking(booking, gcalUrl, apiResult, options = {}) {
   const section = document.getElementById("meusAgendamentos");
   const card = document.getElementById("lastBookingCard");
 
@@ -827,10 +905,12 @@ function renderLastBooking(booking, gcalUrl, apiResult) {
     </div>
   `;
 
-  // Flag desligada (padrão) = fluxo gratuito atual, sem seção de pagamento.
-  if (CONFIG.PIX_TRANSPARENT_ENABLED && apiResult?.eventId) {
-    setupPixPaymentSection(card, booking, apiResult);
-  } else {
+  // Flag desligada (padrão) = fluxo atual, sem oferta nem sheet de Pix.
+  // Com Pix: a reserva já foi confirmada pelo clique em pagar antecipado;
+  // aqui fica só o aviso com botão para reabrir o sheet.
+  if (CONFIG.PIX_TRANSPARENT_ENABLED && options.pixIntent && apiResult?.eventId) {
+    addPixReopenNote(card, booking, apiResult);
+  } else if (!options.pixIntent) {
     stopPixTimers();
   }
 }
@@ -845,6 +925,7 @@ function setBookingReviewStage(isReview) {
   document.getElementById("reviewBackBtn")?.classList.toggle("hidden", !isReview);
   document.getElementById("bookingModalActions")?.classList.toggle("is-review", isReview);
   document.getElementById("confirmBookingBtn").textContent = isReview ? "Confirmar agendamento" : "Revisar agendamento";
+  renderPixOffer(state.selectedProc);
 }
 
 function renderBookingReview(booking) {
@@ -905,8 +986,9 @@ function validateContactForm() {
   return false;
 }
 
-async function handleBookingSubmit(event) {
+async function handleBookingSubmit(event, intent = "salon") {
   event.preventDefault();
+  if (bookingSubmissionInFlight) return;
 
   const errorEl = document.getElementById("formError");
   const clientName = document.getElementById("clientName").value.trim();
@@ -932,12 +1014,32 @@ async function handleBookingSubmit(event) {
 
   errorEl.classList.add("hidden");
   const day = UPCOMING_DAYS[state.selectedDateIdx];
+  let pixCredentials = null;
+  if (bookingReviewStage && intent === "pix" && CONFIG.PIX_TRANSPARENT_ENABLED) {
+    const pixEmail = document.getElementById("pixOfferEmail").value.trim();
+    const pixTaxId = document.getElementById("pixOfferTaxId").value.replace(/\D/g, "");
+    const pixError = document.getElementById("pixOfferError");
+    const invalid = !isValidPixEmail(pixEmail)
+      ? ["Informe um e-mail válido para gerar o Pix.", "pixOfferEmail"]
+      : !isValidPixCpf(pixTaxId)
+        ? ["Informe um CPF válido para gerar o Pix.", "pixOfferTaxId"]
+        : null;
+    if (invalid) {
+      pixError.textContent = invalid[0];
+      pixError.classList.remove("hidden");
+      document.getElementById(invalid[1]).focus();
+      return;
+    }
+    pixError.classList.add("hidden");
+    pixCredentials = { clientEmail: pixEmail, clientTaxId: pixTaxId };
+  }
   if (!bookingReviewStage) {
     renderBookingReview({ proc: state.selectedProc, dayLabel: day.weekday + ", " + day.dayMonth, time: state.selectedTime, intake });
     setBookingReviewStage(true);
     return;
   }
   const attemptKey = JSON.stringify([
+    intent,
     state.selectedProc.id,
     day.iso,
     state.selectedTime,
@@ -945,6 +1047,7 @@ async function handleBookingSubmit(event) {
     digits,
     JSON.stringify(intake)
   ]);
+  if (confirmedBookingAttemptKey === attemptKey) return;
   if (!pendingBookingRequest || pendingBookingRequest.key !== attemptKey) {
     pendingBookingRequest = {
       key: attemptKey,
@@ -959,16 +1062,22 @@ async function handleBookingSubmit(event) {
     time: state.selectedTime,
     clientName,
     clientPhone,
-    intake
+    intake,
+    paymentIntent: intent === "pix" && CONFIG.PIX_TRANSPARENT_ENABLED ? "pix_advance" : "salon"
   };
 
   const submitBtn = document.getElementById("confirmBookingBtn");
+  const payBtn = document.getElementById("payAdvanceBtn");
+  bookingSubmissionInFlight = true;
   if (submitBtn) submitBtn.disabled = true;
+  if (payBtn) payBtn.disabled = true;
   let apiResult;
   try {
     apiResult = await syncToGoogleCalendarAPI(booking);
   } finally {
+    bookingSubmissionInFlight = false;
     if (submitBtn) submitBtn.disabled = state.availabilityStatus !== "ready";
+    if (payBtn) payBtn.disabled = false;
   }
 
   if (CONFIG.FREEBUSY_API_URL && !apiResult?.ok) {
@@ -987,6 +1096,7 @@ async function handleBookingSubmit(event) {
   }
 
   pendingBookingRequest = null;
+  confirmedBookingAttemptKey = attemptKey;
   state.bookings.push(booking);
 
   try {
@@ -998,9 +1108,18 @@ async function handleBookingSubmit(event) {
 
   const gcalUrl = buildGoogleCalendarLink(booking);
   closeBookingModal();
-  renderLastBooking(booking, gcalUrl, apiResult);
+  const pixIntent = intent === "pix" && CONFIG.PIX_TRANSPARENT_ENABLED && Boolean(apiResult?.eventId);
+  renderLastBooking(booking, gcalUrl, apiResult, { pixIntent });
   showToast("Agendamento registrado! A profissional confirmará pelo WhatsApp.");
   document.getElementById("meusAgendamentos").scrollIntoView({ behavior: "smooth" });
+  if (pixIntent) {
+    // A reserva já está confirmada/bloqueada; o sheet só mostra o Pix.
+    openPixSheet(booking, apiResult, null, {
+      autoGenerate: true,
+      clientEmail: pixCredentials?.clientEmail || "",
+      clientTaxId: pixCredentials?.clientTaxId || "",
+    });
+  }
 
 }
 
@@ -1206,7 +1325,18 @@ document.addEventListener("DOMContentLoaded", () => {
     if (event.target.id === "bookingModal") closeBookingModal();
   });
 
-  document.getElementById("bookingForm").addEventListener("submit", handleBookingSubmit);
+  document.getElementById("bookingForm").addEventListener("submit", (event) => {
+    const fromPixField = ["pixOfferEmail", "pixOfferTaxId"].includes(document.activeElement?.id);
+    handleBookingSubmit(event, fromPixField && bookingReviewStage ? "pix" : "salon");
+  });
+  document.getElementById("payAdvanceBtn")?.addEventListener("click", (event) => handleBookingSubmit(event, "pix"));
+  document.getElementById("pixOfferTaxId")?.addEventListener("input", (event) => {
+    event.currentTarget.value = maskPixCpf(event.currentTarget.value);
+  });
+  document.getElementById("closePixSheetBtn")?.addEventListener("click", closePixSheet);
+  document.getElementById("pixSheetModal")?.addEventListener("click", (event) => {
+    if (event.target.id === "pixSheetModal") closePixSheet();
+  });
   document.getElementById("reviewBackBtn")?.addEventListener("click", () => setBookingReviewStage(false));
 
   document.addEventListener("keydown", (event) => {

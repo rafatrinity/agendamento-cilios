@@ -135,16 +135,21 @@ só na configuração do serviço.
 ### Pix transparente (issue #57)
 
 Pagamento antecipado **opcional** dentro da própria página, sem
-redirecionamento: o horário é reservado e bloqueado primeiro (taxa de
-reserva R$ 0,00) e só depois a cliente pode pagar com Pix com 5% de
-desconto calculado no servidor, numa janela de 5 minutos a partir da
-criação da reserva. Se expirar ou fechar a página, o agendamento
-continua válido para pagamento normal no salão. O pedido é registrado
-de forma durável (Firestore) com referência idempotente ligada ao
-evento do Calendar; CPF/e-mail não são persistidos. A confirmação
-financeira vem do webhook reconfirmado na API, com polling sanitizado
-como complemento. Sandbox primeiro, atrás de flag desligada por padrão
-nos dois lados (`PIX_TRANSPARENT_ENABLED` no frontend e
+redirecionamento. A cliente preenche os dados, vê a mensagem de desconto
+na revisão e escolhe: **pagar antecipado com Pix** (5% de desconto
+calculado no servidor) ou **concluir o agendamento** e pagar o valor
+cheio no salão. Clicar em pagar antecipado **confirma o agendamento,
+bloqueia a agenda, avisa a profissional e abre o bottom sheet** com QR
+Code e copia-e-cola, numa janela de 5 minutos. Se não pagar, o
+agendamento continua pelo valor cheio, como não pago, para a profissional
+conversar pelo WhatsApp — **nenhum cancelamento é automático**; cancelar
+é só manual, na agenda, após conversa. O pedido é registrado de forma
+durável (Firestore) com referência idempotente ligada ao evento do
+Calendar e estado `awaiting_payment`/`paid_discount`/`unpaid_full_price`;
+CPF/e-mail não são persistidos. A confirmação financeira vem do webhook
+reconfirmado na API, com polling sanitizado como complemento. Sandbox
+primeiro, atrás de flag desligada por padrão nos dois lados
+(`PIX_TRANSPARENT_ENABLED` no frontend e
 `PAGBANK_PIX_TRANSPARENT_ENABLED` no backend); produção só após a
 Etapa B da #51 e autorização explícita.
 

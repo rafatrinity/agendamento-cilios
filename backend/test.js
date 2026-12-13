@@ -1085,7 +1085,7 @@ test("POST /pagbank/sandbox/webhook resume notificação avulsa CHAR_ com campos
 
 // --- Pix transparente (#57) -------------------------------------------------
 const { createMemoryPixStore } = require("./pix-store");
-const { calculatePixAmountCents, pixReferenceId } = require("./index");
+const { calculatePixAmountCents, pixReferenceId, pixPaymentState } = require("./index");
 
 const PIX_ORDER_ID = "ORDE_11111111-2222-4333-8444-555555555555";
 const PIX_PAYLOAD = {
@@ -1449,4 +1449,66 @@ test("Pix: verifyPixBooking chama o Calendar com timeout (AbortSignal)", async (
   assert.equal(calls.length, 1);
   assert.match(calls[0].url, /googleapis\.com\/calendar\/v3\/calendars\//);
   assert.ok(calls[0].options.signal instanceof AbortSignal);
+});
+
+test("Pix redesign: pagar antecipado confirma e profissional vê aguardando/não pago, sem cancelamento automático", async () => {
+  assert.equal(pixPaymentState("PAID"), "paid_discount");
+  assert.equal(pixPaymentState("EXPIRED"), "unpaid_full_price");
+  assert.equal(pixPaymentState("WAITING"), "awaiting_payment");
+  const validated = validateAndResolveBooking(
+    validBookingPayload({ paymentIntent: "pix_advance" }), FIXED_NOW);
+  assert.equal(validated.ok, true);
+  assert.equal(validated.booking.paymentIntent, "pix_advance");
+  assert.equal(validateAndResolveBooking(
+    validBookingPayload({ paymentIntent: "qualquer" }), FIXED_NOW).booking.paymentIntent, "");
+
+  const envKeys = ["META_ACCESS_TOKEN", "META_PHONE_NUMBER_ID", "META_PROFESSIONAL_RECIPIENTS"];
+  const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+  Object.assign(process.env, {
+    META_ACCESS_TOKEN: "token-meta-teste",
+    META_PHONE_NUMBER_ID: "1534197203101565",
+    META_PROFESSIONAL_RECIPIENTS: "5521974527006",
+  });
+  let eventCreates = 0;
+  let eventDescription = "";
+  const whatsappNotes = [];
+  const fetchMock = async (url, options) => {
+    const target = String(url);
+    if (target.includes("/freeBusy")) return freeBusyResponse();
+    if (target.includes("/events")) {
+      eventCreates += 1;
+      eventDescription = JSON.parse(options.body).description;
+      return { ok: true, status: 200,
+        async json() { return { id: "evt-pix-57", htmlLink: "https://example.com/event" }; } };
+    }
+    if (target.includes("graph.facebook.com")) {
+      const body = JSON.parse(options.body);
+      whatsappNotes.push(body.template.components[0].parameters[5].text);
+      return { ok: true, status: 200, async json() { return {}; } };
+    }
+    throw new Error(`URL inesperada: ${url}`);
+  };
+  try {
+    await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+      const payload = validBookingPayload({ paymentIntent: "pix_advance" });
+      const first = await postBooking(baseUrl, payload);
+      const firstBody = await first.json();
+      assert.equal(first.status, 201);
+      assert.equal(firstBody.paymentIntent, "pix_advance");
+      assert.equal(firstBody.paymentState, "awaiting_payment");
+      // Clique duplo / repetir a mesma solicitação não duplica a reserva.
+      const duplicate = await postBooking(baseUrl, payload);
+      assert.equal(duplicate.status, 200);
+      assert.equal(eventCreates, 1);
+    });
+  } finally {
+    for (const key of envKeys) {
+      if (previousEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = previousEnv[key];
+    }
+  }
+  assert.match(eventDescription, /clicou em pagar antecipado no Pix/);
+  assert.match(eventDescription, /NÃO PAGO pelo valor cheio R\$ 130,00/);
+  assert.match(eventDescription, /sem cancelamento automático/);
+  assert.match(whatsappNotes[0], /NÃO PAGO e valor cheio/);
 });
