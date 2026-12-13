@@ -695,10 +695,16 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
   };
 
   const taxIdInput = section.querySelector(".pix-tax-id");
-  if (options.clientEmail) section.querySelector(".pix-email").value = options.clientEmail;
+  const emailInput = section.querySelector(".pix-email");
+  if (options.clientEmail) emailInput.value = options.clientEmail;
   if (options.clientTaxId) taxIdInput.value = maskPixCpf(options.clientTaxId);
+  // E-mail/CPF ficam só em memória desta página (options), para reabrir
+  // o sheet após uma falha sem redigitar. Nunca vão para
+  // sessionStorage/localStorage/log; reload volta com os campos vazios.
+  emailInput.addEventListener("input", () => { options.clientEmail = emailInput.value.trim(); });
   taxIdInput.addEventListener("input", () => {
     taxIdInput.value = maskPixCpf(taxIdInput.value);
+    options.clientTaxId = taxIdInput.value.replace(/\D/g, "");
   });
 
   const showOrderQr = (currentOrder) => {
@@ -818,7 +824,10 @@ function addPixReopenNote(card, booking, apiResult, restoredOrder = null) {
   card.appendChild(note);
   note.querySelector("#pixReopenBtn").addEventListener("click", () => {
     const saved = loadPixSession() || restoredOrder;
-    openPixSheet(booking, apiResult, saved);
+    // Reaproveita e-mail/CPF só da memória da página (se a geração
+    // falhou antes de existir pedido salvo), sem gerar de novo sozinho:
+    // a cliente confere os campos preenchidos e toca em gerar.
+    openPixSheet(booking, apiResult, saved, { ...(pixSheetState?.options || {}), autoGenerate: false });
   });
 }
 
@@ -841,8 +850,14 @@ function renderPixOffer(proc) {
   const payBtn = document.getElementById("payAdvanceBtn");
   const confirmBtn = document.getElementById("confirmBookingBtn");
   const enabled = Boolean(CONFIG.PIX_TRANSPARENT_ENABLED && proc);
-  card?.classList.toggle("hidden", !enabled || !bookingReviewStage);
-  payBtn?.classList.toggle("hidden", !enabled || !bookingReviewStage);
+  const offerVisible = enabled && bookingReviewStage;
+  card?.classList.toggle("hidden", !offerVisible);
+  payBtn?.classList.toggle("hidden", !offerVisible);
+  // Hierarquia visual: com a oferta Pix visível, pagar antecipado é o
+  // botão principal e concluir vira secundário; sem oferta (flag
+  // desligada ou fora da revisão), concluir volta a ser primário.
+  confirmBtn?.classList.toggle("btn-secondary", offerVisible);
+  confirmBtn?.classList.toggle("btn-primary", !offerVisible);
   if (!enabled) return;
   const discounted = proc.price * (100 - CONFIG.PIX_DISCOUNT_PERCENT) / 100;
   const savings = proc.price - discounted;
@@ -1343,7 +1358,10 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!activeModalId) return;
     if (event.key === "Escape") {
       event.preventDefault();
-      closeActiveModal();
+      // Mesmo caminho do botão/backdrop do sheet: atualiza o aviso de
+      // reabertura e foca #pixReopenBtn, em vez de só restaurar o foco.
+      if (activeModalId === "pixSheetModal") closePixSheet();
+      else closeActiveModal();
       return;
     }
     if (event.key !== "Tab") return;

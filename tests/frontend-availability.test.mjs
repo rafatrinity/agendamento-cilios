@@ -390,6 +390,21 @@ test("Pix redesign: dados primeiro, cartão de desconto e bottom sheet, sem canc
   assert.match(mainSource, /setInterval\(pollStatus, 5000\)/);
   assert.doesNotMatch(mainSource, /pagseguro\.com|pagbank\.com\.br/);
   assert.match(styleSource, /\.pix-copy\s*\{[^}]*min-height:\s*48px/s);
+  // Escape no sheet usa o mesmo caminho do botão/backdrop (foco no
+  // botão de reabrir), não o fechamento genérico de modal.
+  assert.match(mainSource, /activeModalId === "pixSheetModal"\) closePixSheet\(\);/);
+  // Hierarquia: oferta Pix visível => concluir secundário; sem oferta
+  // (flag desligada/fora da revisão) => concluir primário de novo.
+  assert.match(styleSource, /\.btn-secondary\s*\{/);
+  assert.match(mainSource, /confirmBtn\?\.classList\.toggle\("btn-secondary", offerVisible\)/);
+  assert.match(mainSource, /confirmBtn\?\.classList\.toggle\("btn-primary", !offerVisible\)/);
+  // Reabrir após falha reaproveita e-mail/CPF só da memória da página,
+  // sem auto-gerar e sem persistir PII.
+  assert.match(mainSource, /options\.clientEmail = emailInput\.value\.trim\(\)/);
+  assert.match(mainSource, /options\.clientTaxId = taxIdInput\.value\.replace/);
+  assert.match(mainSource, /\.\.\.\(pixSheetState\?\.options \|\| \{\}\), autoGenerate: false/);
+  assert.doesNotMatch(mainSource, /sessionStorage\.setItem\([^)]*(clientEmail|clientTaxId)/);
+  assert.doesNotMatch(mainSource, /localStorage\.setItem\([^)]*(clientEmail|clientTaxId|pixCredentials)/);
 });
 
 test("Pix transparente: validação local de e-mail/CPF com dígito verificador e máscara", async () => {
