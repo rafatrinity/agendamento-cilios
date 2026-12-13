@@ -735,7 +735,7 @@ function parseCommand(text, nowMs = Date.now()) {
       .test(normalized)
     || /\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/.test(normalized)
     || /\b\d{1,2}h(?:\d{2})?\b/.test(normalized);
-  const hasActionHint = /\b(bloque\w*|desbloque\w*|promocao|desconto|preco|trabalho|desfaz\w*|muda\w*|altera\w*|encerra\w*)\b/
+  const hasActionHint = /\b(bloque\w*|desbloque\w*|promocao|desconto|precos?|quanto custa|catalogo|cardapio|lista|trabalho|desfaz\w*|volt(?:ar|a|e) atras|muda\w*|altera\w*|encerra\w*)\b/
     .test(normalized);
   if (helpPhrase && bases.length === 0 && !hasValue
     && !hasScheduleHint && !hasActionHint) {
@@ -746,8 +746,8 @@ function parseCommand(text, nowMs = Date.now()) {
   // com complemento ("desfaz a promoção do russo", "desfaz o bloqueio
   // de sexta") não pode desfazer outra coisa: esclarece e aponta o
   // comando certo, nunca a alteração genérica mais recente.
-  if (/\b(desfaz\w*|voltar atras)\b/.test(normalized)) {
-    const genericUndo = /^(?:desfaz\w*|voltar atras)(?:\s+(?:isso|por favor|a ultima alteracao|ultima alteracao|o que eu fiz))?[!. ]*$/
+  if (/\b(desfaz\w*|volt(?:ar|a|e) atras)\b/.test(normalized)) {
+    const genericUndo = /^(?:(?:me ajuda a|quero|pode|por favor)\s+)?(?:desfaz\w*|volt(?:ar|a|e) atras)(?:\s+(?:isso|por favor|a ultima alteracao|ultima alteracao|o que eu fiz))?[!. ]*$/
       .test(normalized);
     if (genericUndo && bases.length === 0 && !hasValue) {
       return { kind: "undo" };
