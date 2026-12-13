@@ -1,7 +1,7 @@
-import { CONFIG, PROCEDURES, BASE_SLOTS, UPCOMING_DAYS, formatBRL, getSlotUnavailableReason } from "./data.js";
+import { CONFIG, PROCEDURES, BASE_SLOTS, UPCOMING_DAYS, formatBRL, getSlotUnavailableReason, applyRemoteCatalog } from "./data.js";
 import { state } from "./state.js";
 import { showToast, maskPhone } from "./ui.js";
-import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus } from "./api.js";
+import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, fetchCatalog } from "./api.js";
 import { updateGoogleUI, initGoogleIdentity, connectGoogleAccount, disconnectGoogleAccount } from "./auth.js";
 
 const PROCEDURE_PRESENTATION = {
@@ -101,6 +101,12 @@ function getPresentation(proc) {
   };
 }
 
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
+}
+
 function discountPercent(proc) {
   if (!proc.originalPrice || proc.originalPrice <= proc.price) return null;
   return Math.round((1 - proc.price / proc.originalPrice) * 100);
@@ -137,13 +143,13 @@ function renderCatalog() {
     ).join("");
 
     return `
-      <article class="product-card ${isRecommended ? "is-recommended" : ""} ${isAvailable ? "" : "is-unavailable"}" data-proc-card="${proc.id}" ${isAvailable ? "" : 'aria-disabled="true"'}>
+      <article class="product-card ${isRecommended ? "is-recommended" : ""} ${isAvailable ? "" : "is-unavailable"}" data-proc-card="${escapeHtml(proc.id)}" ${isAvailable ? "" : 'aria-disabled="true"'}>
         <div class="product-media">
           <picture>
-            <source type="image/webp" srcset="${activeProc.image.replace(/\.jpg$/i, "")}-400.webp 400w, ${activeProc.image.replace(/\.jpg$/i, "")}-800.webp 800w, ${activeProc.image.replace(/\.jpg$/i, "")}-1152.webp 1152w" sizes="(max-width: 640px) 100vw, 280px" />
-            <img src="${activeProc.image}" width="1152" height="864" alt="${activeProc.name}" loading="lazy" />
+            <source type="image/webp" srcset="${escapeHtml(activeProc.image).replace(/\.jpg$/i, "")}-400.webp 400w, ${activeProc.image.replace(/\.jpg$/i, "")}-800.webp 800w, ${activeProc.image.replace(/\.jpg$/i, "")}-1152.webp 1152w" sizes="(max-width: 640px) 100vw, 280px" />
+            <img src="${escapeHtml(activeProc.image)}" width="1152" height="864" alt="${escapeHtml(activeProc.name)}" loading="lazy" />
           </picture>
-          <span class="product-tag">${isAvailable ? activeProc.badge : "Indisponível no momento"}</span>
+          <span class="product-tag">${isAvailable ? escapeHtml(activeProc.badge) : "Indisponível no momento"}</span>
           <div class="volume-meter" aria-label="Volume ${presentation.volumeLabel}">
             <span class="volume-label">${presentation.volumeLabel}</span>
             <span class="volume-dots" aria-hidden="true">${volumeDots}</span>
@@ -152,15 +158,15 @@ function renderCatalog() {
         <div class="product-body">
           ${isRecommended ? '<span class="recommendation-label">✦ Ideal para você</span>' : ""}
           <div class="product-header-row">
-            <h3 class="product-title">${proc.name}</h3>
+            <h3 class="product-title">${escapeHtml(proc.name)}</h3>
             ${maintProc ? `
-              <div class="card-mode-switch" role="group" aria-label="Tipo de atendimento para ${proc.name}">
-                <button class="card-mode-btn ${mode === "procedimento" ? "active" : ""}" type="button" data-base-id="${proc.id}" data-mode="procedimento" aria-pressed="${mode === "procedimento"}" ${isAvailable ? "" : "disabled aria-disabled=\"true\""}>Procedimento</button>
-                <button class="card-mode-btn ${mode === "manutencao" ? "active" : ""}" type="button" data-base-id="${proc.id}" data-mode="manutencao" aria-pressed="${mode === "manutencao"}" ${isAvailable ? "" : "disabled aria-disabled=\"true\""}>Manutenção</button>
+              <div class="card-mode-switch" role="group" aria-label="Tipo de atendimento para ${escapeHtml(proc.name)}">
+                <button class="card-mode-btn ${mode === "procedimento" ? "active" : ""}" type="button" data-base-id="${escapeHtml(proc.id)}" data-mode="procedimento" aria-pressed="${mode === "procedimento"}" ${isAvailable ? "" : "disabled aria-disabled=\"true\""}>Procedimento</button>
+                <button class="card-mode-btn ${mode === "manutencao" ? "active" : ""}" type="button" data-base-id="${escapeHtml(proc.id)}" data-mode="manutencao" aria-pressed="${mode === "manutencao"}" ${isAvailable ? "" : "disabled aria-disabled=\"true\""}>Manutenção</button>
               </div>
             ` : ""}
           </div>
-          <p class="product-desc">${activeProc.description}</p>
+          <p class="product-desc">${escapeHtml(activeProc.description)}</p>
           <span class="product-retention">Durabilidade: ${presentation.retention}</span>
           <div class="product-meta">
             <div class="product-meta-item">
@@ -169,12 +175,12 @@ function renderCatalog() {
             </div>
             <div class="product-meta-item">
               <span class="product-meta-label">Duração</span>
-              <strong class="product-duration">◷ ${activeProc.durationLabel}</strong>
+              <strong class="product-duration">◷ ${escapeHtml(activeProc.durationLabel)}</strong>
             </div>
           </div>
           <div class="product-actions">
-            <button class="btn btn-details details-trigger" type="button" data-proc-id="${activeProc.id}" ${isAvailable ? "" : 'disabled aria-disabled="true"'}>Detalhes</button>
-            <button class="btn btn-primary book-trigger" type="button" data-proc-id="${activeProc.id}" ${isAvailable ? "" : 'disabled aria-disabled="true"'}>${isAvailable ? "Agendar" : "Indisponível no momento"}</button>
+            <button class="btn btn-details details-trigger" type="button" data-proc-id="${escapeHtml(activeProc.id)}" ${isAvailable ? "" : 'disabled aria-disabled="true"'}>Detalhes</button>
+            <button class="btn btn-primary book-trigger" type="button" data-proc-id="${escapeHtml(activeProc.id)}" ${isAvailable ? "" : 'disabled aria-disabled="true"'}>${isAvailable ? "Agendar" : "Indisponível no momento"}</button>
           </div>
         </div>
       </article>
@@ -1140,6 +1146,30 @@ async function handleBookingSubmit(event, intent = "salon") {
 
 document.addEventListener("DOMContentLoaded", () => {
   renderCatalog();
+  // Catálogo dinâmico (#67): renderiza já com o estático e atualiza
+  // preço/promoção/disponibilidade quando o backend responde.
+  fetchCatalog().then((remote) => {
+    if (!remote || !applyRemoteCatalog(remote)) return;
+    renderCatalog();
+    const selected = state.selectedProc
+      ? PROCEDURES.find((item) => item.id === state.selectedProc.id)
+      : null;
+    if (selected) {
+      state.selectedProc = selected;
+      const title = document.getElementById("modalTitle");
+      if (title) title.textContent = selected.name;
+      const nameEl = document.getElementById("modalProcName");
+      if (nameEl) nameEl.textContent = selected.name;
+      const metaEl = document.getElementById("modalProcMeta");
+      if (metaEl) metaEl.textContent = "Duração estimada: " + selected.durationLabel;
+      const priceEl = document.getElementById("modalProcPrice");
+      if (priceEl) priceEl.textContent = formatBRL(selected.price);
+      if (activeModalId === "bookingModal") renderSlots();
+      if (selected.available === false) {
+        showToast("Este procedimento ficou indisponível no momento. Escolha outro, por favor.");
+      }
+    }
+  });
   restorePixPaymentSection();
   updateGoogleUI();
 

@@ -190,3 +190,36 @@ export function getUpcomingDays(windowDays = CONFIG.BOOKING_WINDOW_DAYS, now = n
 }
 
 export const UPCOMING_DAYS = getUpcomingDays();
+
+// Catálogo dinâmico (#67): o backend/Firestore é a fonte de verdade de
+// preço, promoção e disponibilidade. Aplica a resposta de GET /catalog
+// sobre o catálogo estático embutido (fallback), no lugar, para todas as
+// referências existentes enxergarem os valores novos. Campo inválido ou
+// id desconhecido é ignorado; procedimento ausente mantém o estático.
+export function applyRemoteCatalog(remoteProcedures, nowMs = Date.now()) {
+  if (!Array.isArray(remoteProcedures)) return false;
+  let changed = false;
+  for (const remote of remoteProcedures) {
+    if (!remote || typeof remote !== "object") continue;
+    const proc = PROCEDURES.find((item) => item.id === remote.id);
+    if (!proc) continue;
+    const price = Number(remote.price);
+    if (Number.isFinite(price) && price > 0 && price <= 100000) proc.price = price;
+    const original = Number(remote.originalPrice);
+    proc.originalPrice = Number.isFinite(original) && original > proc.price ? original : undefined;
+    if (typeof remote.available === "boolean") proc.available = remote.available;
+    const blockedUntilMs = remote.blockedUntil ? Date.parse(remote.blockedUntil) : NaN;
+    proc.blockedUntil = Number.isFinite(blockedUntilMs) ? new Date(blockedUntilMs).toISOString() : null;
+    if (proc.blockedUntil && blockedUntilMs > nowMs) proc.available = false;
+    const duration = Number(remote.durationMin);
+    if (Number.isInteger(duration) && duration >= 15 && duration <= 600) {
+      proc.durationMin = duration;
+      proc.durationLabel = `${Math.floor(duration / 60)}h${String(duration % 60).padStart(2, "0")}`;
+    }
+    if (typeof remote.name === "string" && remote.name.replace(/[<>"'`]/g, "").trim()) {
+      proc.name = remote.name.replace(/[<>"'`]/g, "").trim().slice(0, 80);
+    }
+    changed = true;
+  }
+  return changed;
+}
