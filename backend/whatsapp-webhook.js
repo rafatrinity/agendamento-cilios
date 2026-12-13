@@ -14,15 +14,16 @@
 //   X-Hub-Signature-256 válida (HMAC-SHA256 do corpo bruto). Sem o
 //   segredo, nada é processado: o webhook fica inerte até a
 //   configuração manual no app da Meta (ver README).
-// - Só números autorizados (META_WEBHOOK_AUTHORIZED_NUMBERS, ou os
-//   destinatários da profissional como padrão) recebem resposta;
-//   terceiros são ignorados sem qualquer dado de volta.
+// - Só números autorizados (META_WEBHOOK_AUTHORIZED_NUMBERS, ou
+//   META_PROFESSIONAL_RECIPIENTS se a primeira não estiver definida)
+//   recebem resposta; terceiros são ignorados sem qualquer dado de
+//   volta. Sem nenhuma das duas variáveis, ninguém é autorizado
+//   (fail-closed): nenhum número real fica como padrão no código.
 // Nenhum segredo fica no código: tudo vem de variável de ambiente /
 // Secret Manager no Cloud Run.
 
 const crypto = require("crypto");
 
-const DEFAULT_AUTHORIZED_NUMBERS = "5521974527006,5521973844875";
 const DEDUPE_TTL_MS = 24 * 60 * 60_000;
 const DEDUPE_MAX_ENTRIES = 1000;
 const MAX_TEXT_LOG_CHARS = 500;
@@ -31,18 +32,35 @@ function digitsOnly(value) {
   return String(value || "").replace(/\D/g, "");
 }
 
+// Contas brasileiras antigas às vezes chegam no webhook sem o 9º
+// dígito (12 dígitos em vez de 13). Para cada número BR autorizado,
+// aceitamos as duas formas; fixo (assinante começando 2-5) não ganha
+// um 9 inventado.
+function brazilianNumberVariants(digits) {
+  const variants = [digits];
+  if (/^55\d{2}9\d{8}$/.test(digits)) {
+    variants.push(digits.slice(0, 4) + digits.slice(5));
+  } else if (/^55\d{2}[6-9]\d{7}$/.test(digits)) {
+    variants.push(`${digits.slice(0, 4)}9${digits.slice(4)}`);
+  }
+  return variants;
+}
+
 function parseAuthorizedNumbers(env = process.env) {
   const raw = env.META_WEBHOOK_AUTHORIZED_NUMBERS !== undefined
     ? env.META_WEBHOOK_AUTHORIZED_NUMBERS
     : (env.META_PROFESSIONAL_RECIPIENTS !== undefined
       ? env.META_PROFESSIONAL_RECIPIENTS
-      : DEFAULT_AUTHORIZED_NUMBERS);
-  return new Set(
-    String(raw)
-      .split(",")
-      .map((item) => digitsOnly(item))
-      .filter((item) => /^\d{12,15}$/.test(item))
-  );
+      : "");
+  const authorized = new Set();
+  for (const item of String(raw).split(",")) {
+    const digits = digitsOnly(item);
+    if (!/^\d{12,15}$/.test(digits)) continue;
+    for (const variant of brazilianNumberVariants(digits)) {
+      authorized.add(variant);
+    }
+  }
+  return authorized;
 }
 
 function timingSafeStringEqual(a, b) {
@@ -74,9 +92,14 @@ function verifyWebhookSignature(rawBody, signatureHeader, env = process.env) {
   if (!secret) return "not_configured";
   const match = /^sha256=([0-9a-f]{64})$/i.exec(String(signatureHeader || "").trim());
   if (!match) return "invalid";
+  // HMAC sobre os bytes brutos recebidos, sem conversão prévia para
+  // string: fidelidade byte a byte com o que a Meta assinou.
+  const bodyBytes = Buffer.isBuffer(rawBody)
+    ? rawBody
+    : Buffer.from(String(rawBody || ""), "utf8");
   const expected = crypto
     .createHmac("sha256", secret)
-    .update(String(rawBody || ""), "utf8")
+    .update(bodyBytes)
     .digest("hex");
   return timingSafeStringEqual(match[1].toLowerCase(), expected) ? "valid" : "invalid";
 }
@@ -85,10 +108,12 @@ function verifyWebhookSignature(rawBody, signatureHeader, env = process.env) {
 // status (entregue/lido) e outros campos retornam lista vazia.
 function extractIncomingMessages(payload) {
   const messages = [];
+  if (payload?.object !== "whatsapp_business_account") return messages;
   const entries = Array.isArray(payload?.entry) ? payload.entry : [];
   for (const entry of entries) {
     const changes = Array.isArray(entry?.changes) ? entry.changes : [];
     for (const change of changes) {
+      if (change?.field !== "messages") continue;
       const value = change?.value || {};
       const phoneNumberId = value.metadata?.phone_number_id
         ? String(value.metadata.phone_number_id)
@@ -180,6 +205,9 @@ function createWhatsAppWebhookProcessor(options = {}) {
       text: { body },
     };
     if (contextMessageId) payload.context = { message_id: contextMessageId };
+    const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(8_000)
+      : undefined;
     try {
       const response = await fetchImpl(
         `https://graph.facebook.com/${apiVersion}/${META_PHONE_NUMBER_ID}/messages`,
@@ -190,6 +218,7 @@ function createWhatsAppWebhookProcessor(options = {}) {
             "Content-Type": "application/json",
           },
           body: JSON.stringify(payload),
+          signal,
         }
       );
       if (!response.ok) {

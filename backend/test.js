@@ -1695,6 +1695,7 @@ const whatsappWebhookCrypto = require("crypto");
 const {
   extractIncomingMessages,
   parseAuthorizedNumbers,
+  verifyWebhookSignature,
 } = require("./whatsapp-webhook");
 
 const WHATSAPP_WEBHOOK_ENV = {
@@ -1702,6 +1703,7 @@ const WHATSAPP_WEBHOOK_ENV = {
   META_APP_SECRET: "app-secret-de-teste",
   META_ACCESS_TOKEN: "meta-token-test",
   META_PHONE_NUMBER_ID: "1534197203101565",
+  META_WEBHOOK_AUTHORIZED_NUMBERS: "5521973844875,5521974527006",
 };
 
 function whatsappIncomingPayload({ from = "5521973844875", id = "wamid.teste-1", text = "oi" } = {}) {
@@ -1777,7 +1779,7 @@ test("WhatsApp webhook: verificação devolve o challenge só com o token certo"
 test("WhatsApp webhook: mensagem autorizada recebe resposta e reentrega deduplica", async () => {
   const sent = [];
   const fetchMock = async (url, options) => {
-    sent.push({ url: String(url), body: JSON.parse(options.body) });
+    sent.push({ url: String(url), body: JSON.parse(options.body), signal: options.signal });
     return { ok: true, status: 200, async text() { return "{}"; } };
   };
   await withServer(
@@ -1793,6 +1795,7 @@ test("WhatsApp webhook: mensagem autorizada recebe resposta e reentrega deduplic
       assert.equal(sent[0].body.type, "text");
       assert.match(sent[0].body.text.body, /Recebi sua mensagem/);
       assert.equal(sent[0].body.context.message_id, "wamid.teste-1");
+      assert.ok(sent[0].signal instanceof AbortSignal, "resposta deve ter timeout");
 
       const duplicate = await postWhatsAppWebhook(baseUrl, payload);
       assert.equal(duplicate.status, 200);
@@ -1831,12 +1834,19 @@ test("WhatsApp webhook: terceiro é ignorado sem resposta e assinatura inválida
       assert.equal(sent.length, 0);
     }
   );
-  // Sem META_APP_SECRET, fail-closed mesmo com assinatura presente.
+  // Sem META_APP_SECRET, fail-closed mesmo com assinatura presente,
+  // e antes de ler o corpo: payload gigante também recebe 503, não 400.
   await withServer(
     { whatsappWebhookEnv: { META_WEBHOOK_VERIFY_TOKEN: "verify-token-de-teste" } },
     async (baseUrl) => {
       const res = await postWhatsAppWebhook(baseUrl, whatsappIncomingPayload());
       assert.equal(res.status, 503);
+      const huge = await fetch(`${baseUrl}/whatsapp/webhook`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "x".repeat(1_100_000),
+      });
+      assert.equal(huge.status, 503);
     }
   );
 });
@@ -1892,17 +1902,18 @@ test("WhatsApp webhook: payload de status não processa nada e gancho de comando
 });
 
 test("WhatsApp webhook: números autorizados configuráveis e extração de mensagens", () => {
+  // Sem variável de ambiente, ninguém é autorizado (fail-closed):
+  // nenhum número real fica como padrão no código.
+  assert.deepEqual([...parseAuthorizedNumbers({})], []);
+  // Com o 9º dígito configurado, a forma sem o 9 também é aceita
+  // (contas brasileiras antigas chegam assim no webhook), e vice-versa.
   assert.deepEqual(
-    [...parseAuthorizedNumbers({})].sort(),
-    ["5521973844875", "5521974527006"]
+    [...parseAuthorizedNumbers({ META_WEBHOOK_AUTHORIZED_NUMBERS: "+55 21 97384-4875, lixo" })].sort(),
+    ["552173844875", "5521973844875"]
   );
   assert.deepEqual(
-    [...parseAuthorizedNumbers({ META_WEBHOOK_AUTHORIZED_NUMBERS: "+55 21 97384-4875, lixo" })],
-    ["5521973844875"]
-  );
-  assert.deepEqual(
-    [...parseAuthorizedNumbers({ META_PROFESSIONAL_RECIPIENTS: "5521974527006" })],
-    ["5521974527006"]
+    [...parseAuthorizedNumbers({ META_PROFESSIONAL_RECIPIENTS: "552174527006" })].sort(),
+    ["552174527006", "5521974527006"]
   );
   const messages = extractIncomingMessages(whatsappIncomingPayload({ text: "  oi  " }));
   assert.equal(messages.length, 1);
@@ -1910,4 +1921,68 @@ test("WhatsApp webhook: números autorizados configuráveis e extração de mens
   assert.equal(messages[0].text, "oi");
   assert.deepEqual(extractIncomingMessages({ entry: [] }), []);
   assert.deepEqual(extractIncomingMessages(null), []);
+  // Só object whatsapp_business_account e field messages são processados.
+  const wrongObject = whatsappIncomingPayload();
+  wrongObject.object = "page";
+  assert.deepEqual(extractIncomingMessages(wrongObject), []);
+  const wrongField = whatsappIncomingPayload();
+  wrongField.entry[0].changes[0].field = "message_template_status_update";
+  assert.deepEqual(extractIncomingMessages(wrongField), []);
+  // HMAC sobre os bytes brutos, inclusive bytes não-UTF8.
+  const rawBytes = Buffer.from([0x7b, 0xff, 0xfe, 0x7d]);
+  const signature = "sha256=" + whatsappWebhookCrypto
+    .createHmac("sha256", WHATSAPP_WEBHOOK_ENV.META_APP_SECRET)
+    .update(rawBytes).digest("hex");
+  assert.equal(
+    verifyWebhookSignature(rawBytes, signature, WHATSAPP_WEBHOOK_ENV),
+    "valid"
+  );
+});
+
+test("WhatsApp webhook: limite só consome mensagem autenticada e aceita número sem o 9", async () => {
+  const sent = [];
+  const fetchMock = async (url, options) => {
+    sent.push({ url: String(url), body: JSON.parse(options.body) });
+    return { ok: true, status: 200, async text() { return "{}"; } };
+  };
+  await withServer(
+    {
+      whatsappWebhookEnv: WHATSAPP_WEBHOOK_ENV,
+      fetchImpl: fetchMock,
+      whatsappWebhookMaxPerMin: 1,
+    },
+    async (baseUrl) => {
+      // Statuses e assinaturas inválidas não consomem a cota de 1/min.
+      const statusPayload = whatsappIncomingPayload({ id: "wamid.status-limite" });
+      delete statusPayload.entry[0].changes[0].value.messages;
+      statusPayload.entry[0].changes[0].value.statuses = [
+        { id: "wamid.status-limite", status: "read" },
+      ];
+      for (let i = 0; i < 3; i += 1) {
+        assert.equal((await postWhatsAppWebhook(baseUrl, statusPayload)).status, 200);
+        const forged = await postWhatsAppWebhook(
+          baseUrl,
+          whatsappIncomingPayload({ id: `wamid.forjado-limite-${i}` }),
+          { secret: "segredo-errado" }
+        );
+        assert.equal(forged.status, 401);
+      }
+      // Número autorizado chegando sem o 9º dígito é reconhecido.
+      const first = await postWhatsAppWebhook(
+        baseUrl,
+        whatsappIncomingPayload({ from: "552173844875", id: "wamid.sem-nove" })
+      );
+      assert.equal(first.status, 200);
+      assert.deepEqual(await first.json(), { ok: true, processed: 1, duplicates: 0, ignored: 0 });
+      assert.equal(sent.length, 1);
+      assert.equal(sent[0].body.to, "552173844875");
+      // A próxima mensagem real no mesmo minuto bate no limite.
+      const second = await postWhatsAppWebhook(
+        baseUrl,
+        whatsappIncomingPayload({ id: "wamid.limite-excedido" })
+      );
+      assert.equal(second.status, 429);
+      assert.equal(sent.length, 1);
+    }
+  );
 });

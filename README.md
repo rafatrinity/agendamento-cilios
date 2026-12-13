@@ -125,7 +125,7 @@ só na configuração do serviço.
 | `META_API_VERSION` | Versão da Graph API | `v27.0` |
 | `META_WEBHOOK_VERIFY_TOKEN` | Token de verificação do webhook de entrada (#68), inventado por você e repetido no app da Meta; guarde no Secret Manager | sem padrão (sem ele, o webhook responde 503) |
 | `META_APP_SECRET` | App secret do app `beauty amanda` (valida `X-Hub-Signature-256`); guarde no Secret Manager, nunca no Git/chat | sem padrão (sem ele, o webhook responde 503) |
-| `META_WEBHOOK_AUTHORIZED_NUMBERS` | Números que podem comandar pelo WhatsApp, separados por vírgula (só dígitos, com DDI) | os de `META_PROFESSIONAL_RECIPIENTS` |
+| `META_WEBHOOK_AUTHORIZED_NUMBERS` | Números que podem comandar pelo WhatsApp, separados por vírgula (só dígitos, com DDI); aceita a forma brasileira com ou sem o 9º dígito | sem padrão (obrigatória para o webhook responder; sem ela vale `META_PROFESSIONAL_RECIPIENTS`, e sem as duas ninguém é autorizado) |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Caminho do JSON da conta de serviço (só local; no Cloud Run usa a conta anexada) | sem padrão |
 | `PAGBANK_ENVIRONMENT` | Ambiente PagBank; só `sandbox` é aceito pelo cliente atual | `sandbox` |
 | `PAGBANK_ACCESS_TOKEN` | Token PagBank Sandbox (Secret Manager no Cloud Run) | sem padrão |
@@ -199,12 +199,17 @@ issue #69; até lá a resposta é um "recebi".
 4. Assine o campo **`messages`** do webhook do WhatsApp e confirme
    que a WABA de teste está assinada no app (WhatsApp → Configuração
    → Webhooks / `subscribed_apps`).
-5. Teste: mande uma mensagem do número do salão ou do Rafael para o
+5. Configure no Cloud Run `META_WEBHOOK_AUTHORIZED_NUMBERS` com os
+   números da Amanda e do Rafael (só dígitos, com DDI, separados por
+   vírgula). Sem essa variável — e sem `META_PROFESSIONAL_RECIPIENTS`
+   — ninguém é autorizado e toda mensagem é ignorada.
+6. Teste: mande uma mensagem do número do salão ou do Rafael para o
    número da Meta (+1 555-139-9670 no ambiente de teste) e confira a
    resposta "Recebi sua mensagem" e o log sanitizado no Cloud Run.
 
 Sem `META_WEBHOOK_VERIFY_TOKEN`/`META_APP_SECRET` o webhook responde
-503 e nada é processado (fail-closed); o agendamento, o catálogo
+503 e nada é processado (fail-closed); sem números autorizados
+configurados, as mensagens são ignoradas. O agendamento, o catálogo
 dinâmico e o Pix não dependem dele.
 
 ## Deploy
