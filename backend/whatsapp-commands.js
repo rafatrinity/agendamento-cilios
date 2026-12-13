@@ -97,9 +97,13 @@ const WEEKDAY_WORDS = {
 };
 
 // "até domingo", "até amanhã", "até 20/12", "por 3 dias" -> ISO do fim
-// do dia limite, ou null se não houver prazo reconhecível.
+// do dia limite, ou null se não houver prazo reconhecível. Prazo maior
+// que MAX_BLOCK_DAYS volta com `tooLong` (quem chama decide: bloqueio
+// recusa; promoção pode ter validade longa, confirmada no resumo).
+// Data inexistente (31/02) ou no passado com ano explícito volta
+// `invalid` com o motivo, para a resposta explicar em português.
 function parseDeadline(normalized, nowMs) {
-  const daysMatch = /\bpor\s+(\d{1,3}|um|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|quinze|trinta)\s+dias?\b/
+  const daysMatch = /\bpor\s+(\d+|um|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|quinze|trinta)\s+dias?\b/
     .exec(normalized);
   if (daysMatch) {
     const words = {
@@ -107,10 +111,12 @@ function parseDeadline(normalized, nowMs) {
       sete: 7, oito: 8, nove: 9, dez: 10, quinze: 15, trinta: 30,
     };
     const days = words[daysMatch[1]] || Number(daysMatch[1]);
-    if (days >= 1 && days <= MAX_BLOCK_DAYS) {
-      return { iso: new Date(nowMs + days * 24 * 60 * 60_000).toISOString(), days };
-    }
-    return { invalid: true };
+    if (!Number.isFinite(days) || days < 1) return { invalid: true, reason: "bad" };
+    return {
+      iso: new Date(nowMs + days * 24 * 60 * 60_000).toISOString(),
+      days,
+      tooLong: days > MAX_BLOCK_DAYS,
+    };
   }
   const local = localDateParts(nowMs);
   if (/\bate\s+amanha\b/.test(normalized)) {
@@ -141,14 +147,25 @@ function parseDeadline(normalized, nowMs) {
     const month = Number(dateMatch[2]);
     let year = dateMatch[3] ? Number(dateMatch[3]) : local.year;
     if (year < 100) year += 2000;
-    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
-      let iso = endOfDayIso(year, month, day);
-      if (!dateMatch[3] && Date.parse(iso) < nowMs) {
-        iso = endOfDayIso(year + 1, month, day);
-      }
-      return { iso };
+    // Data precisa existir no calendário: 31/02 não rola para março.
+    const probe = new Date(Date.UTC(year, month - 1, day));
+    const exists = day >= 1 && month >= 1 && month <= 12
+      && probe.getUTCFullYear() === year
+      && probe.getUTCMonth() === month - 1
+      && probe.getUTCDate() === day;
+    if (!exists) return { invalid: true, reason: "bad_date" };
+    let iso = endOfDayIso(year, month, day);
+    if (Date.parse(iso) < nowMs) {
+      // Com ano explícito, data passada é erro de digitação: recusar.
+      // Sem ano, "até 10/12" em 13/12 quer dizer o próximo 10/12.
+      if (dateMatch[3]) return { invalid: true, reason: "past" };
+      year += 1;
+      iso = endOfDayIso(year, month, day);
     }
-    return { invalid: true };
+    const todayUtc = Date.UTC(local.year, local.month - 1, local.day);
+    const targetUtc = Date.UTC(year, month - 1, day);
+    const daysAhead = Math.round((targetUtc - todayUtc) / 86_400_000);
+    return { iso, tooLong: daysAhead > MAX_BLOCK_DAYS };
   }
   return null;
 }
@@ -181,20 +198,79 @@ function findProcedures(normalized) {
   return found;
 }
 
+// Valor em reais no formato brasileiro: "120", "R$ 120", "120 reais",
+// "120,50", "120,5" e "1.000" (milhar com ponto).
+const MONEY_PATTERN = String.raw`(?:r\$\s*)?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?\s*(?:reais)?\b`;
+
+function moneyValue(match) {
+  const integer = match[1].replace(/\./g, "");
+  const cents = (match[2] || "").padEnd(2, "0");
+  return Number(`${integer}.${cents || "0"}`);
+}
+
+// Extrai percentual, valores monetários e variação ("desconto de 80
+// reais", "aumenta 60 reais"). Dois ou mais valores só são aceitos no
+// formato inequívoco "de 130 para 150"; qualquer outra combinação
+// volta `ambiguous` para pedir esclarecimento — nunca chute.
 function parsePrice(normalized) {
-  // Percentual primeiro: "20% de desconto", "desconto de 20%".
-  const percent = /(\d{1,3})\s*%/.exec(normalized);
-  // Valor em reais: "120", "R$ 120", "120 reais", "120,50". Ignora
-  // números que são prazo ("por 3 dias", "até 20/12").
-  const withoutDeadline = normalized
-    .replace(/\bpor\s+\d{1,3}\s+dias?\b/g, " ")
-    .replace(/\bate\s+\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, " ");
-  const value = /(?:r\$\s*)?(\d{2,5})(?:[.,](\d{2}))?\s*(?:reais)?\b/
-    .exec(withoutDeadline.replace(/\d{1,3}\s*%/g, " "));
-  return {
-    percent: percent ? Number(percent[1]) : null,
-    price: value ? Number(`${value[1]}.${value[2] || "0"}`) : null,
-  };
+  const percentMatch = /(\d{1,3}(?:[.,]\d+)?)\s*%/.exec(normalized);
+  const percent = percentMatch
+    ? Number(percentMatch[1].replace(",", "."))
+    : null;
+  // Números que são prazo/data não são preço: "por 3 dias",
+  // "até 20/12", "dia 30/12" (sem o "até" também).
+  const cleaned = normalized
+    .replace(/\bpor\s+(?:\d+|um|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|quinze|trinta)\s+dias?\b/g, " ")
+    .replace(/\b(?:ate|dia)\s+\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, " ")
+    .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, " ")
+    .replace(/\d{1,3}(?:[.,]\d+)?\s*%/g, " ");
+
+  // Variação em reais: o valor é o tamanho do desconto/aumento, não o
+  // preço final. "aumenta para 150" NÃO é variação (valor absoluto).
+  let delta = null;
+  let deltaKind = null;
+  let rest = cleaned;
+  const deltaPatterns = [
+    { kind: "discount", sign: -1, re: new RegExp(String.raw`\bdesconto\s+de\s+${MONEY_PATTERN}`) },
+    { kind: "discount", sign: -1, re: new RegExp(String.raw`\b${MONEY_PATTERN}\s+de\s+desconto\b`) },
+    { kind: "increase", sign: 1, re: new RegExp(String.raw`\b(?:aumenta\w*|sobe\w*|acrescenta\w*)\s+(?:em\s+)?${MONEY_PATTERN}`) },
+    { kind: "decrease", sign: -1, re: new RegExp(String.raw`\b(?:diminui\w*|baixa\w*|reduz\w*)\s+(?:em\s+)?${MONEY_PATTERN}`) },
+    { kind: "increase", sign: 1, re: new RegExp(String.raw`\b${MONEY_PATTERN}\s+a\s+mais\b`) },
+    { kind: "decrease", sign: -1, re: new RegExp(String.raw`\b${MONEY_PATTERN}\s+a\s+menos\b`) },
+  ];
+  for (const pattern of deltaPatterns) {
+    const match = pattern.re.exec(cleaned);
+    if (match) {
+      deltaKind = pattern.kind;
+      delta = pattern.sign * moneyValue(match);
+      rest = cleaned.replace(match[0], " ");
+      break;
+    }
+  }
+
+  const values = [...rest.matchAll(new RegExp(MONEY_PATTERN, "g"))]
+    .map((match) => ({ value: moneyValue(match), index: match.index, text: match[0] }));
+
+  let price = null;
+  let ambiguous = false;
+  if (values.length === 1) {
+    price = values[0].value;
+  } else if (values.length >= 2) {
+    // "muda de 130 para 150" / "promoção: de 180 por 150": o destino é
+    // o valor depois de para/pra/por, e só com exatamente dois valores.
+    const destination = values.length === 2
+      ? new RegExp(String.raw`\bde\s+${MONEY_PATTERN}\s+(?:para|pra|por)\s+${MONEY_PATTERN}`)
+        .exec(rest)
+      : null;
+    if (destination) {
+      price = moneyValue([null, destination[3], destination[4]]);
+    } else {
+      ambiguous = true;
+    }
+  }
+  if (delta !== null && values.length > 0) ambiguous = true;
+  if (percent !== null && (price !== null || delta !== null)) ambiguous = true;
+  return { percent, price, delta, deltaKind, values: values.map((v) => v.value), ambiguous };
 }
 
 // Interpreta a mensagem. Retorna { kind, ... } ou { kind: "clarify",
@@ -212,19 +288,35 @@ function parseCommand(text, nowMs = Date.now()) {
   if (/\b(ajuda|menu|comandos|o que voce faz|como funciona)\b/.test(normalized)) {
     return { kind: "help" };
   }
-  if (/\b(desfaz|desfazer|volta o preco|voltar atras)\b/.test(normalized)
-    || /^desfazer?\b/.test(normalized)) {
-    return { kind: "undo" };
+
+  const bases = findProcedures(normalized);
+  const parsed = parsePrice(normalized);
+  const hasValue = parsed.price !== null || parsed.percent !== null
+    || parsed.delta !== null || parsed.values.length > 0;
+
+  // "desfaz" só desfaz a última alteração quando é genérico. Pedido
+  // específico ("desfaz a promoção do russo") não pode desfazer outra
+  // coisa: esclarece e aponta o comando certo.
+  if (/\b(desfaz\w*|voltar atras)\b/.test(normalized)) {
+    if (bases.length === 0 && !/\bpromocao\b/.test(normalized) && !hasValue) {
+      return { kind: "undo" };
+    }
+    return {
+      kind: "clarify",
+      text: "O \"desfaz\" volta só a última alteração que você fez por aqui. "
+        + "Se é para encerrar uma promoção, me fala assim: "
+        + "\"encerra a promoção do russo\". Se é para mudar um preço, "
+        + "me fala o valor novo, exemplo: \"russo agora é 180\".",
+    };
   }
   if ((/\b(precos|quanto custa|quanto ta|quanto esta|disponive|o que tem|lista|cardapio|catalogo)\b/
     .test(normalized)
     || /\b(qual|quais|quanto)\b[^.]*\bpreco\b/.test(normalized))
     && !/\b(bloque|desbloque|promocao|desconto)\b/.test(normalized)
-    && parsePrice(normalized).price === null) {
+    && !hasValue) {
     return { kind: "query" };
   }
 
-  const bases = findProcedures(normalized);
   if (bases.length === 0) {
     return {
       kind: "clarify",
@@ -241,45 +333,119 @@ function parseCommand(text, nowMs = Date.now()) {
     };
   }
   const maintenance = /\bmanutencao\b/.test(normalized);
-  const procedureId = BASE_TO_IDS[bases[0]][maintenance ? "manutencao" : "colocacao"];
-  const deadline = parseDeadline(normalized, nowMs);
-  if (deadline?.invalid) {
+  const colocacao = /\bcolocacao\b/.test(normalized);
+  if (maintenance && colocacao) {
     return {
       kind: "clarify",
-      text: `Esse prazo eu não consegui entender. Pode falar de outro jeito? `
-        + `Exemplo: "por 3 dias" ou "até domingo" (no máximo ${MAX_BLOCK_DAYS} dias).`,
+      text: "Você falou da colocação e da manutenção de uma vez. "
+        + "Me pede uma de cada vez, por favor? 😊",
+    };
+  }
+  // "brasileiro 120 e manutenção 90": dois alvos e dois valores na
+  // mesma frase — um de cada vez, para não trocar os preços.
+  if (maintenance && parsed.values.length > 1 && !parsed.ambiguous) {
+    return {
+      kind: "clarify",
+      text: "Parece que você quer mudar dois preços de uma vez. "
+        + "Me pede um de cada vez, por favor? Exemplo: primeiro "
+        + "\"volume brasileiro agora é 120\", depois \"manutenção do brasileiro 90\".",
+    };
+  }
+  const procedureId = BASE_TO_IDS[bases[0]][maintenance ? "manutencao" : "colocacao"];
+
+  if (/\b(encerra\w*|acaba\w*|termina\w*|tira|remove\w*|cancela\w*)\b[^.]*\bpromocao\b/
+    .test(normalized)) {
+    return { kind: "end_promo", procedureId };
+  }
+
+  // Bloquear/desbloquear só com verbo explícito. "volta" sozinho NÃO
+  // desbloqueia: "bloqueia por 3 dias, depois volta" é bloqueio e
+  // "volta o preço para 150" é preço. Verbo de bloqueio e de
+  // desbloqueio juntos = esclarecimento.
+  const blockVerb = /\b(bloque\w*|pausa\w*|indisponivel|acabou (o )?material|sem material|tira do site|esconde\w*)\b/
+    .test(normalized);
+  const unblockVerb = /\b(desbloque\w*|libera\w*|reativa\w*|chegou (o )?material|coloca de volta|pode voltar|volta (pro|para o|ao) site)\b/
+    .test(normalized);
+  if (blockVerb && unblockVerb) {
+    return {
+      kind: "clarify",
+      text: "Você quer bloquear ou desbloquear? Me fala só um dos dois, "
+        + "por favor 😊 Exemplo: \"bloqueia o egípcio por 3 dias\" ou "
+        + "\"desbloqueia o egípcio\".",
     };
   }
 
-  const isUnblock = /\b(desbloque\w*|libera\w*|volta\w*|reativa\w*|chegou (o )?material)\b/
-    .test(normalized);
-  const isBlock = !isUnblock
-    && /\b(bloque\w*|pausa\w*|indisponivel|acabou (o )?material|sem material|tira do site|esconde)\b/
-      .test(normalized);
-  if (isUnblock) return { kind: "unblock", procedureId };
-  if (isBlock) {
-    return { kind: "block", procedureId, blockedUntil: deadline?.iso || null, days: deadline?.days || null };
+  const deadline = parseDeadline(normalized, nowMs);
+  if (deadline?.invalid) {
+    const text = deadline.reason === "past"
+      ? "Essa data já passou 🤔 Confere o dia e me fala de novo? "
+        + "Exemplo: \"bloqueia o egípcio até 20/12\"."
+      : deadline.reason === "bad_date"
+        ? "Essa data não existe no calendário 🤔 Confere o dia e me "
+          + "fala de novo? Exemplo: \"bloqueia o egípcio até 20/12\"."
+        : `Esse prazo eu não consegui entender. Pode falar de outro jeito? `
+          + `Exemplo: "por 3 dias" ou "até domingo" (no máximo ${MAX_BLOCK_DAYS} dias).`;
+    return { kind: "clarify", text };
   }
 
-  const { percent, price } = parsePrice(normalized);
-  const isPromo = /\b(promocao|black friday|desconto|oferta)\b/.test(normalized);
-  if (/\b(encerra|acaba|termina|tira|remove|cancela)\b[^.]*\bpromocao\b/.test(normalized)) {
-    return { kind: "end_promo", procedureId };
+  if (blockVerb) {
+    if (hasValue) {
+      return {
+        kind: "clarify",
+        text: "Você quer bloquear e mudar o preço de uma vez? "
+          + "Me pede um de cada vez, por favor 😊",
+      };
+    }
+    if (deadline?.tooLong) {
+      return {
+        kind: "clarify",
+        text: `Bloqueio por aqui é de no máximo ${MAX_BLOCK_DAYS} dias. `
+          + "Se for por mais tempo, me fala \"bloqueia\" sem prazo que "
+          + "fica indisponível até você pedir para desbloquear. "
+          + "Nada foi alterado.",
+      };
+    }
+    return {
+      kind: "block", procedureId,
+      blockedUntil: deadline?.iso || null, days: deadline?.days || null,
+    };
   }
-  if (price === null && percent === null) {
+  if (unblockVerb) {
+    if (hasValue) {
+      return {
+        kind: "clarify",
+        text: "Você quer desbloquear e mudar o preço de uma vez? "
+          + "Me pede um de cada vez, por favor 😊",
+      };
+    }
+    return { kind: "unblock", procedureId };
+  }
+
+  if (parsed.ambiguous) {
+    return {
+      kind: "clarify",
+      text: "Você falou mais de um valor e eu não quero confundir 🤔 "
+        + "Me fala só o preço novo, um de cada vez. Exemplo: "
+        + "\"volume brasileiro agora é 120\". Nada foi alterado.",
+    };
+  }
+  const { percent, price, delta, deltaKind } = parsed;
+  const isPromo = /\b(promocao|black friday|desconto|oferta)\b/.test(normalized);
+  if (price === null && percent === null && delta === null) {
     return {
       kind: "clarify",
       text: "Entendi o procedimento, mas não o valor 🤔 "
         + "Exemplo: \"volume brasileiro agora é 120\" ou \"promoção: russo 150 até domingo\".",
     };
   }
-  if (isPromo || percent !== null) {
+  if (isPromo || percent !== null || deltaKind === "discount") {
     return {
       kind: "promo", procedureId, price, percent,
+      ...(delta !== null ? { delta } : {}),
       promoUntil: deadline?.iso || null,
     };
   }
-  return { kind: "price", procedureId, price };
+  return { kind: "price", procedureId, price, ...(delta !== null ? { delta } : {}) };
 }
 
 function limitsFromEnv(env = {}) {
@@ -430,13 +596,13 @@ function createConfiguredCommandStore(env = process.env, options = {}) {
   }
 }
 
-function describeProcedure(proc) {
+function describeProcedure(proc, nowMs = Date.now()) {
   const status = proc.available ? "disponível ✅" : "indisponível ⛔";
   const promo = proc.originalPrice && proc.originalPrice > proc.price
     ? ` (promoção, era ${formatPrice(proc.originalPrice)}`
       + `${proc.promoUntil ? ` até ${formatDateBr(proc.promoUntil)}` : ""})`
     : "";
-  const blocked = proc.blockedUntil && Date.parse(proc.blockedUntil) > Date.now()
+  const blocked = proc.blockedUntil && Date.parse(proc.blockedUntil) > nowMs
     ? `, bloqueado até ${formatDateBr(proc.blockedUntil)}`
     : "";
   return `• ${proc.name}: ${formatPrice(proc.price)}${promo} — ${status}${blocked}`;
@@ -464,22 +630,41 @@ function buildChange(command, proc, limits, nowMs) {
 
   switch (command.kind) {
     case "price": {
-      const error = checkPrice(command.price, proc.originalPrice || proc.price);
+      // "aumenta 60 reais" / "diminui 20 reais": variação sobre o
+      // preço atual, mostrada por extenso na confirmação.
+      const target = command.delta !== null && command.delta !== undefined
+        ? proc.price + command.delta
+        : command.price;
+      const error = checkPrice(target, proc.originalPrice || proc.price);
       if (error) return { error };
-      if (command.price === proc.price && !proc.promoUntil) {
+      if (target === proc.price && !proc.promoUntil && !proc.originalPrice) {
         return { error: `${name} já está ${formatPrice(proc.price)} no site. Nada para mudar 😊` };
       }
+      const sealText = target === proc.price && proc.originalPrice
+        ? ` e encerrar o selo de promoção (era ${formatPrice(proc.originalPrice)})`
+        : "";
       return {
-        patch: { price: command.price, originalPrice: null, promoUntil: null },
-        summary: `${name} de ${formatPrice(proc.price)} para ${formatPrice(command.price)}`,
-        doneText: `Pronto! ${name} agora é ${formatPrice(command.price)} no site ✅`,
+        patch: { price: target, originalPrice: null, promoUntil: null },
+        summary: `${name} de ${formatPrice(proc.price)} para ${formatPrice(target)}${sealText}`,
+        doneText: `Pronto! ${name} agora é ${formatPrice(target)} no site ✅`,
       };
     }
     case "promo": {
       const fullPrice = proc.originalPrice || proc.price;
+      if (command.percent !== null && command.percent !== undefined
+        && command.percent > limits.maxDiscountPercent) {
+        return {
+          error: `Esse desconto é maior do que o permitido `
+            + `(${limits.maxDiscountPercent}% no máximo). Nada foi alterado.`,
+        };
+      }
+      // Percentual validado antes; arredonda para cima para o desconto
+      // efetivo nunca passar do percentual pedido (60% de 101 = 41).
       const price = command.percent !== null && command.percent !== undefined
-        ? Math.round(fullPrice * (1 - command.percent / 100))
-        : command.price;
+        ? Math.ceil(fullPrice * (1 - command.percent / 100) - 1e-9)
+        : command.delta !== null && command.delta !== undefined
+          ? fullPrice + command.delta
+          : command.price;
       const error = checkPrice(price, fullPrice);
       if (error) return { error };
       if (price >= fullPrice) {
@@ -508,22 +693,36 @@ function buildChange(command, proc, limits, nowMs) {
       };
     }
     case "block": {
-      if (!proc.available && !command.blockedUntil) {
-        return { error: `${name} já está indisponível no site. Nada para mudar 😊` };
-      }
+      const tempBlocked = Boolean(
+        proc.blockedUntil && Date.parse(proc.blockedUntil) > nowMs
+      );
       if (command.blockedUntil) {
         const returnText = command.days
           ? `por ${command.days} ${command.days === 1 ? "dia" : "dias"}`
           : `até ${formatDateBr(command.blockedUntil)}`;
+        // available:true é essencial: sem ele, procedimento já
+        // indisponível (fio a fio/egípcio) nunca voltaria sozinho
+        // ao fim do prazo. A confirmação avisa a volta automática.
+        const wasText = !proc.available && !tempBlocked
+          ? " (hoje está indisponível; depois desse prazo volta sozinho)"
+          : " (volta sozinho depois)";
         return {
-          patch: { blockedUntil: command.blockedUntil },
-          summary: `bloquear ${name} ${returnText} (volta sozinho depois)`,
+          patch: { available: true, blockedUntil: command.blockedUntil },
+          summary: `bloquear ${name} ${returnText}${wasText}`,
           doneText: `Pronto! ${name} ficou indisponível no site ${returnText} e volta sozinho ✅`,
         };
       }
+      if (!proc.available && !tempBlocked) {
+        return { error: `${name} já está indisponível no site. Nada para mudar 😊` };
+      }
+      // Bloqueio temporário vigente pode virar permanente.
+      const permanentText = tempBlocked
+        ? `deixar ${name} indisponível de vez no site, sem data para voltar `
+          + `(hoje está bloqueado até ${formatDateBr(proc.blockedUntil)})`
+        : `deixar ${name} indisponível no site (até você me pedir para desbloquear)`;
       return {
         patch: { available: false, blockedUntil: null },
-        summary: `deixar ${name} indisponível no site (até você me pedir para desbloquear)`,
+        summary: permanentText,
         doneText: `Pronto! ${name} ficou indisponível no site ✅ `
           + `Quando quiser, me fala "desbloqueia o ${name.toLowerCase()}".`,
       };
@@ -605,17 +804,25 @@ function createWhatsAppCommandService(options = {}) {
         + "estão ativos. Assim que estiverem, você vai poder alterar "
         + "preços e disponibilidade por aqui mesmo.";
     }
-    if (floodLimited(key, nowMs)) {
-      return "Recebi muitas mensagens seguidas 😅 Aguarda um minutinho "
-        + "e me manda de novo, por favor.";
-    }
-    // Idempotência persistente: reentrega da Meta não repete comando
-    // nem confirmação.
+    // Idempotência persistente ANTES do flood: reentrega da Meta não
+    // repete comando, não responde de novo e não consome a cota.
     if (message.id) {
       const claimed = await store.claimMessage(message.id, {
         who: maskNumber(from), whoHash: key,
       });
       if (!claimed) return null; // duplicada: webhook não responde de novo
+    }
+    if (floodLimited(key, nowMs)) {
+      return "Recebi muitas mensagens seguidas 😅 Aguarda um minutinho "
+        + "e me manda de novo, por favor.";
+    }
+    // Áudio, foto, figurinha etc. ainda não são comandos.
+    if (message.type && message.type !== "text"
+      && message.type !== "interactive" && message.type !== "button"
+      && !String(message.text || "").trim()) {
+      return "Recebi 😊 Mas por aqui eu só entendo mensagem escrita, "
+        + "por enquanto — áudio e foto ainda não. Me escreve o pedido? "
+        + "Exemplo: \"volume brasileiro agora é 120\".";
     }
 
     const state = await store.getState(key);
@@ -653,7 +860,7 @@ function createWhatsAppCommandService(options = {}) {
 
     if (command.kind === "query") {
       return "Preços e disponibilidade no site agora:\n"
-        + procedures.map(describeProcedure).join("\n");
+        + procedures.map((proc) => describeProcedure(proc, nowMs)).join("\n");
     }
 
     if (command.kind === "undo") {

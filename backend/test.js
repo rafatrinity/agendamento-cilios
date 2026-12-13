@@ -2167,3 +2167,133 @@ test("comandos WhatsApp: conversa pelo webhook altera o catálogo após confirma
     }
   );
 });
+
+test("comandos WhatsApp: revisão Gemini — volta não inverte bloqueio nem preço", () => {
+  const block = parseCommand("bloqueia o brasileiro por 3 dias, depois volta", FIXED_NOW);
+  assert.equal(block.kind, "block");
+  assert.equal(block.days, 3);
+  assert.equal(
+    parseCommand("acabou o material do egípcio, quando voltar eu aviso", FIXED_NOW).kind,
+    "block"
+  );
+  const price = parseCommand("volta o preço do brasileiro para 150", FIXED_NOW);
+  assert.equal(price.kind, "price");
+  assert.equal(price.price, 150);
+  assert.equal(parseCommand("bloqueia e desbloqueia o russo", FIXED_NOW).kind, "clarify");
+  assert.equal(parseCommand("desbloqueia o egípcio", FIXED_NOW).kind, "unblock");
+});
+
+test("comandos WhatsApp: revisão Gemini — limite de 90 dias e datas inválidas", () => {
+  for (const phrase of [
+    "bloqueia o brasileiro por 1000 dias",
+    "bloqueia o brasileiro por 91 dias",
+    "bloqueia o brasileiro até 20/12/2027",
+  ]) {
+    const command = parseCommand(phrase, FIXED_NOW);
+    assert.equal(command.kind, "clarify", phrase);
+    assert.match(command.text, /no máximo 90 dias/);
+  }
+  assert.equal(parseCommand("bloqueia o brasileiro por 90 dias", FIXED_NOW).kind, "block");
+  const badDate = parseCommand("bloqueia o brasileiro até 31/02", FIXED_NOW);
+  assert.equal(badDate.kind, "clarify");
+  assert.match(badDate.text, /não existe no calendário/);
+  const past = parseCommand("bloqueia o brasileiro até 09/12/2026", FIXED_NOW);
+  assert.equal(past.kind, "clarify");
+  assert.match(past.text, /já passou/);
+});
+
+test("comandos WhatsApp: revisão Gemini — valores ambíguos e formatos brasileiros", () => {
+  assert.equal(parseCommand("muda o brasileiro de 130 para 150", FIXED_NOW).price, 150);
+  const promo = parseCommand("promoção: russo de 180 por 150", FIXED_NOW);
+  assert.equal(promo.kind, "promo");
+  assert.equal(promo.price, 150);
+  assert.equal(parseCommand("volume brasileiro agora é 120,50", FIXED_NOW).price, 120.5);
+  assert.equal(parseCommand("russo agora é 1.000", FIXED_NOW).price, 1000);
+  assert.equal(parseCommand("promoção: russo 150 dia 30/12", FIXED_NOW).price, 150);
+  assert.equal(parseCommand("brasileiro 120 e manutenção 90", FIXED_NOW).kind, "clarify");
+  assert.equal(parseCommand("brasileiro 120 ou 130", FIXED_NOW).kind, "clarify");
+  const discount = parseCommand("desconto de 80 reais no egípcio", FIXED_NOW);
+  assert.equal(discount.kind, "promo");
+  assert.equal(discount.delta, -80);
+  const increase = parseCommand("aumenta 60 reais no brasileiro", FIXED_NOW);
+  assert.equal(increase.kind, "price");
+  assert.equal(increase.delta, 60);
+  assert.equal(parseCommand("aumenta o brasileiro para 150", FIXED_NOW).price, 150);
+  const undoSpecific = parseCommand("desfaz a promoção do russo", FIXED_NOW);
+  assert.equal(undoSpecific.kind, "clarify");
+  assert.match(undoSpecific.text, /encerra a promoção do russo/);
+});
+
+test("comandos WhatsApp: revisão Gemini — conversa com delta, selo e percentual no limite", async () => {
+  const { docs, say } = makeCommandHarness();
+  // "desconto de 80 reais" sobre o egípcio (R$ 200) = promoção por R$ 120.
+  assert.match(await say("desconto de 80 reais no egípcio"), /de R\$ 200 por R\$ 120/);
+  await say("sim");
+  assert.equal(docs.get("volume-egipcio").price, 120);
+  // "aumenta 60 reais" sobre o brasileiro (R$ 130) = R$ 190, não R$ 60.
+  assert.match(await say("aumenta 60 reais no brasileiro"), /de R\$ 130 para R\$ 190/);
+  await say("não");
+  assert.equal(docs.get("volume-brasileiro").price, 130);
+  // Mesmo preço com selo de promoção: encerra o selo, não recusa.
+  assert.match(
+    await say("volume brasileiro agora é 130"),
+    /encerrar o selo de promoção \(era R\$ 180\)/
+  );
+  await say("sim");
+  assert.equal(docs.get("volume-brasileiro").price, 130);
+  assert.equal(docs.get("volume-brasileiro").originalPrice, null);
+  // 60% de R$ 101 arredonda para cima (R$ 41) e não é barrado.
+  docs.set("volume-russo", {
+    ...docs.get("volume-russo"), price: 101, originalPrice: null, promoUntil: null,
+  });
+  assert.match(await say("promoção: russo 60% de desconto"), /por R\$ 41/);
+  await say("não");
+  assert.match(await say("promoção: russo 70% de desconto"), /maior do que o permitido/);
+});
+
+test("comandos WhatsApp: revisão Gemini — bloqueio temporário volta sozinho e vira permanente", async () => {
+  const { docs, say, advance } = makeCommandHarness();
+  // Fio a fio já nasce indisponível: bloqueio por 3 dias volta sozinho.
+  const ask = await say("bloqueia o fio a fio por 3 dias");
+  assert.match(ask, /volta sozinho/);
+  await say("sim");
+  assert.equal(docs.get("fio-a-fio").available, true);
+  assert.ok(Date.parse(docs.get("fio-a-fio").blockedUntil) > FIXED_NOW);
+  advance(4 * 24 * 60 * 60_000);
+  const list = await say("quais são os preços?");
+  assert.match(list, /Fio a Fio Clássico: R\$ 150 — disponível/);
+
+  // Bloqueio temporário vigente pode virar permanente.
+  const second = makeCommandHarness();
+  await second.say("bloqueia o brasileiro por 3 dias");
+  await second.say("sim");
+  assert.match(await second.say("bloqueia o brasileiro"), /indisponível de vez/);
+  await second.say("sim");
+  assert.equal(second.docs.get("volume-brasileiro").available, false);
+  assert.equal(second.docs.get("volume-brasileiro").blockedUntil, null);
+  // Já indisponível permanente: nada para mudar.
+  assert.match(await second.say("bloqueia o brasileiro"), /já está indisponível/);
+});
+
+test("comandos WhatsApp: revisão Gemini — áudio pede escrita e reentrega não consome flood", async () => {
+  const { service, say } = makeCommandHarness();
+  const audio = await service.handleMessage({
+    id: "wamid.audio-1", from: "5521973844875", type: "audio", text: "",
+  });
+  assert.match(audio, /só entendo mensagem escrita/);
+  const sticker = await service.handleMessage({
+    id: "wamid.figurinha-1", from: "5521973844875", type: "sticker", text: "",
+  });
+  assert.match(sticker, /áudio e foto ainda não/);
+  // Reentregas da mesma mensagem retornam null sem gastar a cota de
+  // flood: depois de 25 reentregas, uma mensagem nova ainda responde.
+  const message = {
+    id: "wamid.reentrega-flood", from: "5521973844875", type: "text",
+    text: "quais são os preços?",
+  };
+  assert.match(await service.handleMessage(message), /Preços e disponibilidade/);
+  for (let i = 0; i < 25; i += 1) {
+    assert.equal(await service.handleMessage(message), null);
+  }
+  assert.match(await say("quais são os preços?"), /Preços e disponibilidade/);
+});
