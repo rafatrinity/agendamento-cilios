@@ -239,6 +239,19 @@ Amanda salvar no WhatsApp, com exemplos conferidos contra o parser,
 está em [`docs/guia-comandos-whatsapp-amanda.md`](docs/guia-comandos-whatsapp-amanda.md)
 (issue #75).
 
+Bloqueio de horário/dia (#77): "amanhã não trabalho", "bloqueia dia
+25/12", "sexta só até as 15h", "sexta começo às 11h", "desbloqueia
+dia 25/12" e "quais dias estão bloqueados?", com a mesma confirmação
+e auditoria. Decisão: o bloqueio vira **evento no Google Calendar**
+da profissional (marcado em `extendedProperties`), porque o
+`/freebusy` e a checagem de conflito do `/book` já leem o Calendar —
+o site para de oferecer o horário sem camada própria para
+sincronizar, a Amanda vê o bloqueio na agenda e pode apagar
+manualmente, e desfazer/desbloquear apaga o evento. Agendamento já
+existente no período é avisado na confirmação e **nunca** cancelado
+sozinho. Um dia por comando, até 90 dias para frente, fuso
+America/Sao_Paulo, salão 09–19.
+
 ## Deploy
 
 ### Frontend (GitHub Pages)

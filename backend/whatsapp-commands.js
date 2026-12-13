@@ -30,6 +30,16 @@
 // recusar e a falha fica no log (o template aprovado existente é de
 // agendamento, não serve para este aviso). Alteração feita pelo
 // próprio Rafael não gera aviso para ele mesmo.
+// Bloqueio de horário/dia (#77): evento de bloqueio no Google
+// Calendar da profissional. Decisão vs camada própria: o /freebusy e
+// a checagem de conflito do /book já leem o Calendar, então o site
+// para de oferecer o horário sem nenhuma camada nova para manter em
+// sincronia; a Amanda vê o bloqueio na agenda dela e pode apagar
+// manualmente; desfazer/desbloquear apaga o evento. Contra: depende
+// da API do Calendar (já dependência do agendamento) e exige marcar
+// os eventos de bloqueio (extendedProperties) para não confundir com
+// agendamento de cliente na contagem de conflitos. A cliente só vê
+// horário indisponível, sem motivo.
 // Sem Firestore configurado, comandos de alteração não são aplicados:
 // a resposta explica que ainda não está ativo. Consulta também exige a
 // store para dedupe persistente; sem ela, nada é processado aqui e o
@@ -50,6 +60,9 @@ const HELP_TEXT = [
   "• \"bloqueia o egípcio por 3 dias\" (acabou o material)",
   "• \"desbloqueia o fio a fio\" (chegou material)",
   "• \"manutenção do brasileiro 90\"",
+  "• \"amanhã não trabalho\" / \"bloqueia dia 25/12\"",
+  "• \"sexta só até as 15h\" / \"sexta começo às 11h\"",
+  "• \"quais dias estão bloqueados?\"",
   "• \"desfaz\" (volta a última alteração)",
   "Antes de mudar qualquer coisa no site, eu sempre peço sua confirmação.",
 ].join("\n");
@@ -178,6 +191,213 @@ function parseDeadline(normalized, nowMs) {
     return { iso, tooLong: daysAhead > MAX_BLOCK_DAYS };
   }
   return null;
+}
+
+// --- Bloqueio de horário/dia (#77) ---
+const OPEN_MINUTES = 9 * 60;
+const CLOSE_MINUTES = 19 * 60;
+const MAX_SCHEDULE_AHEAD_DAYS = 90;
+const WEEKDAY_NAMES = [
+  "domingo", "segunda-feira", "terça-feira", "quarta-feira",
+  "quinta-feira", "sexta-feira", "sábado",
+];
+
+function dateIsoOf(year, month, day) {
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function minutesLabel(minutes) {
+  const hour = Math.floor(minutes / 60);
+  const minute = minutes % 60;
+  return minute ? `${hour}h${String(minute).padStart(2, "0")}` : `${hour}h`;
+}
+
+function scheduleDateLabel(block) {
+  const [year, month, day] = block.dateIso.split("-").map(Number);
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return `${WEEKDAY_NAMES[weekday]}, ${String(day).padStart(2, "0")}/`
+    + `${String(month).padStart(2, "0")}/${year}`;
+}
+
+function scheduleSummary(block) {
+  const label = scheduleDateLabel(block);
+  if (block.startMin <= OPEN_MINUTES && block.endMin >= CLOSE_MINUTES) {
+    return `${label}: sem atendimento o dia todo`;
+  }
+  if (block.startMin <= OPEN_MINUTES) {
+    return `${label}: atendimento só a partir das ${minutesLabel(block.endMin)}`;
+  }
+  if (block.endMin >= CLOSE_MINUTES) {
+    return `${label}: atendimento só até as ${minutesLabel(block.startMin)}`;
+  }
+  return `${label}: sem atendimento das ${minutesLabel(block.startMin)} `
+    + `às ${minutesLabel(block.endMin)}`;
+}
+
+// Resolve a data falada (hoje/amanhã/dia da semana/DD/MM) no fuso do
+// salão. Retorna { dateIso, weekday } ou { error } explicando.
+function resolveScheduleDate(normalized, nowMs) {
+  const local = localDateParts(nowMs);
+  const todayUtc = Date.UTC(local.year, local.month - 1, local.day);
+  const finish = (targetUtc) => {
+    const date = new Date(targetUtc);
+    const daysAhead = Math.round((targetUtc - todayUtc) / 86_400_000);
+    if (daysAhead < 0) {
+      return { error: "Essa data já passou 🤔 Me fala um dia daqui para frente, por favor?" };
+    }
+    if (daysAhead > MAX_SCHEDULE_AHEAD_DAYS) {
+      return {
+        error: `Por aqui dá para bloquear até ${MAX_SCHEDULE_AHEAD_DAYS} dias `
+          + "para frente. Me fala uma data mais perto? Nada foi alterado.",
+      };
+    }
+    const weekday = date.getUTCDay();
+    if (weekday === 0) {
+      return {
+        error: "Domingo o salão já não atende 😊 Não precisa bloquear. "
+          + "Quer bloquear outro dia?",
+      };
+    }
+    return {
+      dateIso: dateIsoOf(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()),
+      weekday,
+      daysAhead,
+    };
+  };
+
+  const explicit = /\b(?:dia\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/.exec(normalized);
+  if (explicit) {
+    const day = Number(explicit[1]);
+    const month = Number(explicit[2]);
+    let year = explicit[3] ? Number(explicit[3]) : local.year;
+    if (year < 100) year += 2000;
+    const probe = new Date(Date.UTC(year, month - 1, day));
+    const exists = day >= 1 && month >= 1 && month <= 12
+      && probe.getUTCFullYear() === year
+      && probe.getUTCMonth() === month - 1
+      && probe.getUTCDate() === day;
+    if (!exists) {
+      return { error: "Essa data não existe no calendário 🤔 Confere o dia e me fala de novo?" };
+    }
+    let targetUtc = Date.UTC(year, month - 1, day);
+    if (targetUtc < todayUtc) {
+      if (explicit[3]) {
+        return { error: "Essa data já passou 🤔 Me fala um dia daqui para frente, por favor?" };
+      }
+      // Sem ano, "25/12" depois do Natal é o próximo 25/12; a
+      // confirmação mostra a data por extenso, com ano.
+      targetUtc = Date.UTC(year + 1, month - 1, day);
+    }
+    return finish(targetUtc);
+  }
+  if (/\bamanha\b/.test(normalized)) return finish(todayUtc + 86_400_000);
+  if (/\bhoje\b/.test(normalized)) return finish(todayUtc);
+  const weekdayMatch = /\b(domingo|segunda|terca|quarta|quinta|sexta|sabado)(?:-feira)?\b/
+    .exec(normalized);
+  if (weekdayMatch) {
+    const target = WEEKDAY_WORDS[weekdayMatch[1]];
+    const ahead = (target - local.weekday + 7) % 7; // hoje, se for o dia
+    return finish(todayUtc + ahead * 86_400_000);
+  }
+  return null;
+}
+
+function parseHourValue(normalized, pattern) {
+  const match = pattern.exec(normalized);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  const minute = match[2] ? Number(match[2]) : 0;
+  if (minute > 59) return { invalid: true };
+  return { minutes: hour * 60 + minute };
+}
+
+// Comandos de agenda. Só entra aqui sem procedimento citado (com
+// procedimento, "bloqueia o egípcio dia 30/12" continua sendo #69).
+// Retorna null quando não é comando de agenda.
+function parseScheduleCommand(normalized, nowMs) {
+  if (/\b(quais|que) dias (estao|tao) bloqueados\b/.test(normalized)
+    || /\b(bloqueios|dias bloqueados|agenda bloqueada)\b/.test(normalized)) {
+    return { kind: "schedule_query" };
+  }
+
+  const unblock = /\b(desbloque\w*|libera\w*|volta a trabalhar|vou trabalhar)\b/
+    .test(normalized);
+  const until = parseHourValue(
+    normalized, /\bso ate (?:as )?(\d{1,2})(?:[:h](\d{2}))?h?\b/
+  );
+  const from = parseHourValue(
+    normalized,
+    /\b(?:comeco|comeca|inicio|abro|chego)(?: a trabalhar)? (?:as )?(\d{1,2})(?:[:h](\d{2}))?h?\b/
+  );
+  const fullDay = /\b(nao trabalho|nao vou trabalhar|sem atendimento|folga|fechado|nao atendo)\b/
+    .test(normalized)
+    || /\bbloque\w*\b/.test(normalized);
+  if (!unblock && !until && !from && !fullDay) return null;
+
+  const date = resolveScheduleDate(normalized, nowMs);
+  if (!date) {
+    return {
+      kind: "clarify",
+      text: "Qual dia? 🤔 Me fala o dia junto, exemplo: \"amanhã não "
+        + "trabalho\", \"bloqueia dia 25/12\" ou \"sexta só até as 15h\".",
+    };
+  }
+  if (date.error) return { kind: "clarify", text: date.error };
+  if (until?.invalid || from?.invalid) {
+    return { kind: "clarify", text: "Esse horário eu não entendi 🤔 Exemplo: \"sexta só até as 15h\"." };
+  }
+  if (until && from) {
+    return {
+      kind: "clarify",
+      text: "Você falou horário de começo e de fim de uma vez. "
+        + "Me pede um de cada vez, por favor? 😊",
+    };
+  }
+
+  let startMin = OPEN_MINUTES;
+  let endMin = CLOSE_MINUTES;
+  if (until) {
+    if (until.minutes <= OPEN_MINUTES || until.minutes >= CLOSE_MINUTES) {
+      return {
+        kind: "clarify",
+        text: "O salão atende das 9h às 19h. \"Só até\" precisa ser um "
+          + "horário entre 9h e 19h, exemplo: \"sexta só até as 15h\". "
+          + "Nada foi alterado.",
+      };
+    }
+    startMin = until.minutes;
+  } else if (from) {
+    if (from.minutes <= OPEN_MINUTES || from.minutes >= CLOSE_MINUTES) {
+      return {
+        kind: "clarify",
+        text: "O salão atende das 9h às 19h. O horário de começo "
+          + "precisa ser entre 9h e 19h, exemplo: \"sexta começo às 11h\". "
+          + "Nada foi alterado.",
+      };
+    }
+    endMin = from.minutes;
+  } else if (!fullDay && !unblock) {
+    return null;
+  }
+
+  const block = { dateIso: date.dateIso, startMin, endMin };
+  // Bloqueio que já terminou (hoje mais cedo) não faz sentido.
+  const blockEndMs = Date.parse(
+    `${block.dateIso}T${String(Math.floor(endMin / 60)).padStart(2, "0")}:`
+    + `${String(endMin % 60).padStart(2, "0")}:00-03:00`
+  );
+  if (!unblock && blockEndMs <= nowMs) {
+    return {
+      kind: "clarify",
+      text: "Esse horário já passou 🤔 Se é para outro dia, me fala a "
+        + "data, exemplo: \"bloqueia dia 25/12\". Nada foi alterado.",
+    };
+  }
+  return {
+    kind: unblock ? "schedule_unblock" : "schedule_block",
+    block,
+    summary: scheduleSummary(block),
+  };
 }
 
 // Apelidos de cada procedimento (texto já normalizado, sem acento).
@@ -318,6 +538,12 @@ function parseCommand(text, nowMs = Date.now()) {
         + "\"encerra a promoção do russo\". Se é para mudar um preço, "
         + "me fala o valor novo, exemplo: \"russo agora é 180\".",
     };
+  }
+  // Agenda (#77): sem procedimento citado. Com procedimento, quem
+  // manda é o fluxo de preço/disponibilidade abaixo.
+  if (bases.length === 0) {
+    const schedule = parseScheduleCommand(normalized, nowMs);
+    if (schedule) return schedule;
   }
   if ((/\b(precos|quanto custa|quanto ta|quanto esta|disponive\w*|o que tem|lista|cardapio|catalogo)\b/
     .test(normalized)
@@ -901,6 +1127,7 @@ function createWhatsAppCommandService(options = {}) {
   const onChangeApplied = typeof options.onChangeApplied === "function"
     ? options.onChangeApplied : null;
   const notifyFetch = options.fetchImpl || fetch;
+  const scheduleBlocks = options.scheduleBlocks || null;
   const recentByNumber = new Map(); // flood: máx. 20 msgs/min por número
 
   function floodLimited(key, nowMs) {
@@ -911,10 +1138,67 @@ function createWhatsAppCommandService(options = {}) {
   }
 
   async function applyChange({ key, from, pending, nowMs }) {
-    const updated = await catalogService.updateProcedure(
-      pending.procedureId, pending.patch
-    );
-    if (!updated) {
+    // Agenda (#77): cria/remove evento de bloqueio no Calendar.
+    // Catálogo: atualiza o procedimento. Auditoria, estado para o
+    // "desfaz" e aviso ao Rafael (#76) são comuns aos dois.
+    let lastChange;
+    let before = pending.before;
+    let after = pending.patch;
+    try {
+      if (pending.type === "schedule_block") {
+        if (!scheduleBlocks?.create) throw new Error("agenda não configurada");
+        const created = await scheduleBlocks.create(pending.block);
+        before = null;
+        after = { ...pending.block, id: created?.id || null };
+        lastChange = {
+          type: "schedule_block", block: pending.block,
+          blockId: created?.id || null, summary: pending.summary,
+        };
+      } else if (pending.type === "schedule_reblock") {
+        if (!scheduleBlocks?.create) throw new Error("agenda não configurada");
+        const recreated = [];
+        for (const block of pending.blocks || []) {
+          const created = await scheduleBlocks.create(block);
+          recreated.push({ ...block, id: created?.id || null });
+        }
+        before = null;
+        after = recreated;
+        lastChange = {
+          type: "schedule_block",
+          block: recreated[0] || null,
+          blockId: recreated[0]?.id || null,
+          summary: pending.summary,
+        };
+      } else if (pending.type === "schedule_unblock") {
+        if (!scheduleBlocks?.remove) throw new Error("agenda não configurada");
+        for (const id of pending.removeIds || []) {
+          await scheduleBlocks.remove(id);
+        }
+        before = pending.removedBlocks || null;
+        after = null;
+        lastChange = {
+          type: "schedule_unblock", removedBlocks: pending.removedBlocks || [],
+          summary: pending.summary,
+        };
+      } else {
+        const updated = await catalogService.updateProcedure(
+          pending.procedureId, pending.patch
+        );
+        if (!updated) {
+          return "Não consegui salvar a alteração agora 😕 Nada foi mudado. "
+            + "Tenta de novo em instantes, por favor.";
+        }
+        lastChange = {
+          procedureId: pending.procedureId,
+          summary: pending.summary,
+          before: pending.before,
+        };
+      }
+    } catch (error) {
+      logger.error(
+        "Falha ao aplicar comando WhatsApp:",
+        String(error && error.message ? error.message : error).slice(0, 200)
+      );
       return "Não consegui salvar a alteração agora 😕 Nada foi mudado. "
         + "Tenta de novo em instantes, por favor.";
     }
@@ -923,21 +1207,16 @@ function createWhatsAppCommandService(options = {}) {
       whoHash: key,
       at: new Date(nowMs).toISOString(),
       command: String(pending.commandText || "").slice(0, 500),
-      procedureId: pending.procedureId,
+      procedureId: pending.procedureId || null,
       summary: pending.summary,
-      beforeJson: JSON.stringify(pending.before),
-      afterJson: JSON.stringify(pending.patch),
+      beforeJson: JSON.stringify(before ?? null),
+      afterJson: JSON.stringify(after ?? null),
       confirmed: true,
     };
     await store.appendAudit(audit);
     await store.setState(key, {
       pendingJson: null,
-      lastChangeJson: JSON.stringify({
-        procedureId: pending.procedureId,
-        summary: pending.summary,
-        before: pending.before,
-        at: audit.at,
-      }),
+      lastChangeJson: JSON.stringify({ ...lastChange, at: audit.at }),
       updatedAt: audit.at,
     });
     // Aviso ao Rafael (#76): depois de aplicado e auditado, isolado —
@@ -946,7 +1225,9 @@ function createWhatsAppCommandService(options = {}) {
     if (notifyConfig.enabled
       && canonicalNumber(from) !== canonicalNumber(notifyConfig.number)) {
       const body = formatChangeNotification({
-        audit, before: pending.before, after: pending.patch,
+        audit,
+        before: pending.type ? null : pending.before,
+        after: pending.type ? null : pending.patch,
         whoLabel: whoLabelFor(env, from, notifyConfig.number),
       });
       try {
@@ -1034,10 +1315,126 @@ function createWhatsAppCommandService(options = {}) {
         + procedures.map((proc) => describeProcedure(proc, nowMs)).join("\n");
     }
 
+    if (command.kind === "schedule_query"
+      || command.kind === "schedule_block"
+      || command.kind === "schedule_unblock") {
+      if (!scheduleBlocks?.listFuture) {
+        return "Os comandos de agenda ainda não estão ativos 😕 "
+          + "Por enquanto, bloqueio de dia/horário é no Google Calendar.";
+      }
+      let future;
+      try {
+        future = await scheduleBlocks.listFuture(nowMs);
+      } catch (error) {
+        logger.error("Falha ao listar bloqueios de agenda:",
+          String(error && error.message ? error.message : error).slice(0, 200));
+        return "Não consegui consultar a agenda agora 😕 Tenta de novo em instantes?";
+      }
+      if (command.kind === "schedule_query") {
+        if (!future.length) {
+          return "Nenhum dia/horário bloqueado daqui para frente 😊";
+        }
+        return "Bloqueios futuros:\n"
+          + future.map((block) => `• ${scheduleSummary(block)}`).join("\n");
+      }
+      if (command.kind === "schedule_unblock") {
+        const removed = future.filter(
+          (block) => block.dateIso === command.block.dateIso
+            && block.startMin < command.block.endMin
+            && block.endMin > command.block.startMin
+        );
+        if (!removed.length) {
+          return `Não encontrei bloqueio em ${scheduleDateLabel(command.block)} 😊 `
+            + "Nada foi alterado. Para ver os bloqueios, me fala: "
+            + "\"quais dias estão bloqueados?\"";
+        }
+        const pendingUnblock = {
+          type: "schedule_unblock",
+          removeIds: removed.map((block) => block.id).filter(Boolean),
+          removedBlocks: removed,
+          summary: `desbloquear ${removed.map((b) => scheduleSummary(b)).join("; ")}`,
+          doneText: "Pronto! Horário desbloqueado e de volta no site ✅",
+          commandText: message.text,
+          expiresAt: new Date(nowMs + PENDING_TTL_MS).toISOString(),
+        };
+        await store.setState(key, {
+          pendingJson: JSON.stringify(pendingUnblock),
+          lastChangeJson: state?.lastChangeJson || null,
+          updatedAt: new Date(nowMs).toISOString(),
+        });
+        return `Entendi: ${pendingUnblock.summary}. Confirma? Responda sim ou não.`;
+      }
+      // schedule_block: avisa conflito com agendamento existente,
+      // nunca cancela sozinho.
+      let conflicts = 0;
+      try {
+        conflicts = scheduleBlocks.countConflicts
+          ? await scheduleBlocks.countConflicts(command.block) : 0;
+      } catch (error) {
+        logger.error("Falha ao contar conflitos de agenda:",
+          String(error && error.message ? error.message : error).slice(0, 200));
+        return "Não consegui conferir se já tem agendamento nesse "
+          + "período 😕 Nada foi alterado. Tenta de novo em instantes?";
+      }
+      const conflictNote = conflicts > 0
+        ? ` Atenção: já tem ${conflicts} agendamento${conflicts > 1 ? "s" : ""} `
+          + "nesse período. Eles NÃO serão cancelados; você resolve com "
+          + "a cliente pelo WhatsApp, como sempre."
+        : "";
+      const pendingBlock = {
+        type: "schedule_block",
+        block: command.block,
+        summary: command.summary,
+        doneText: `Pronto! ${command.summary} ✅ O site já não oferece `
+          + "esse horário." + conflictNote,
+        commandText: message.text,
+        expiresAt: new Date(nowMs + PENDING_TTL_MS).toISOString(),
+      };
+      await store.setState(key, {
+        pendingJson: JSON.stringify(pendingBlock),
+        lastChangeJson: state?.lastChangeJson || null,
+        updatedAt: new Date(nowMs).toISOString(),
+      });
+      logger.log("Bloqueio de agenda aguardando confirmação:",
+        maskNumber(from), command.summary, `conflitos=${conflicts}`);
+      return `Entendi: ${command.summary}.${conflictNote} `
+        + "Confirma? Responda sim ou não.";
+    }
+
     if (command.kind === "undo") {
       const last = state?.lastChangeJson ? JSON.parse(state.lastChangeJson) : null;
       if (!last) {
         return "Não encontrei nenhuma alteração sua para desfazer 😊";
+      }
+      if (last.type === "schedule_block" || last.type === "schedule_unblock") {
+        if (!scheduleBlocks) {
+          return "Os comandos de agenda ainda não estão ativos 😕 Nada foi alterado.";
+        }
+        const undoPending = last.type === "schedule_block"
+          ? {
+            type: "schedule_unblock",
+            removeIds: last.blockId ? [last.blockId] : [],
+            removedBlocks: last.block ? [{ ...last.block, id: last.blockId }] : [],
+            summary: `desfazer o bloqueio (${last.summary})`,
+            doneText: "Pronto! Desfiz o bloqueio, o horário voltou a ficar "
+              + "disponível no site ✅",
+            commandText: message.text,
+            expiresAt: new Date(nowMs + PENDING_TTL_MS).toISOString(),
+          }
+          : {
+            type: "schedule_reblock",
+            blocks: last.removedBlocks || [],
+            summary: `desfazer o desbloqueio (${last.summary})`,
+            doneText: "Pronto! Desfiz o desbloqueio, o bloqueio voltou ✅",
+            commandText: message.text,
+            expiresAt: new Date(nowMs + PENDING_TTL_MS).toISOString(),
+          };
+        await store.setState(key, {
+          pendingJson: JSON.stringify(undoPending),
+          lastChangeJson: state?.lastChangeJson || null,
+          updatedAt: new Date(nowMs).toISOString(),
+        });
+        return `Entendi: ${undoPending.summary}. Confirma? Responda sim ou não.`;
       }
       const proc = byId[last.procedureId];
       const undoPending = {
@@ -1112,4 +1509,6 @@ module.exports = {
   whoLabelFor,
   parseCommand,
   parseDeadline,
+  parseScheduleCommand,
+  scheduleSummary,
 };
