@@ -1,12 +1,15 @@
 const http = require("http");
 const crypto = require("crypto");
 const {
+  ORDER_ID_PATTERN,
   createPagBankClient,
   getPagBankConfig,
   getPagBankSandboxStatus,
+  sanitizePixOrder,
   summarizePagBankWebhook,
   verifyPagBankWebhookAuthenticity,
 } = require("./pagbank");
+const { createConfiguredPixStore } = require("./pix-store");
 const CALENDAR_ID = process.env.CALENDAR_ID || "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com";
 const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ";
 const TIME_ZONE = "America/Sao_Paulo";
@@ -100,6 +103,55 @@ function sendJson(req, res, status, data, extraHeaders = {}) {
 
 function formatBRL(value) {
   return `R$ ${Number(value).toFixed(2).replace(".", ",")}`;
+}
+
+// Pix transparente (issue #57): pagamento antecipado opcional após o
+// agendamento já bloqueado no Calendar, com desconto de 5% calculado no
+// servidor e janela de 5 minutos a partir da criação da reserva. Expirar
+// ou fechar a página nunca cancela o agendamento: a reserva segue válida
+// para pagamento normal no salão.
+const PIX_DISCOUNT_PERCENT = 5;
+const PIX_PAYMENT_WINDOW_MS = 5 * 60_000;
+
+function calculatePixAmountCents(priceReais) {
+  return Math.round(Number(priceReais) * 100 * (100 - PIX_DISCOUNT_PERCENT) / 100);
+}
+
+function isValidCpf(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (!/^\d{11}$/.test(digits) || /^(\d)\1{10}$/.test(digits)) return false;
+  for (const length of [9, 10]) {
+    let sum = 0;
+    for (let i = 0; i < length; i += 1) sum += Number(digits[i]) * (length + 1 - i);
+    const check = (sum * 10) % 11 % 10;
+    if (check !== Number(digits[length])) return false;
+  }
+  return true;
+}
+
+function pixReferenceId(bookingEventId) {
+  const hash = crypto.createHash("sha256").update(String(bookingEventId)).digest("hex");
+  return `pix57-${hash.slice(0, 32)}`;
+}
+
+function publicPixOrder(record) {
+  if (!record) return null;
+  return {
+    orderId: record.orderId || null,
+    referenceId: record.referenceId || null,
+    status: record.status || null,
+    amountCents: Number.isFinite(record.amountCents) ? record.amountCents : null,
+    amountFormatted: Number.isFinite(record.amountCents)
+      ? formatBRL(record.amountCents / 100)
+      : null,
+    originalAmountCents: Number.isFinite(record.originalAmountCents)
+      ? record.originalAmountCents
+      : null,
+    discountPercent: PIX_DISCOUNT_PERCENT,
+    qrCodeText: record.qrCodeText || null,
+    qrCodeImageUrl: record.qrCodeImageUrl || null,
+    expiresAt: record.expiresAt || null,
+  };
 }
 
 function readJsonBody(req) {
@@ -506,6 +558,86 @@ function createAppServer(options = {}) {
       env: options.pagbankEnv || process.env,
     }).getOrder(orderId));
 
+  // Pix transparente (#57): flag desligada por padrão. Com a flag ligada,
+  // exige store durável configurada (Firestore) ou injetada nos testes;
+  // memória do Cloud Run nunca vira ledger financeiro por acidente.
+  const pixEnv = options.pagbankEnv || process.env;
+  const pixEnabled = String(pixEnv.PAGBANK_PIX_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true";
+  let pixStore = options.pixStore || null;
+  let pixStoreConfigError = null;
+  if (!pixStore && pixEnabled) {
+    try {
+      pixStore = createConfiguredPixStore(pixEnv, { fetchImpl });
+    } catch (err) {
+      pixStoreConfigError = err;
+    }
+  }
+  const pixCreateLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.pixCreateMaxPerMin || 10),
+  });
+  const pixStatusLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.pixStatusMaxPerMin || 60),
+  });
+  const pixCreateFn = options.pagbankPixCreateFn
+    || ((payload) => createPagBankClient({ fetchImpl, env: pixEnv }).createPixOrder(payload));
+  const pixGetFn = options.pagbankPixGetFn
+    || ((orderId) => createPagBankClient({ fetchImpl, env: pixEnv }).getOrder(orderId));
+  const pixInFlight = new Map();
+
+  // Confirma no Calendar que a reserva existe, não foi cancelada e é do
+  // procedimento informado; devolve quando ela foi criada (início da
+  // janela de 5 minutos). Sem isso, qualquer um poderia gerar cobrança
+  // com desconto sem agendamento real.
+  async function verifyPixBooking(bookingEventId) {
+    if (typeof options.pixBookingVerifyFn === "function") {
+      return options.pixBookingVerifyFn(bookingEventId);
+    }
+    const client = await auth.getClient();
+    const { token } = await client.getAccessToken();
+    const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(8_000)
+      : undefined;
+    const response = await fetchImpl(
+      `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CALENDAR_ID)}`
+        + `/events/${encodeURIComponent(bookingEventId)}`,
+      { headers: { Authorization: `Bearer ${token}` }, signal }
+    );
+    if (response.status === 404 || response.status === 410) return null;
+    if (!response.ok) {
+      const err = new Error("Não foi possível confirmar o agendamento.");
+      err.status = 502;
+      throw err;
+    }
+    const event = await response.json().catch(() => null);
+    if (!event || event.status === "cancelled") return null;
+    const match = /\(([a-z0-9-]+)\)\s*\nCliente:/.exec(String(event.description || ""));
+    const createdAtMs = Date.parse(event.created || "");
+    return {
+      procId: match ? match[1] : null,
+      createdAtMs: Number.isFinite(createdAtMs) ? createdAtMs : null,
+    };
+  }
+
+  // Atualiza o registro durável a partir de um estado reconfirmado na API
+  // (polling ou webhook). Cobrança vencida sem pagamento vira EXPIRED e
+  // nunca PAID; o agendamento não é tocado em nenhum caminho daqui.
+  async function syncPixRecordStatus(record, sanitized) {
+    if (!record || !sanitized) return record;
+    let status = sanitized.status || record.status;
+    const expiresAtMs = Date.parse(record.expiresAt || sanitized.expiresAt || "");
+    if (status !== "PAID" && Number.isFinite(expiresAtMs) && nowFn() > expiresAtMs) {
+      status = "EXPIRED";
+    }
+    if (status === record.status) return record;
+    const updated = await pixStore.update(record.referenceId, {
+      status,
+      updatedAt: new Date(nowFn()).toISOString(),
+    });
+    return updated || { ...record, status };
+  }
+
   const inFlightRequests = new Map();
   const completedRequests = new Map();
   const IDEMPOTENCY_TTL_MS = 2 * 60_000;
@@ -649,6 +781,26 @@ function createAppServer(options = {}) {
         return sendJson(req, res, 200, { ok: true, duplicate: true, id: summary.id });
       }
       pagbankWebhookSeen.set(dedupeKey, now);
+      // Pix transparente (#57): o estado reconfirmado na API atualiza o
+      // registro durável do pedido. Reentrega duplicada já retornou acima
+      // e a atualização é idempotente; o agendamento nunca é alterado.
+      const verifiedReference = verified && verified.referenceId;
+      if (pixStore && verifiedReference && verifiedReference.startsWith("pix57-")) {
+        try {
+          const record = await pixStore.getByReference(verifiedReference);
+          if (record) {
+            const chargeStatus = verified.charges && verified.charges[0]
+              ? verified.charges[0].status
+              : null;
+            await syncPixRecordStatus(record, { status: chargeStatus });
+          }
+        } catch (err) {
+          console.error(
+            "Erro ao atualizar registro Pix pelo webhook:",
+            err && err.message ? err.message : err
+          );
+        }
+      }
       console.log(
         "Webhook PagBank Sandbox processado:",
         JSON.stringify({ authenticity, notification: summary, verified })
@@ -659,6 +811,204 @@ function createAppServer(options = {}) {
         id: summary.id,
         charges: (verified || summary).charges,
       });
+    }
+
+    if (req.method === "POST" && url.pathname === "/pagbank/sandbox/pix/orders") {
+      const limit = pixCreateLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { ok: false, error: "Muitas tentativas em sequência. Aguarde alguns instantes." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      if (!pixEnabled) {
+        return sendJson(req, res, 403, { ok: false, error: "Pagamento Pix ainda não está habilitado." });
+      }
+      if (!pixStore) {
+        if (pixStoreConfigError) {
+          console.error("Store Pix mal configurada:", pixStoreConfigError.message);
+        }
+        return sendJson(req, res, 503, { ok: false, error: "Pagamento Pix indisponível no momento. Sua reserva segue válida para pagamento no salão." });
+      }
+
+      let data;
+      try {
+        data = await readJsonBody(req);
+      } catch (err) {
+        return sendJson(req, res, 400, { ok: false, error: err.message || "Payload inválido." });
+      }
+      const bookingEventId = typeof data.bookingEventId === "string" ? data.bookingEventId.trim() : "";
+      const procId = typeof data.procId === "string" ? data.procId.trim() : "";
+      const proc = PROCEDURES_CATALOG[procId];
+      const clientName = String(data.clientName || "").trim();
+      const clientEmail = String(data.clientEmail || "").trim().toLowerCase();
+      const clientTaxId = String(data.clientTaxId || "").replace(/\D/g, "");
+      if (!/^[A-Za-z0-9_-]{8,128}$/.test(bookingEventId)) {
+        return sendJson(req, res, 400, { ok: false, error: "Agendamento não identificado. Sua reserva segue válida para pagamento no salão." });
+      }
+      if (!proc || proc.available === false) {
+        return sendJson(req, res, 400, { ok: false, error: "Procedimento inválido ou indisponível no momento." });
+      }
+      if (clientName.length < 3 || clientName.length > 120) {
+        return sendJson(req, res, 400, { ok: false, error: "Informe seu nome completo." });
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)) {
+        return sendJson(req, res, 400, { ok: false, error: "Informe um e-mail válido para gerar o Pix." });
+      }
+      if (!isValidCpf(clientTaxId)) {
+        return sendJson(req, res, 400, { ok: false, error: "Informe um CPF válido para gerar o Pix." });
+      }
+
+      const referenceId = pixReferenceId(bookingEventId);
+      // Clique duplo simultâneo para a mesma reserva espera a primeira
+      // criação e recebe o mesmo pedido, sem duplicar cobrança.
+      if (pixInFlight.has(referenceId)) {
+        try {
+          const record = await pixInFlight.get(referenceId);
+          return sendJson(req, res, 200, { ok: true, duplicate: true, order: publicPixOrder(record) });
+        } catch {
+          return sendJson(req, res, 502, { ok: false, error: "Não foi possível gerar a cobrança Pix no momento. Sua reserva segue válida para pagamento no salão." });
+        }
+      }
+
+      const createPromise = (async () => {
+        const existing = await pixStore.getByReference(referenceId);
+        if (existing && existing.orderId) {
+          const synced = await syncPixRecordStatus(existing, { status: existing.status });
+          return { record: synced, duplicate: true };
+        }
+
+        const booking = await verifyPixBooking(bookingEventId);
+        if (!booking) {
+          const err = new Error("Agendamento não encontrado.");
+          err.status = 404;
+          err.publicError = "Agendamento não encontrado para gerar o Pix.";
+          throw err;
+        }
+        if (booking.procId !== proc.id) {
+          const err = new Error("Procedimento divergente do agendamento.");
+          err.status = 409;
+          err.publicError = "O procedimento não corresponde ao agendamento reservado.";
+          throw err;
+        }
+        const now = nowFn();
+        const windowStartMs = Number.isFinite(booking.createdAtMs) ? booking.createdAtMs : now;
+        const expiresAtMs = windowStartMs + PIX_PAYMENT_WINDOW_MS;
+        if (now >= expiresAtMs) {
+          const err = new Error("Janela de pagamento com desconto expirada.");
+          err.status = 410;
+          err.publicError = "A janela de 5 minutos para pagar com desconto expirou. Sua reserva segue válida para pagamento normal no salão.";
+          throw err;
+        }
+
+        const amountCents = calculatePixAmountCents(proc.price);
+        const expiresAt = new Date(expiresAtMs).toISOString();
+        const notificationUrl = String(pixEnv.PAGBANK_WEBHOOK_URL || "").trim();
+        const created = await pixCreateFn({
+          referenceId,
+          customerName: clientName,
+          customerEmail: clientEmail,
+          customerTaxId: clientTaxId,
+          itemName: `${proc.name} - Atelier Cílios`,
+          amountCents,
+          expiresAt,
+          notificationUrls: notificationUrl ? [notificationUrl] : undefined,
+        });
+        const sanitized = sanitizePixOrder(created);
+        if (!sanitized || !sanitized.orderId || !sanitized.qrCodeText) {
+          throw new Error("Resposta Pix inválida do PagBank Sandbox.");
+        }
+        const record = {
+          referenceId,
+          bookingEventId,
+          procId: proc.id,
+          orderId: sanitized.orderId,
+          status: sanitized.status || "WAITING",
+          amountCents,
+          originalAmountCents: Math.round(proc.price * 100),
+          discountPercent: PIX_DISCOUNT_PERCENT,
+          qrCodeText: sanitized.qrCodeText,
+          qrCodeImageUrl: sanitized.qrCodeImageUrl || "",
+          expiresAt: sanitized.expiresAt || expiresAt,
+          createdAt: new Date(now).toISOString(),
+          updatedAt: new Date(now).toISOString(),
+        };
+        const stored = await pixStore.create(record);
+        return { record: stored.record || record, duplicate: !stored.created };
+      })();
+      const inFlightPromise = createPromise.then((result) => result.record);
+      inFlightPromise.catch(() => {}); // quem espera trata o erro; sem rejeição solta
+      pixInFlight.set(referenceId, inFlightPromise);
+      try {
+        const { record, duplicate } = await createPromise;
+        return sendJson(req, res, duplicate ? 200 : 201, {
+          ok: true,
+          duplicate,
+          order: publicPixOrder(record),
+        });
+      } catch (err) {
+        // Nunca logar CPF, e-mail ou copia-e-cola; só a mensagem sanitizada.
+        console.error("Erro ao criar pedido Pix Sandbox:", err && err.message ? err.message : err);
+        return sendJson(req, res, err.status || 502, {
+          ok: false,
+          error: err.publicError
+            || "Não foi possível gerar a cobrança Pix no momento. Sua reserva segue válida para pagamento no salão.",
+        });
+      } finally {
+        pixInFlight.delete(referenceId);
+      }
+    }
+
+    if (req.method === "GET" && url.pathname.startsWith("/pagbank/sandbox/pix/orders/")) {
+      const limit = pixStatusLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { ok: false, error: "Muitas consultas em sequência. Aguarde alguns instantes." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      if (!pixEnabled) {
+        return sendJson(req, res, 403, { ok: false, error: "Pagamento Pix ainda não está habilitado." });
+      }
+      if (!pixStore) {
+        return sendJson(req, res, 503, { ok: false, error: "Pagamento Pix indisponível no momento." });
+      }
+      let orderId;
+      try {
+        orderId = decodeURIComponent(url.pathname.slice("/pagbank/sandbox/pix/orders/".length));
+      } catch {
+        return sendJson(req, res, 400, { ok: false, error: "Identificador de pedido Pix inválido." });
+      }
+      if (!ORDER_ID_PATTERN.test(orderId)) {
+        return sendJson(req, res, 400, { ok: false, error: "Identificador de pedido Pix inválido." });
+      }
+      try {
+        // Polling sanitizado: o estado vem sempre reconfirmado na API,
+        // nunca do navegador. Expirado sem pagamento vira EXPIRED e a
+        // reserva permanece válida para pagamento presencial.
+        const sanitized = sanitizePixOrder(await pixGetFn(orderId));
+        if (!sanitized || sanitized.orderId !== orderId) {
+          return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do Pix." });
+        }
+        let record = sanitized.referenceId
+          ? await pixStore.getByReference(sanitized.referenceId)
+          : null;
+        if (!record) record = await pixStore.getByOrderId(orderId);
+        if (record) {
+          record = await syncPixRecordStatus(record, sanitized);
+          return sendJson(req, res, 200, { ok: true, order: publicPixOrder(record) });
+        }
+        const expiresAtMs = Date.parse(sanitized.expiresAt || "");
+        const status = sanitized.status !== "PAID"
+          && Number.isFinite(expiresAtMs) && nowFn() > expiresAtMs
+          ? "EXPIRED"
+          : sanitized.status;
+        return sendJson(req, res, 200, {
+          ok: true,
+          order: publicPixOrder({ ...sanitized, status }),
+        });
+      } catch (err) {
+        console.error("Erro ao consultar pedido Pix Sandbox:", err && err.message ? err.message : err);
+        return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do Pix." });
+      }
     }
 
     if (req.method === "GET" && url.pathname === "/freebusy") {
@@ -826,8 +1176,13 @@ if (require.main === module) {
 }
 
 module.exports = {
+  PIX_DISCOUNT_PERCENT,
+  PIX_PAYMENT_WINDOW_MS,
   PROCEDURES_CATALOG,
+  calculatePixAmountCents,
   createAppServer,
+  isValidCpf,
+  pixReferenceId,
   createRateLimiter,
   getAllowedOrigins,
   hasBusyOverlap,
