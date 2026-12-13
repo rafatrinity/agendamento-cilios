@@ -17,6 +17,10 @@ const {
   verifyWebhookChallenge,
   verifyWebhookSignature,
 } = require("./whatsapp-webhook");
+const {
+  createConfiguredCommandStore,
+  createWhatsAppCommandService,
+} = require("./whatsapp-commands");
 const CALENDAR_ID = process.env.CALENDAR_ID || "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com";
 const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ";
 const TIME_ZONE = "America/Sao_Paulo";
@@ -629,12 +633,28 @@ function createAppServer(options = {}) {
   // META_WEBHOOK_VERIFY_TOKEN/META_APP_SECRET (configuração manual no
   // app da Meta, ver README); só números autorizados recebem resposta.
   const whatsappWebhookEnv = options.whatsappWebhookEnv || process.env;
+  // Comandos em linguagem natural (#69/#70): parser determinístico com
+  // confirmação obrigatória, estado/auditoria/dedupe persistentes no
+  // Firestore. Sem Firestore, o serviço responde que ainda não está
+  // ativo e nada é alterado. Handler injetado (testes) tem prioridade.
+  const whatsappCommandService = options.whatsappCommandService
+    || createWhatsAppCommandService({
+      catalogService,
+      store: options.whatsappCommandStore !== undefined
+        ? options.whatsappCommandStore
+        : createConfiguredCommandStore(
+          options.whatsappCommandEnv || process.env, { fetchImpl }
+        ),
+      env: options.whatsappCommandEnv || process.env,
+      nowFn,
+    });
   const whatsappWebhookProcessor = options.whatsappWebhookProcessor
     || createWhatsAppWebhookProcessor({
       env: whatsappWebhookEnv,
       fetchImpl,
       nowFn,
-      onCommand: options.whatsappCommandHandler,
+      onCommand: options.whatsappCommandHandler
+        || ((message) => whatsappCommandService.handleMessage(message)),
     });
   // Limite só para mensagens já autenticadas (assinatura válida):
   // statuses da Meta e requisições sem assinatura não consomem cota.

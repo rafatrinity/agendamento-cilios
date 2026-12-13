@@ -45,6 +45,7 @@ function normalizeProcedure(raw) {
     ? Number(raw.durationMin)
     : base.durationMin;
   const blockedUntilMs = raw.blockedUntil ? Date.parse(raw.blockedUntil) : NaN;
+  const promoUntilMs = raw.promoUntil ? Date.parse(raw.promoUntil) : NaN;
   return {
     ...base,
     name: typeof raw.name === "string" && raw.name.replace(/[<>"'`]/g, "").trim()
@@ -54,6 +55,7 @@ function normalizeProcedure(raw) {
     originalPrice,
     available: typeof raw.available === "boolean" ? raw.available : base.available,
     blockedUntil: Number.isFinite(blockedUntilMs) ? new Date(blockedUntilMs).toISOString() : null,
+    promoUntil: Number.isFinite(promoUntilMs) ? new Date(promoUntilMs).toISOString() : null,
     durationMin,
     durationLabel: `${Math.floor(durationMin / 60)}h${String(durationMin % 60).padStart(2, "0")}`,
   };
@@ -67,8 +69,21 @@ function isEffectivelyAvailable(proc, nowMs = Date.now()) {
   return true;
 }
 
+// Aplica os vencimentos automáticos: bloqueio temporário vencido volta
+// a ficar disponível e promoção vencida volta ao preço cheio, sem
+// ninguém precisar mexer (comandos da #69 gravam blockedUntil/promoUntil).
 function withEffectiveAvailability(procedures, nowMs = Date.now()) {
-  return procedures.map((proc) => ({ ...proc, available: isEffectivelyAvailable(proc, nowMs) }));
+  return procedures.map((proc) => {
+    const effective = { ...proc, available: isEffectivelyAvailable(proc, nowMs) };
+    if (effective.promoUntil && Date.parse(effective.promoUntil) <= nowMs) {
+      if (effective.originalPrice && effective.originalPrice > effective.price) {
+        effective.price = effective.originalPrice;
+      }
+      effective.originalPrice = null;
+      effective.promoUntil = null;
+    }
+    return effective;
+  });
 }
 
 function catalogMap(procedures) {
@@ -135,7 +150,23 @@ function createCatalogService(options = {}) {
     return { procedures: withEffectiveAvailability(procedures, nowFn()), source };
   }
 
-  return { getCatalog };
+  // Escrita dos comandos de WhatsApp (#69): atualiza um procedimento no
+  // Firestore e invalida o cache para o site refletir na próxima leitura.
+  // Sem store (Firestore não configurado), retorna null e nada muda.
+  async function updateProcedure(id, patch) {
+    if (!store || typeof store.update !== "function") return null;
+    const updated = await store.update(id, patch);
+    if (!updated) return null;
+    cache = null;
+    if (lastKnown) {
+      lastKnown = lastKnown.map((proc) => (proc.id === id
+        ? normalizeProcedure({ ...proc, ...patch, id }) || proc
+        : proc));
+    }
+    return updated;
+  }
+
+  return { getCatalog, updateProcedure, hasStore: Boolean(store) };
 }
 
 function encodeFields(record) {
@@ -269,6 +300,8 @@ function createConfiguredCatalogService(env = process.env, options = {}) {
 
 module.exports = {
   STATIC_CATALOG,
+  decodeFields,
+  encodeFields,
   catalogMap,
   createCatalogService,
   createConfiguredCatalogService,

@@ -1986,3 +1986,184 @@ test("WhatsApp webhook: limite só consome mensagem autenticada e aceita número
     }
   );
 });
+
+// --- Comandos pelo WhatsApp (issues #69/#70) ---
+const {
+  createMemoryCommandStore,
+  createWhatsAppCommandService,
+  parseCommand,
+} = require("./whatsapp-commands");
+
+function makeCommandHarness() {
+  const docs = new Map(STATIC_CATALOG.map((proc) => [proc.id, { ...proc }]));
+  const catalogStore = {
+    async list() { return [...docs.values()].map((doc) => ({ ...doc })); },
+    async create(proc) { if (!docs.has(proc.id)) docs.set(proc.id, { ...proc }); return true; },
+    async update(id, patch) {
+      if (!docs.has(id)) return null;
+      docs.set(id, { ...docs.get(id), ...patch });
+      return { ...docs.get(id) };
+    },
+  };
+  let now = FIXED_NOW;
+  const catalogService = createCatalogService({
+    store: catalogStore, cacheTtlMs: 0, nowFn: () => now,
+  });
+  const store = createMemoryCommandStore();
+  const service = createWhatsAppCommandService({
+    catalogService, store, env: {}, nowFn: () => now,
+  });
+  let seq = 0;
+  const say = (text, from = "5521973844875") => service.handleMessage({
+    id: `wamid.cmd-${seq += 1}`, from, type: "text", text,
+  });
+  return { docs, store, service, say, advance: (ms) => { now += ms; } };
+}
+
+test("comandos WhatsApp: parser entende os exemplos da issue e pede esclarecimento no ambíguo", () => {
+  assert.deepEqual(parseCommand("volume brasileiro agora é 120", FIXED_NOW),
+    { kind: "price", procedureId: "volume-brasileiro", price: 120 });
+  assert.equal(parseCommand("manutenção do brasileiro 90", FIXED_NOW).procedureId,
+    "manutencao-brasileiro");
+  assert.equal(parseCommand("desbloqueia o fio a fio", FIXED_NOW).kind, "unblock");
+  const block = parseCommand(
+    "acabou o material, deixa o volume brasileiro bloqueado por três dias", FIXED_NOW
+  );
+  assert.equal(block.kind, "block");
+  assert.equal(block.days, 3);
+  const promo = parseCommand("Black Friday: russo 150 até domingo", FIXED_NOW);
+  assert.equal(promo.kind, "promo");
+  assert.equal(promo.price, 150);
+  assert.ok(Date.parse(promo.promoUntil) > FIXED_NOW);
+  assert.equal(parseCommand("quais são os preços?", FIXED_NOW).kind, "query");
+  assert.equal(parseCommand("desfaz", FIXED_NOW).kind, "undo");
+  assert.equal(parseCommand("muda o preço aí", FIXED_NOW).kind, "clarify");
+  assert.equal(parseCommand("brasileiro e russo 120", FIXED_NOW).kind, "clarify");
+});
+
+test("comandos WhatsApp: conversa completa de preço só aplica após o sim, com auditoria", async () => {
+  const { docs, store, say } = makeCommandHarness();
+  const ask = await say("volume brasileiro agora é 120");
+  assert.match(ask, /Entendi: Volume Brasileiro de R\$ 130 para R\$ 120\. Confirma\?/);
+  assert.equal(docs.get("volume-brasileiro").price, 130); // nada antes do sim
+  const done = await say("sim");
+  assert.match(done, /Pronto! Volume Brasileiro agora é R\$ 120/);
+  assert.equal(docs.get("volume-brasileiro").price, 120);
+  assert.equal(store.audits.length, 1);
+  assert.equal(store.audits[0].who, "***4875");
+  assert.match(store.audits[0].beforeJson, /"price":130/);
+  assert.match(store.audits[0].afterJson, /"price":120/);
+});
+
+test("comandos WhatsApp: não cancela, confirmação vencida não aplica, desfaz volta", async () => {
+  const { docs, say, advance } = makeCommandHarness();
+  await say("russo agora é 200");
+  assert.match(await say("não"), /cancelei/);
+  assert.equal(docs.get("volume-russo").price, 180);
+
+  await say("russo agora é 200");
+  advance(11 * 60_000); // confirmação expira em 10 min
+  assert.match(await say("sim"), /nenhuma alteração esperando/);
+  assert.equal(docs.get("volume-russo").price, 180);
+
+  await say("russo agora é 200");
+  await say("sim");
+  assert.equal(docs.get("volume-russo").price, 200);
+  assert.match(await say("desfaz"), /desfazer a última alteração/);
+  assert.match(await say("sim"), /Desfiz/);
+  assert.equal(docs.get("volume-russo").price, 180);
+});
+
+test("comandos WhatsApp: promoção com validade, bloqueio temporário e desbloqueio", async () => {
+  const { docs, say } = makeCommandHarness();
+  assert.match(await say("promoção: russo 150 até domingo"), /promoção do Volume Russo/);
+  await say("sim");
+  assert.equal(docs.get("volume-russo").price, 150);
+  assert.equal(docs.get("volume-russo").originalPrice, 230);
+  assert.ok(docs.get("volume-russo").promoUntil);
+
+  assert.match(await say("bloqueia o brasileiro por 3 dias"), /bloquear Volume Brasileiro por 3 dias/);
+  await say("sim");
+  assert.ok(Date.parse(docs.get("volume-brasileiro").blockedUntil) > FIXED_NOW);
+
+  assert.match(await say("chegou material, desbloqueia o egípcio"), /desbloquear Volume Egípcio/);
+  await say("sim");
+  assert.equal(docs.get("volume-egipcio").available, true);
+});
+
+test("comandos WhatsApp: consulta lista preços e limites recusam sem aplicar", async () => {
+  const { docs, say } = makeCommandHarness();
+  const list = await say("quais são os preços?");
+  assert.match(list, /Volume Brasileiro: R\$ 130/);
+  assert.match(list, /Fio a Fio Clássico: R\$ 150.*indisponível/);
+
+  assert.match(await say("brasileiro agora é 10"), /precisa ficar entre R\$ 30 e R\$ 1000/);
+  assert.match(await say("promoção: russo 50"), /desconto é maior/);
+  assert.equal(docs.get("volume-brasileiro").price, 130);
+  assert.equal(docs.get("volume-russo").price, 180);
+});
+
+test("comandos WhatsApp: reentrega da mesma mensagem não repete comando nem resposta", async () => {
+  const { service } = makeCommandHarness();
+  const message = {
+    id: "wamid.reentrega", from: "5521973844875", type: "text",
+    text: "brasileiro agora é 120",
+  };
+  assert.match(await service.handleMessage(message), /Confirma\?/);
+  assert.equal(await service.handleMessage(message), null);
+});
+
+test("comandos WhatsApp: conversa pelo webhook altera o catálogo após confirmação", async () => {
+  const sent = [];
+  const fetchMock = async (url, options) => {
+    sent.push(JSON.parse(options.body));
+    return { ok: true, status: 200, async text() { return "{}"; } };
+  };
+  const { docs, store } = makeCommandHarness();
+  const catalogService = createCatalogService({
+    store: {
+      async list() { return [...docs.values()].map((doc) => ({ ...doc })); },
+      async create() { return true; },
+      async update(id, patch) {
+        docs.set(id, { ...docs.get(id), ...patch });
+        return { ...docs.get(id) };
+      },
+    },
+    cacheTtlMs: 0,
+    nowFn: () => FIXED_NOW,
+  });
+  await withServer(
+    {
+      whatsappWebhookEnv: WHATSAPP_WEBHOOK_ENV,
+      fetchImpl: fetchMock,
+      catalogService,
+      whatsappCommandStore: store,
+      whatsappCommandEnv: {},
+    },
+    async (baseUrl) => {
+      const ask = await postWhatsAppWebhook(
+        baseUrl,
+        whatsappIncomingPayload({ id: "wamid.conv-1", text: "volume brasileiro agora é 120" })
+      );
+      assert.equal(ask.status, 200);
+      assert.match(sent[0].text.body, /Confirma\? Responda sim ou não/);
+      assert.equal(docs.get("volume-brasileiro").price, 130);
+
+      const confirm = await postWhatsAppWebhook(
+        baseUrl, whatsappIncomingPayload({ id: "wamid.conv-2", text: "sim" })
+      );
+      assert.equal(confirm.status, 200);
+      assert.match(sent[1].text.body, /Pronto! Volume Brasileiro agora é R\$ 120/);
+      assert.equal(docs.get("volume-brasileiro").price, 120);
+
+      // Terceiro não comanda nada.
+      const third = await postWhatsAppWebhook(
+        baseUrl,
+        whatsappIncomingPayload({ from: "5521999998888", id: "wamid.conv-3", text: "brasileiro 50" })
+      );
+      assert.equal(third.status, 200);
+      assert.equal(sent.length, 2);
+      assert.equal(docs.get("volume-brasileiro").price, 120);
+    }
+  );
+});

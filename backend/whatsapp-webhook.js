@@ -271,7 +271,11 @@ function createWhatsAppWebhookProcessor(options = {}) {
       if (onCommand) {
         try {
           const commandReply = await onCommand(message);
-          if (typeof commandReply === "string" && commandReply.trim()) {
+          if (commandReply === null) {
+            // Comando já tratado (dedupe persistente da #69): não
+            // responder de novo à reentrega da Meta.
+            replyText = null;
+          } else if (typeof commandReply === "string" && commandReply.trim()) {
             replyText = commandReply.trim().slice(0, 4096);
           }
         } catch (error) {
@@ -283,7 +287,9 @@ function createWhatsAppWebhookProcessor(options = {}) {
             + "processar agora. Tente de novo em instantes, por favor.";
         }
       }
-      const replyStatus = await sendTextReply(message.from, replyText, message.id);
+      const replyStatus = replyText
+        ? await sendTextReply(message.from, replyText, message.id)
+        : "skipped_duplicate";
       results.push({ id: message.id, status: "processed", replyStatus });
     }
     return results;
