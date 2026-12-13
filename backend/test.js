@@ -2041,6 +2041,38 @@ test("comandos WhatsApp: parser entende os exemplos da issue e pede esclarecimen
   assert.equal(parseCommand("brasileiro e russo 120", FIXED_NOW).kind, "clarify");
 });
 
+test("guia da Amanda: todos os exemplos do texto pronto são entendidos pelo parser", () => {
+  // Espelha docs/guia-comandos-whatsapp-amanda.md (#75): nenhum
+  // comando inventado no guia; se um exemplo mudar lá, mudar aqui.
+  const expected = [
+    ["quais são os preços?", "query", null],
+    ["o que está disponível?", "query", null],
+    ["volume brasileiro agora é 120", "price", "volume-brasileiro"],
+    ["manutenção do brasileiro 90", "price", "manutencao-brasileiro"],
+    ["promoção: russo 150 até domingo", "promo", "volume-russo"],
+    ["20% de desconto no brasileiro até dia 30/12", "promo", "volume-brasileiro"],
+    ["encerra a promoção do brasileiro", "end_promo", "volume-brasileiro"],
+    ["acabou o material, bloqueia o brasileiro por 3 dias", "block", "volume-brasileiro"],
+    ["chegou material, desbloqueia o fio a fio", "unblock", "fio-a-fio"],
+    ["desfaz", "undo", null],
+    ["ajuda", "help", null],
+    ["sim", "confirm", null],
+    ["não", "cancel", null],
+  ];
+  for (const [example, kind, procedureId] of expected) {
+    const command = parseCommand(example, FIXED_NOW);
+    assert.equal(command.kind, kind, `"${example}" deveria ser ${kind}`);
+    if (procedureId) assert.equal(command.procedureId, procedureId, example);
+  }
+  const percent = parseCommand("20% de desconto no brasileiro até dia 30/12", FIXED_NOW);
+  assert.equal(percent.percent, 20);
+  assert.ok(Date.parse(percent.promoUntil) > FIXED_NOW);
+  const block = parseCommand(
+    "acabou o material, bloqueia o brasileiro por 3 dias", FIXED_NOW
+  );
+  assert.equal(block.days, 3);
+});
+
 test("comandos WhatsApp: conversa completa de preço só aplica após o sim, com auditoria", async () => {
   const { docs, store, say } = makeCommandHarness();
   const ask = await say("volume brasileiro agora é 120");
