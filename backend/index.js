@@ -58,14 +58,14 @@ const DEFAULT_ALLOWED_ORIGINS = [
 ];
 
 const PROCEDURES_CATALOG = Object.freeze({
-  "fio-a-fio": { id: "fio-a-fio", name: "Fio a Fio Clássico", price: 150, durationMin: 90 },
-  "volume-brasileiro": { id: "volume-brasileiro", name: "Volume Brasileiro", price: 180, durationMin: 120 },
-  "volume-egipcio": { id: "volume-egipcio", name: "Volume Egípcio", price: 200, durationMin: 120 },
-  "volume-russo": { id: "volume-russo", name: "Volume Russo", price: 230, durationMin: 150 },
-  "manutencao-fio-a-fio": { id: "manutencao-fio-a-fio", name: "Manutenção Fio a Fio", price: 100, durationMin: 60 },
-  "manutencao-brasileiro": { id: "manutencao-brasileiro", name: "Manutenção Volume Brasileiro", price: 120, durationMin: 60 },
-  "manutencao-egipcio": { id: "manutencao-egipcio", name: "Manutenção Volume Egípcio", price: 135, durationMin: 75 },
-  "manutencao-russo": { id: "manutencao-russo", name: "Manutenção Volume Russo", price: 150, durationMin: 90 },
+  "volume-brasileiro": { id: "volume-brasileiro", name: "Volume Brasileiro", price: 130, originalPrice: 180, available: true, durationMin: 120 },
+  "volume-russo": { id: "volume-russo", name: "Volume Russo", price: 180, originalPrice: 230, available: true, durationMin: 150 },
+  "fio-a-fio": { id: "fio-a-fio", name: "Fio a Fio Clássico", price: 150, available: false, durationMin: 90 },
+  "volume-egipcio": { id: "volume-egipcio", name: "Volume Egípcio", price: 200, available: false, durationMin: 120 },
+  "manutencao-brasileiro": { id: "manutencao-brasileiro", name: "Manutenção Volume Brasileiro", price: 100, originalPrice: 120, available: true, durationMin: 60 },
+  "manutencao-russo": { id: "manutencao-russo", name: "Manutenção Volume Russo", price: 130, originalPrice: 150, available: true, durationMin: 90 },
+  "manutencao-fio-a-fio": { id: "manutencao-fio-a-fio", name: "Manutenção Fio a Fio", price: 100, available: false, durationMin: 60 },
+  "manutencao-egipcio": { id: "manutencao-egipcio", name: "Manutenção Volume Egípcio", price: 135, available: false, durationMin: 75 },
 });
 
 function getAllowedOrigins() {
@@ -185,6 +185,9 @@ function validateAndResolveBooking(data, nowMs = Date.now()) {
   const proc = PROCEDURES_CATALOG[procId];
   if (!proc) {
     return { ok: false, status: 400, error: "Procedimento inválido ou não encontrado no catálogo." };
+  }
+  if (proc.available === false) {
+    return { ok: false, status: 400, error: "Procedimento indisponível no momento." };
   }
 
   const dateIso = typeof data.dateIso === "string" ? data.dateIso.trim() : "";

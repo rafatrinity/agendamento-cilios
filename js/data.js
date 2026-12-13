@@ -11,26 +11,42 @@ export const CONFIG = {
 
 export const PROCEDURES = [
   {
+    id: "volume-brasileiro",
+    name: "Volume Brasileiro",
+    category: "natural",
+    badge: "Favorito",
+    price: 130,
+    originalPrice: 180,
+    available: true,
+    durationMin: 120,
+    durationLabel: "2h00",
+    description: "Fios em formato Y que entregam preenchimento leve, maciez e excelente retenção.",
+    image: "images/volume-brasileiro.jpg"
+  },
+  {
+    id: "volume-russo",
+    name: "Volume Russo",
+    category: "volume",
+    badge: "Máximo Volume",
+    price: 180,
+    originalPrice: 230,
+    available: true,
+    durationMin: 150,
+    durationLabel: "2h30",
+    description: "Fans artesanais de alta densidade para cílios encorpados, linha bem definida e visual glamouroso.",
+    image: "images/volume-russo.jpg"
+  },
+  {
     id: "fio-a-fio",
     name: "Fio a Fio Clássico",
     category: "natural",
     badge: "Mais Natural",
     price: 150,
+    available: false,
     durationMin: 90,
     durationLabel: "1h30",
     description: "Um fio sintético ultrafino aplicado sobre cada fio natural. Efeito rímel elegante para o dia a dia.",
     image: "images/fio-a-fio-classico.jpg"
-  },
-  {
-    id: "volume-brasileiro",
-    name: "Volume Brasileiro",
-    category: "natural",
-    badge: "Favorito",
-    price: 180,
-    durationMin: 120,
-    durationLabel: "2h00",
-    description: "Fios em formato Y que entregam preenchimento leve, maciez e excelente retenção.",
-    image: "images/volume-brasileiro.jpg"
   },
   {
     id: "volume-egipcio",
@@ -38,20 +54,36 @@ export const PROCEDURES = [
     category: "volume",
     badge: "Efeito Pluma",
     price: 200,
+    available: false,
     durationMin: 120,
     durationLabel: "2h00",
     description: "Fios tecnológicos em W (3D) para um olhar marcante, texturizado e com acabamento aveludado.",
     image: "images/volume-egipcio.jpg"
   },
   {
-    id: "volume-russo",
-    name: "Volume Russo",
-    category: "volume",
-    badge: "Máximo Volume",
-    price: 230,
-    durationMin: 150,
-    durationLabel: "2h30",
-    description: "Fans artesanais de alta densidade para cílios encorpados, linha bem definida e visual glamouroso.",
+    id: "manutencao-brasileiro",
+    name: "Manutenção Volume Brasileiro",
+    category: "manutencao",
+    badge: "Retoque 15–21d",
+    price: 100,
+    originalPrice: 120,
+    available: true,
+    durationMin: 60,
+    durationLabel: "1h00",
+    description: "Retoque para preencher as falhas do ciclo natural e preservar a maciez e a definição em Y.",
+    image: "images/volume-brasileiro.jpg"
+  },
+  {
+    id: "manutencao-russo",
+    name: "Manutenção Volume Russo",
+    category: "manutencao",
+    badge: "Retoque 15–21d",
+    price: 130,
+    originalPrice: 150,
+    available: true,
+    durationMin: 90,
+    durationLabel: "1h30",
+    description: "Reposição dos fans artesanais para recuperar a densidade e o volume marcante dentro do prazo de retoque.",
     image: "images/volume-russo.jpg"
   },
   {
@@ -60,21 +92,11 @@ export const PROCEDURES = [
     category: "manutencao",
     badge: "Retoque 15–21d",
     price: 100,
+    available: false,
     durationMin: 60,
     durationLabel: "1h00",
     description: "Reposição dos fios que caíram naturalmente entre 15 e 21 dias, mantendo o efeito clássico alinhado.",
     image: "images/fio-a-fio-classico.jpg"
-  },
-  {
-    id: "manutencao-brasileiro",
-    name: "Manutenção Volume Brasileiro",
-    category: "manutencao",
-    badge: "Retoque 15–21d",
-    price: 120,
-    durationMin: 60,
-    durationLabel: "1h00",
-    description: "Retoque para preencher as falhas do ciclo natural e preservar a maciez e a definição em Y.",
-    image: "images/volume-brasileiro.jpg"
   },
   {
     id: "manutencao-egipcio",
@@ -82,21 +104,11 @@ export const PROCEDURES = [
     category: "manutencao",
     badge: "Retoque 15–21d",
     price: 135,
+    available: false,
     durationMin: 75,
     durationLabel: "1h15",
     description: "Manutenção dos fios em W (3D) para devolver a textura leve e o efeito pluma sem refazer do zero.",
     image: "images/volume-egipcio.jpg"
-  },
-  {
-    id: "manutencao-russo",
-    name: "Manutenção Volume Russo",
-    category: "manutencao",
-    badge: "Retoque 15–21d",
-    price: 150,
-    durationMin: 90,
-    durationLabel: "1h30",
-    description: "Reposição dos fans artesanais para recuperar a densidade e o volume marcante dentro do prazo de retoque.",
-    image: "images/volume-russo.jpg"
   }
 ];
 

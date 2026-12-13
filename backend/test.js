@@ -54,13 +54,13 @@ test("deriva nome, preço e duração do catálogo do servidor ignorando valores
   assert.equal(result.ok, true);
   assert.equal(result.booking.procName, PROCEDURES_CATALOG["volume-russo"].name);
   assert.equal(result.booking.durationMin, 150);
-  assert.equal(result.booking.priceFormatted, "R$ 230,00");
+  assert.equal(result.booking.priceFormatted, "R$ 180,00");
 });
 
 test("intake mínimo aceita sensibilidade e remoção e limita observações", () => {
   const result = validateAndResolveBooking(
     {
-      procId: "fio-a-fio",
+      procId: "volume-brasileiro",
       dateIso: "2026-12-11",
       time: "10:00",
       clientName: "Maria Silva",
@@ -81,7 +81,7 @@ test("intake mínimo aceita sensibilidade e remoção e limita observações", (
 test("intake sanitiza respostas fora das opções e trunca observações acima de 300 caracteres", () => {
   const result = validateAndResolveBooking(
     {
-      procId: "fio-a-fio",
+      procId: "volume-brasileiro",
       dateIso: "2026-12-11",
       time: "10:00",
       clientName: "Maria Silva",
@@ -103,10 +103,10 @@ test("intake sanitiza respostas fora das opções e trunca observações acima d
 test("rejeita procedimento inexistente, data inválida, passado, domingo e pós-fechamento", () => {
   const cases = [
     { procId: "inexistente", dateIso: "2026-12-11", time: "10:00" },
-    { procId: "fio-a-fio", dateIso: "2026-02-30", time: "10:00" },
-    { procId: "fio-a-fio", dateIso: "2026-12-10", time: "10:00" }, // passado
-    { procId: "fio-a-fio", dateIso: "2026-12-13", time: "10:00" }, // domingo
-    { procId: "fio-a-fio", dateIso: "2026-12-11", time: "08:30" }, // antes das 09:00
+    { procId: "volume-brasileiro", dateIso: "2026-02-30", time: "10:00" },
+    { procId: "volume-brasileiro", dateIso: "2026-12-10", time: "10:00" }, // passado
+    { procId: "volume-brasileiro", dateIso: "2026-12-13", time: "10:00" }, // domingo
+    { procId: "volume-brasileiro", dateIso: "2026-12-11", time: "08:30" }, // antes das 09:00
     { procId: "volume-russo", dateIso: "2026-12-11", time: "17:30" }, // 17:30 + 2h30 = 20:00 > 19:00
   ];
 
@@ -161,7 +161,7 @@ test("POST /book reconsulta freeBusy e retorna 409 quando horário está ocupado
         Origin: "https://rafatrinity.github.io",
       },
       body: JSON.stringify({
-        procId: "fio-a-fio",
+        procId: "volume-brasileiro",
         dateIso: "2026-12-11",
         time: "10:30",
         clientName: "Maria Silva",
@@ -206,7 +206,7 @@ test("POST /book cria evento com dados do catálogo e evita duplicação no reen
   await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
     const payload = {
       requestId: "req-abc-123",
-      procId: "volume-egipcio",
+      procId: "volume-brasileiro",
       durationMin: 5, // tentativa de adulteração
       priceFormatted: "R$ 0,01",
       dateIso: "2026-12-12",
@@ -227,8 +227,8 @@ test("POST /book cria evento com dados do catálogo e evita duplicação no reen
     const firstJson = await first.json();
     assert.equal(firstJson.ok, true);
     assert.equal(firstJson.eventId, "evt-123");
-    assert.match(capturedEventBody.summary, /^Volume Egípcio - Ana Paula$/);
-    assert.match(capturedEventBody.description, /R\$ 200,00/);
+    assert.match(capturedEventBody.summary, /^Volume Brasileiro - Ana Paula$/);
+    assert.match(capturedEventBody.description, /R\$ 130,00/);
     assert.doesNotMatch(capturedEventBody.description, /Primeira vez\/manutenção/);
     assert.match(capturedEventBody.description, /Sensibilidade\/alergia conhecida: Sim/);
     assert.match(capturedEventBody.description, /Remoção de extensão: Não/);
@@ -296,7 +296,7 @@ test("POST /book bloqueia criação quando freeBusy retorna calendário ausente 
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        procId: "fio-a-fio",
+        procId: "volume-brasileiro",
         dateIso: "2026-12-11",
         time: "10:30",
         clientName: "Maria Silva",
@@ -340,7 +340,7 @@ test("POST /book rejeita com 409 quando o mesmo requestId é reutilizado com dad
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         requestId: "req-reused-1",
-        procId: "fio-a-fio",
+        procId: "volume-brasileiro",
         dateIso: "2026-12-12",
         time: "09:00",
         clientName: "Ana Paula",
@@ -383,7 +383,7 @@ function freeBusyResponse(busy = []) {
 function validBookingPayload(overrides = {}) {
   return {
     requestId: "req-test-30",
-    procId: "fio-a-fio",
+    procId: "volume-brasileiro",
     dateIso: "2026-12-11",
     time: "10:30",
     clientName: "Maria Silva",
@@ -409,23 +409,35 @@ test("catálogo do servidor contém preço e duração esperados para todos os p
       ])
     ),
     {
+      "volume-brasileiro": [130, 120],
+      "volume-russo": [180, 150],
       "fio-a-fio": [150, 90],
-      "volume-brasileiro": [180, 120],
       "volume-egipcio": [200, 120],
-      "volume-russo": [230, 150],
+      "manutencao-brasileiro": [100, 60],
+      "manutencao-russo": [130, 90],
       "manutencao-fio-a-fio": [100, 60],
-      "manutencao-brasileiro": [120, 60],
       "manutencao-egipcio": [135, 75],
-      "manutencao-russo": [150, 90],
     }
   );
+});
+
+test("rejeita procedimentos indisponíveis no momento", () => {
+  for (const procId of ["fio-a-fio", "volume-egipcio", "manutencao-fio-a-fio", "manutencao-egipcio"]) {
+    const res = validateAndResolveBooking(
+      { procId, dateIso: "2026-12-11", time: "10:00", clientName: "Maria Silva", clientPhone: "21999998888" },
+      FIXED_NOW
+    );
+    assert.equal(res.ok, false, procId);
+    assert.equal(res.status, 400);
+    assert.match(res.error, /indisponível/i);
+  }
 });
 
 test("regras de passado respeitam America/Sao_Paulo na virada do dia em UTC", () => {
   // 02:30 UTC de 11/12 ainda é 23:30 de 10/12 em São Paulo.
   const nowMs = Date.parse("2026-12-11T02:30:00Z");
   const payload = {
-    procId: "fio-a-fio",
+    procId: "volume-brasileiro",
     clientName: "Maria Silva",
     clientPhone: "21999998888",
   };
@@ -554,7 +566,7 @@ test("notificação vai só à profissional com os 7 parâmetros do template", a
       call.template.components[0].parameters.map((param) => param.text),
       [
         "Maria Silva",
-        PROCEDURES_CATALOG["fio-a-fio"].name,
+        PROCEDURES_CATALOG["volume-brasileiro"].name,
         "11/12/2026",
         "10:30",
         "5521999998888",
@@ -689,7 +701,7 @@ test("reenvio simultâneo com o mesmo requestId cria no máximo um evento", asyn
 
 test("valida celular brasileiro com DDD e normaliza o código do país", () => {
   const base = {
-    procId: "fio-a-fio", dateIso: "2026-12-11", time: "14:00",
+    procId: "volume-brasileiro", dateIso: "2026-12-11", time: "14:00",
     clientName: "Maria Silva",
   };
   const national = validateAndResolveBooking({ ...base, clientPhone: "(21) 99999-8888" }, FIXED_NOW);
@@ -702,7 +714,7 @@ test("valida celular brasileiro com DDD e normaliza o código do país", () => {
 
 test("rejeita telefone fixo, celular sem DDD e número móvel inválido para WhatsApp", () => {
   const base = {
-    procId: "fio-a-fio", dateIso: "2026-12-11", time: "14:00",
+    procId: "volume-brasileiro", dateIso: "2026-12-11", time: "14:00",
     clientName: "Maria Silva",
   };
   for (const clientPhone of ["2133334444", "999998888", "2199998888", "00999998888"]) {
@@ -712,7 +724,7 @@ test("rejeita telefone fixo, celular sem DDD e número móvel inválido para Wha
 
 test("telefone é sempre obrigatório e campos legados de canal são ignorados", () => {
   const base = {
-    procId: "fio-a-fio", dateIso: "2026-12-11", time: "14:00",
+    procId: "volume-brasileiro", dateIso: "2026-12-11", time: "14:00",
     clientName: "Maria Silva", notificationPreference: "email",
     clientEmail: "maria@example.com",
   };
@@ -730,22 +742,22 @@ test("backend aplica janela de 30 dias e antecedência mínima sem pausa fixa", 
   };
 
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "fio-a-fio", dateIso: "2027-01-09", time: "09:00",
+    ...base, procId: "volume-brasileiro", dateIso: "2027-01-09", time: "09:00",
   }, FIXED_NOW).ok, true);
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "fio-a-fio", dateIso: "2027-01-11", time: "09:00",
+    ...base, procId: "volume-brasileiro", dateIso: "2027-01-11", time: "09:00",
   }, FIXED_NOW).ok, false);
 
   const oneHourBefore = Date.parse("2026-12-11T08:00:00-03:00");
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "manutencao-fio-a-fio", dateIso: "2026-12-11", time: "09:00",
+    ...base, procId: "manutencao-brasileiro", dateIso: "2026-12-11", time: "09:00",
   }, oneHourBefore).ok, true);
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "manutencao-fio-a-fio", dateIso: "2026-12-11", time: "09:00",
+    ...base, procId: "manutencao-brasileiro", dateIso: "2026-12-11", time: "09:00",
   }, oneHourBefore + 60_000).ok, false);
 
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "fio-a-fio", dateIso: "2026-12-11", time: "10:30",
+    ...base, procId: "volume-brasileiro", dateIso: "2026-12-11", time: "10:30",
   }, FIXED_NOW).ok, true);
   assert.equal(validateAndResolveBooking({
     ...base, procId: "volume-brasileiro", dateIso: "2026-12-11", time: "10:30",
