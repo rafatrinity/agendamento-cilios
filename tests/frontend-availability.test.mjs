@@ -9,7 +9,7 @@ import {
 } from "../js/api.js";
 import { state } from "../js/state.js";
 import { maskPhone } from "../js/ui.js";
-import { getUpcomingDays, getSlotUnavailableReason } from "../js/data.js";
+import { getUpcomingDays, getSlotUnavailableReason, PROCEDURES } from "../js/data.js";
 
 const originalFetch = globalThis.fetch;
 
@@ -282,4 +282,20 @@ test("modais mobile cobrem o viewport sem esconder ações atrás da barra do na
   assert.match(styleSource, /#bookingModal\s*\{[^}]*padding:\s*0 0 max\(0px, 100lvh - 100dvh\)/s);
   assert.match(styleSource, /#bookingModal \.modal-card\s*\{[^}]*height:\s*auto/s);
   assert.match(styleSource, /#procedureDetailsModal \.details-modal-card\s*\{[^}]*max-height:\s*min\(91dvh, 920px\)/s);
+});
+
+test("catálogo: só Brasileiro e Russo disponíveis, com preços promocionais", () => {
+  const byId = Object.fromEntries(PROCEDURES.map((proc) => [proc.id, proc]));
+  assert.deepEqual(
+    ["volume-brasileiro", "manutencao-brasileiro", "volume-russo", "manutencao-russo"].map(
+      (id) => [byId[id].available, byId[id].originalPrice, byId[id].price]
+    ),
+    [[true, 180, 130], [true, 120, 100], [true, 230, 180], [true, 150, 130]]
+  );
+  for (const id of ["fio-a-fio", "volume-egipcio", "manutencao-fio-a-fio", "manutencao-egipcio"]) {
+    assert.equal(byId[id].available, false, id);
+  }
+  const base = PROCEDURES.filter((proc) => proc.category !== "manutencao");
+  assert.deepEqual(base.map((proc) => proc.id),
+    ["volume-brasileiro", "volume-russo", "fio-a-fio", "volume-egipcio"]);
 });

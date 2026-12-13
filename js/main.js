@@ -101,14 +101,27 @@ function getPresentation(proc) {
   };
 }
 
+function discountPercent(proc) {
+  if (!proc.originalPrice || proc.originalPrice <= proc.price) return null;
+  return Math.round((1 - proc.price / proc.originalPrice) * 100);
+}
+
+function priceHtml(proc) {
+  const pct = discountPercent(proc);
+  if (!pct) return `<strong class="product-price">${formatBRL(proc.price)}</strong>`;
+  return `<span class="price-promo"><s class="price-original" aria-label="Preço original ${formatBRL(proc.originalPrice)}">${formatBRL(proc.originalPrice)}</s> <strong class="product-price">${formatBRL(proc.price)}</strong> <span class="discount-badge">-${pct}%</span></span>`;
+}
+
 function renderCatalog() {
   const grid = document.getElementById("procedureGrid");
   if (!grid) return;
 
   const baseList = PROCEDURES.filter((proc) => proc.category !== "manutencao");
-  const list = state.filter === "all"
+  const filtered = state.filter === "all"
     ? baseList
     : baseList.filter((proc) => proc.category === state.filter);
+  // Disponíveis primeiro; indisponíveis (cinza) vão para baixo.
+  const list = [...filtered].sort((a, b) => Number(b.available !== false) - Number(a.available !== false));
 
   grid.innerHTML = list.map((proc) => {
     const maintProc = findMaintenanceFor(proc);
@@ -117,19 +130,20 @@ function renderCatalog() {
       : "procedimento";
     const activeProc = mode === "manutencao" ? maintProc : proc;
     const presentation = getPresentation(activeProc);
-    const isRecommended = recommendedProcedureId === proc.id || recommendedProcedureId === activeProc.id;
+    const isAvailable = proc.available !== false && activeProc.available !== false;
+    const isRecommended = isAvailable && (recommendedProcedureId === proc.id || recommendedProcedureId === activeProc.id);
     const volumeDots = Array.from({ length: 5 }, (_, index) =>
       `<span class="volume-dot ${index < presentation.volumeLevel ? "active" : ""}"></span>`
     ).join("");
 
     return `
-      <article class="product-card ${isRecommended ? "is-recommended" : ""}" data-proc-card="${proc.id}">
+      <article class="product-card ${isRecommended ? "is-recommended" : ""} ${isAvailable ? "" : "is-unavailable"}" data-proc-card="${proc.id}" ${isAvailable ? "" : 'aria-disabled="true"'}>
         <div class="product-media">
           <picture>
             <source type="image/webp" srcset="${activeProc.image.replace(/\.jpg$/i, "")}-400.webp 400w, ${activeProc.image.replace(/\.jpg$/i, "")}-800.webp 800w, ${activeProc.image.replace(/\.jpg$/i, "")}-1152.webp 1152w" sizes="(max-width: 640px) 100vw, 280px" />
             <img src="${activeProc.image}" width="1152" height="864" alt="${activeProc.name}" loading="lazy" />
           </picture>
-          <span class="product-tag">${activeProc.badge}</span>
+          <span class="product-tag">${isAvailable ? activeProc.badge : "Indisponível no momento"}</span>
           <div class="volume-meter" aria-label="Volume ${presentation.volumeLabel}">
             <span class="volume-label">${presentation.volumeLabel}</span>
             <span class="volume-dots" aria-hidden="true">${volumeDots}</span>
@@ -141,8 +155,8 @@ function renderCatalog() {
             <h3 class="product-title">${proc.name}</h3>
             ${maintProc ? `
               <div class="card-mode-switch" role="group" aria-label="Tipo de atendimento para ${proc.name}">
-                <button class="card-mode-btn ${mode === "procedimento" ? "active" : ""}" type="button" data-base-id="${proc.id}" data-mode="procedimento" aria-pressed="${mode === "procedimento"}">Procedimento</button>
-                <button class="card-mode-btn ${mode === "manutencao" ? "active" : ""}" type="button" data-base-id="${proc.id}" data-mode="manutencao" aria-pressed="${mode === "manutencao"}">Manutenção</button>
+                <button class="card-mode-btn ${mode === "procedimento" ? "active" : ""}" type="button" data-base-id="${proc.id}" data-mode="procedimento" aria-pressed="${mode === "procedimento"}" ${isAvailable ? "" : "disabled aria-disabled=\"true\""}>Procedimento</button>
+                <button class="card-mode-btn ${mode === "manutencao" ? "active" : ""}" type="button" data-base-id="${proc.id}" data-mode="manutencao" aria-pressed="${mode === "manutencao"}" ${isAvailable ? "" : "disabled aria-disabled=\"true\""}>Manutenção</button>
               </div>
             ` : ""}
           </div>
@@ -151,7 +165,7 @@ function renderCatalog() {
           <div class="product-meta">
             <div class="product-meta-item">
               <span class="product-meta-label">Valor</span>
-              <strong class="product-price">${formatBRL(activeProc.price)}</strong>
+              ${isAvailable ? priceHtml(activeProc) : `<strong class="product-price">${formatBRL(activeProc.price)}</strong>`}
             </div>
             <div class="product-meta-item">
               <span class="product-meta-label">Duração</span>
@@ -159,8 +173,8 @@ function renderCatalog() {
             </div>
           </div>
           <div class="product-actions">
-            <button class="btn btn-details details-trigger" type="button" data-proc-id="${activeProc.id}">Detalhes</button>
-            <button class="btn btn-primary book-trigger" type="button" data-proc-id="${activeProc.id}">Agendar</button>
+            <button class="btn btn-details details-trigger" type="button" data-proc-id="${activeProc.id}" ${isAvailable ? "" : 'disabled aria-disabled="true"'}>Detalhes</button>
+            <button class="btn btn-primary book-trigger" type="button" data-proc-id="${activeProc.id}" ${isAvailable ? "" : 'disabled aria-disabled="true"'}>${isAvailable ? "Agendar" : "Indisponível no momento"}</button>
           </div>
         </div>
       </article>
@@ -377,7 +391,7 @@ function updateFilterButtons(filter) {
 
 function chooseRecommendation(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId && item.category !== "manutencao");
-  if (!proc) return;
+  if (!proc || proc.available === false) return;
 
   state.filter = "all";
   recommendedProcedureId = procId;
@@ -424,7 +438,7 @@ function closeActiveModal(expectedModalId = null) {
 
 function openDetailsModal(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId);
-  if (!proc) return;
+  if (!proc || proc.available === false) return;
   const presentation = getPresentation(proc);
   document.getElementById("detailsBadge").textContent = proc.badge;
   document.getElementById("detailsTitle").textContent = proc.name;
@@ -432,7 +446,9 @@ function openDetailsModal(procId) {
   document.getElementById("detailsIndication").textContent = presentation.indication;
   document.getElementById("detailsRetention").textContent = presentation.retention;
   document.getElementById("detailsMaintenance").textContent = presentation.maintenance;
-  document.getElementById("detailsPrice").textContent = formatBRL(proc.price);
+  document.getElementById("detailsPrice").textContent = discountPercent(proc)
+    ? `${formatBRL(proc.originalPrice)} → ${formatBRL(proc.price)} (-${discountPercent(proc)}%)`
+    : formatBRL(proc.price);
   document.getElementById("detailsDuration").textContent = proc.durationLabel;
   document.getElementById("detailsBookBtn").dataset.procId = proc.id;
   showModal("procedureDetailsModal");
@@ -442,7 +458,7 @@ function closeDetailsModal() { closeActiveModal("procedureDetailsModal"); }
 
 function openBookingModal(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId);
-  if (!proc) return;
+  if (!proc || proc.available === false) return;
   setBookingReviewStage(false);
   const previousProc = state.selectedProc;
   const changedProcedure = Boolean(previousProc && previousProc.id !== proc.id);
