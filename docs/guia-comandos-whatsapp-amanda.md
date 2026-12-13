@@ -35,7 +35,7 @@ Oi, Amanda! 💅 Aqui vão os comandos que você pode mandar para o número do A
 
 ⚠️ O MAIS IMPORTANTE
 Nada muda sem você responder SIM. Ele sempre pergunta antes, tipo: "Entendi: Volume Brasileiro de R$ 130 para R$ 120. Confirma?"
-• Respondeu sim = muda no site
+• Respondeu sim = muda no site (atualiza em até 1 minuto)
 • Respondeu não = cancela, não muda nada
 • Demorou mais de 10 minutos para responder = ele esquece o pedido, é só mandar de novo
 
