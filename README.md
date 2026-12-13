@@ -139,6 +139,8 @@ só na configuração do serviço.
 | `WHATSAPP_COMMAND_STORE` | Estado/auditoria/dedupe dos comandos pelo WhatsApp (#69) no Firestore (coleções `whatsapp_state`, `whatsapp_audit`, `whatsapp_processed`); use `off` para desligar | ligado com `FIRESTORE_PROJECT_ID` |
 | `WHATSAPP_COMMAND_MIN_PRICE` / `WHATSAPP_COMMAND_MAX_PRICE` | Limites de preço aceitos por comando (#70) | `30` / `1000` |
 | `WHATSAPP_COMMAND_MAX_DISCOUNT_PERCENT` | Desconto máximo aceito por comando (#70) | `60` |
+| `WHATSAPP_CHANGE_NOTIFY_NUMBER` | Número do Rafael que recebe aviso quando preço/disponibilidade muda pelo WhatsApp (#76), só dígitos com DDI; sem ela, sem aviso | sem padrão |
+| `WHATSAPP_CHANGE_NOTIFY_ENABLED` | Aviso de alteração (#76); use `off` para desligar sem deploy de código | ligado se o número estiver definido |
 
 ### Pix transparente (issue #57)
 

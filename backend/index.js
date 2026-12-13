@@ -646,6 +646,8 @@ function createAppServer(options = {}) {
           options.whatsappCommandEnv || process.env, { fetchImpl }
         ),
       env: options.whatsappCommandEnv || process.env,
+      fetchImpl,
+      onChangeApplied: options.whatsappChangeNotifyFn,
       nowFn,
     });
   const whatsappWebhookProcessor = options.whatsappWebhookProcessor
