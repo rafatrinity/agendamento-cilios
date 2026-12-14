@@ -455,9 +455,9 @@
               <span class="pix-offer-badge">5% de desconto</span>
               <h4 id="pixOfferTitle">Pague antecipado no Pix e economize</h4>
               <p id="pixOfferText" class="pix-offer-text"></p>
-              <p class="pix-offer-note">Ao clicar em pagar antecipado, seu horário já fica reservado e o QR Code abre aqui na página. Se não pagar, o agendamento continua pelo valor cheio e a profissional confirma com você pelo WhatsApp — nada é cancelado automaticamente.</p>
+              <p class="pix-offer-note">Ao clicar em pagar antecipado, seu horário já fica reservado e o pagamento abre aqui na página. Se não pagar, o agendamento continua pelo valor cheio e a profissional confirma com você pelo WhatsApp — nada é cancelado automaticamente.</p>
               <div class="pix-fields">
-                <label>E-mail para o Pix
+                <label>E-mail para o pagamento
                   <input id="pixOfferEmail" class="pix-email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com">
                 </label>
                 <label>CPF para gerar a cobrança
@@ -471,6 +471,7 @@
             <button id="cancelModalBtn" class="btn btn-secondary" type="button">Cancelar</button>
             <button id="reviewBackBtn" class="btn btn-secondary hidden" type="button">Voltar e editar</button>
             <button id="payAdvanceBtn" class="btn btn-primary hidden" type="button">Pagar antecipado com Pix</button>
+            <button id="payCardBtn" class="btn btn-primary hidden" type="button">Pagar antecipado com cartão</button>
             <button id="confirmBookingBtn" class="btn btn-primary" type="submit">Revisar agendamento</button>
           </div>
         </form>
@@ -494,6 +495,28 @@
       </div>
       <div class="modal-body pix-sheet-body">
         <div id="pixSheetContent"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom sheet do cartão (#58): mesmo padrão do Pix. O formulário é
+       nosso, mas o cartão é criptografado no navegador pelo PagBank.js;
+       número/CVV nunca vão ao nosso servidor nem são salvos. Fechar não
+       cancela agendamento nem pagamento. -->
+  <div id="cardSheetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cardSheetTitle">
+    <div class="modal-card pix-sheet-card">
+      <div class="pix-sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <span class="modal-kicker">Pagamento antecipado</span>
+          <h3 id="cardSheetTitle">Cartão com 5% de desconto</h3>
+        </div>
+        <button id="closeCardSheetBtn" class="icon-close" type="button" aria-label="Fechar cartão (o agendamento continua reservado)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body pix-sheet-body">
+        <div id="cardSheetContent"></div>
       </div>
     </div>
   </div>
