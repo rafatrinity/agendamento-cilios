@@ -310,6 +310,52 @@ test("POST /book bloqueia criação quando freeBusy retorna calendário ausente 
   });
 });
 
+test("POST /book alerta calendar_freebusy_failed quando freeBusy falha com 403/5xx, sem alertar em 4xx comum", async () => {
+  for (const status of [403, 503, 400]) {
+    const alerts = [];
+    let createEventCalled = false;
+    const fetchMock = async (url) => {
+      if (String(url).includes("/freeBusy")) {
+        return {
+          ok: false,
+          status,
+          async text() { return "erro freeBusy"; },
+          async json() { return {}; },
+        };
+      }
+      if (String(url).includes("/events")) createEventCalled = true;
+      throw new Error(`URL inesperada: ${url}`);
+    };
+    const alerter = {
+      async report(type, details) { alerts.push({ type, details }); },
+    };
+
+    await withServer({ fetchImpl: fetchMock, alerter }, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/book`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          procId: "volume-brasileiro",
+          dateIso: "2026-12-11",
+          time: "10:30",
+          clientName: "Maria Silva",
+          clientPhone: "21999998888",
+        }),
+      });
+
+      assert.equal(res.status, status);
+      assert.equal(createEventCalled, false);
+      if (status === 400) {
+        assert.deepEqual(alerts, []);
+      } else {
+        assert.deepEqual(alerts, [
+          { type: "calendar_freebusy_failed", details: { status } },
+        ]);
+      }
+    });
+  }
+});
+
 test("POST /book rejeita com 409 quando o mesmo requestId é reutilizado com dados diferentes", async () => {
   let eventInsertCount = 0;
   const fetchMock = async (url) => {
@@ -2842,4 +2888,84 @@ test("agenda (#77): adaptador Calendar cria evento marcado e conta só cliente",
     1,
     "só o agendamento da cliente conta como conflito"
   );
+});
+
+// --- Alertas de falha silenciosa (#61) ---
+const { createAlerter, withTransientRetry, sanitizeDetails } = require("./alerts");
+
+test("#61: alerta sanitiza detalhes e nunca leva dado de cliente", async () => {
+  const logs = [];
+  const alerter = createAlerter({
+    env: {},
+    logger: { error: (line) => logs.push(String(line)) },
+    nowFn: () => FIXED_NOW,
+  });
+  const result = await alerter.report("whatsapp_notification_failed", {
+    status: 500, clientName: "Maria", clientPhone: "21999998888",
+  });
+  assert.equal(result.whatsapp, "disabled"); // sem número/token: só log
+  const parsed = JSON.parse(logs[0]);
+  assert.equal(parsed.alert, true);
+  assert.equal(parsed.alertType, "whatsapp_notification_failed");
+  assert.equal(parsed.status, 500);
+  assert.ok(!logs[0].includes("Maria") && !logs[0].includes("99999"));
+  assert.deepEqual(sanitizeDetails({ status: "500", code: 131047 }), { code: 131047 });
+});
+
+test("#61: cooldown suprime spam e conta ocorrências", async () => {
+  let now = FIXED_NOW;
+  const sent = [];
+  const alerter = createAlerter({
+    env: {
+      ALERT_WHATSAPP_NUMBER: "5521974527006",
+      META_ACCESS_TOKEN: "token-teste",
+      META_PHONE_NUMBER_ID: "123",
+    },
+    fetchImpl: async (url, options) => {
+      sent.push(JSON.parse(options.body).text.body);
+      return { ok: true, status: 200 };
+    },
+    logger: { error: () => {} },
+    nowFn: () => now,
+  });
+  assert.equal((await alerter.report("calendar_create_failed", { status: 503 })).whatsapp, "sent");
+  assert.equal((await alerter.report("calendar_create_failed", { status: 503 })).whatsapp, "suppressed");
+  assert.equal((await alerter.report("calendar_create_failed", { status: 503 })).whatsapp, "suppressed");
+  now += 16 * 60_000; // passou o cooldown de 15 min
+  assert.equal((await alerter.report("calendar_create_failed", { status: 503 })).whatsapp, "sent");
+  assert.equal(sent.length, 2);
+  assert.match(sent[1], /\+2 ocorrência/);
+});
+
+test("#61: falha ao alertar não lança nem quebra o fluxo", async () => {
+  const alerter = createAlerter({
+    env: {
+      ALERT_WHATSAPP_NUMBER: "5521974527006",
+      META_ACCESS_TOKEN: "token-teste",
+      META_PHONE_NUMBER_ID: "123",
+    },
+    fetchImpl: async () => { throw new Error("rede fora"); },
+    logger: { error: () => {} },
+    nowFn: () => FIXED_NOW,
+  });
+  const result = await alerter.report("pix_create_failed", { status: 502 });
+  assert.equal(result.whatsapp, "failed");
+});
+
+test("#61: retry só em falha transitória", async () => {
+  let calls = 0;
+  const ok = await withTransientRetry(async () => {
+    calls += 1;
+    return { status: calls === 1 ? 503 : 200 };
+  }, { sleep: async () => {} });
+  assert.equal(ok.status, 200);
+  assert.equal(calls, 2);
+
+  calls = 0;
+  const badRequest = await withTransientRetry(async () => {
+    calls += 1;
+    return { status: 400 };
+  }, { sleep: async () => {} });
+  assert.equal(badRequest.status, 400);
+  assert.equal(calls, 1); // 4xx não repete
 });
