@@ -200,7 +200,14 @@ cliente, procedimento, data, horário, telefone da cliente só com dígitos
 `encodeURIComponent`. O telefone/WhatsApp da cliente é obrigatório no
 formulário. Sem `META_ACCESS_TOKEN`/`META_PHONE_NUMBER_ID`, o agendamento
 continua sendo registrado e cada destinatário retorna `not_configured` em
-`notifications` (números mascarados na resposta).
+`notifications` (números mascarados na resposta). Quando o pagamento
+antecipado (Pix ou cartão) é confirmado (`PAID` reconfirmado na API,
+via webhook ou polling), o evento do Calendar é atualizado para
+**PAGO com desconto** (`paymentState: paid_discount`) e os mesmos
+destinatários recebem uma mensagem de acompanhamento "Pagamento
+confirmado" com procedimento e valor — uma única vez por reserva
+(dedupe durável no registro do pedido), sem CPF/e-mail/telefone da
+cliente. Falha nesse aviso gera alerta (#61) e não quebra o pagamento.
 
 ### Receber mensagens da profissional pelo WhatsApp (issue #68)
 

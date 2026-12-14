@@ -26,6 +26,9 @@ const ALERT_LABELS = Object.freeze({
   pagbank_webhook_failed: "processamento de webhook PagBank falhou",
   pix_create_failed: "criação de cobrança Pix falhou",
   booking_internal_error: "erro interno ao agendar",
+  paid_notification_failed: "aviso de pagamento confirmado à profissional falhou",
+  calendar_paid_update_failed: "atualizar evento como pago no Calendar falhou",
+  card_create_failed: "criação de cobrança de cartão falhou",
 });
 
 function isTransientStatus(status) {

@@ -1167,6 +1167,7 @@ function pixServerOptions(overrides = {}) {
       PAGBANK_PIX_TRANSPARENT_ENABLED: "true",
     },
     pixStore: createMemoryPixStore(),
+    paidFollowUpFn: async () => {},
     pixBookingVerifyFn: async () => ({ procId: "volume-brasileiro", createdAtMs: FIXED_NOW }),
     pagbankPixCreateFn: async (payload) => pixRawOrder(payload.referenceId),
     pagbankPixGetFn: async () => pixRawOrder(pixReferenceId(PIX_PAYLOAD.bookingEventId), "PAID"),
@@ -1404,6 +1405,7 @@ function cardServerOptions(overrides = {}) {
       PAGBANK_CARD_TRANSPARENT_ENABLED: "true",
     },
     cardStore: createMemoryPixStore(),
+    paidFollowUpFn: async () => {},
     pixBookingVerifyFn: async () => ({ procId: "volume-brasileiro", createdAtMs: FIXED_NOW }),
     pagbankCardPublicKeyFn: async () => "chave-publica-teste",
     pagbankCardCreateFn: async (payload) => cardRawOrder(payload.referenceId, "PAID", payload.cardType),
@@ -1553,6 +1555,134 @@ test("Cartão: polling reconfirma IN_ANALYSIS para PAID e atualiza o registro", 
     assert.equal(body.order.paymentState, "paid_discount");
     const stored = await options.cardStore.getByOrderId(CARD_ORDER_ID);
     assert.equal(stored.status, "PAID");
+  });
+});
+
+
+// --- Acompanhamento de pagamento confirmado (Pix/cartão PAID) --------------
+function paidFollowUpFetchMock({ whatsappStatus = 200 } = {}) {
+  const calls = { calendarPatch: [], whatsapp: [] };
+  const event = {
+    id: "evento-pago",
+    summary: "Volume Brasileiro - Maria Silva",
+    description: "Procedimento: Volume Brasileiro (volume-brasileiro)\n"
+      + "Cliente: Maria Silva\nWhatsApp: 21999998888\nValor: R$ 130,00\n"
+      + "Pagamento: cliente clicou em pagar antecipado — aguardando pagamento; "
+      + "se não pagar, agendamento NÃO PAGO pelo valor cheio R$ 130,00\n"
+      + "Intake mínimo:\nObservações: nenhuma",
+    start: { dateTime: "2026-12-11T13:00:00.000Z", timeZone: "America/Sao_Paulo" },
+    end: { dateTime: "2026-12-11T15:00:00.000Z", timeZone: "America/Sao_Paulo" },
+    extendedProperties: { private: {} },
+  };
+  const fetchImpl = async (url, options = {}) => {
+    const text = String(url);
+    if (text.includes("graph.facebook.com")) {
+      calls.whatsapp.push(JSON.parse(options.body));
+      return {
+        ok: whatsappStatus < 300, status: whatsappStatus,
+        async json() { return {}; }, async text() { return ""; },
+      };
+    }
+    if (text.includes("/events/")) {
+      if ((options.method || "GET") === "PATCH") {
+        calls.calendarPatch.push(JSON.parse(options.body));
+        return { ok: true, status: 200, async json() { return event; } };
+      }
+      return { ok: true, status: 200, async json() { return event; } };
+    }
+    throw new Error(`URL inesperada: ${url}`);
+  };
+  return { calls, fetchImpl };
+}
+
+function withMetaEnv(fn) {
+  const keys = ["META_ACCESS_TOKEN", "META_PHONE_NUMBER_ID", "META_PROFESSIONAL_RECIPIENTS"];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  process.env.META_ACCESS_TOKEN = "meta-token-test";
+  process.env.META_PHONE_NUMBER_ID = "1534197203101565";
+  process.env.META_PROFESSIONAL_RECIPIENTS = "5521974527006";
+  return Promise.resolve().then(fn).finally(() => {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+}
+
+test("Pix PAID: atualiza Calendar como pago e avisa profissional uma única vez", async () => {
+  await withMetaEnv(async () => {
+    const { calls, fetchImpl } = paidFollowUpFetchMock();
+    const options = pixServerOptions({ fetchImpl, paidFollowUpFn: undefined });
+    await withServer(options, async (baseUrl) => {
+      await postPixOrder(baseUrl);
+      const paid = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
+      assert.equal((await paid.json()).order.status, "PAID");
+      // Polling repetido não duplica mensagem nem PATCH.
+      const again = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
+      assert.equal((await again.json()).order.status, "PAID");
+
+      assert.equal(calls.whatsapp.length, 1);
+      assert.equal(calls.whatsapp[0].to, "5521974527006");
+      assert.match(calls.whatsapp[0].text.body, /Pagamento confirmado/);
+      assert.match(calls.whatsapp[0].text.body, /Maria Silva pagou antecipado no Pix/);
+      assert.match(calls.whatsapp[0].text.body, /R\$ 123,50/);
+      assert.doesNotMatch(calls.whatsapp[0].text.body, /52998224725|maria\.teste/);
+      assert.equal(calls.calendarPatch.length, 1);
+      assert.match(calls.calendarPatch[0].description, /Pagamento: PAGO antecipado no Pix/);
+      assert.doesNotMatch(calls.calendarPatch[0].description, /NÃO PAGO/);
+      assert.equal(
+        calls.calendarPatch[0].extendedProperties.private.paymentState, "paid_discount"
+      );
+      const stored = await options.pixStore.getByOrderId(PIX_ORDER_ID);
+      assert.ok(stored.paidFollowUpSentAt);
+      assert.ok(stored.paidCalendarUpdatedAt);
+    });
+  });
+});
+
+test("Cartão PAID na criação: avisa profissional uma vez, duplicado não repete", async () => {
+  await withMetaEnv(async () => {
+    const { calls, fetchImpl } = paidFollowUpFetchMock();
+    const options = cardServerOptions({ fetchImpl, paidFollowUpFn: undefined });
+    await withServer(options, async (baseUrl) => {
+      const first = await postCardOrder(baseUrl);
+      assert.equal(first.body.order.status, "PAID");
+      const duplicate = await postCardOrder(baseUrl);
+      assert.equal(duplicate.body.duplicate, true);
+      const polling = await fetch(`${baseUrl}/pagbank/sandbox/card/orders/${CARD_ORDER_ID}`);
+      assert.equal((await polling.json()).order.status, "PAID");
+
+      assert.equal(calls.whatsapp.length, 1);
+      assert.match(calls.whatsapp[0].text.body, /pagou antecipado no cartão/);
+      assert.match(calls.whatsapp[0].text.body, /R\$ 123,50/);
+      assert.equal(calls.calendarPatch.length, 1);
+      assert.match(calls.calendarPatch[0].description, /Pagamento: PAGO antecipado no cartão/);
+      const stored = await options.cardStore.getByOrderId(CARD_ORDER_ID);
+      assert.ok(stored.paidFollowUpSentAt);
+    });
+  });
+});
+
+test("Falha do aviso de pago gera alerta e não quebra o polling PAID", async () => {
+  await withMetaEnv(async () => {
+    const { fetchImpl } = paidFollowUpFetchMock({ whatsappStatus: 500 });
+    const alerts = [];
+    const options = pixServerOptions({
+      fetchImpl,
+      paidFollowUpFn: undefined,
+      alerter: { report: async (type, details) => { alerts.push({ type, details }); } },
+    });
+    await withServer(options, async (baseUrl) => {
+      await postPixOrder(baseUrl);
+      const paid = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
+      assert.equal(paid.status, 200);
+      assert.equal((await paid.json()).order.status, "PAID");
+      assert.ok(alerts.some((a) => a.type === "paid_notification_failed"));
+      const stored = await options.pixStore.getByOrderId(PIX_ORDER_ID);
+      assert.equal(stored.status, "PAID");
+      assert.equal(stored.paidFollowUpSentAt, undefined);
+      assert.equal(stored.paidFollowUpClaimedAt, "");
+    });
   });
 });
 

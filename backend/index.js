@@ -497,6 +497,21 @@ function collapseTemplateWhitespace(value) {
   return String(value || "").replace(/\s+/g, " ").trim();
 }
 
+
+// Destinatários autorizados da profissional (Rafael + salão). Usados na
+// notificação do agendamento e no acompanhamento de pagamento confirmado.
+function getProfessionalRecipients() {
+  const rawRecipients = process.env.META_PROFESSIONAL_RECIPIENTS !== undefined
+    ? process.env.META_PROFESSIONAL_RECIPIENTS
+    : "5521974527006,5521973844875";
+  return [...new Set(
+    String(rawRecipients)
+      .split(",")
+      .map((item) => item.replace(/\D/g, ""))
+      .filter((item) => /^\d{12,15}$/.test(item))
+  )];
+}
+
 // Notificação exclusiva à profissional (nunca à cliente): template
 // notificacao_profissional para os números configurados, com link wa.me
 // e saudação pré-preenchida para ela confirmar com a cliente.
@@ -506,15 +521,7 @@ async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) 
   // notificação à profissional que já está no ar. Quando a variável
   // for configurada (passo manual junto à ativação do webhook #68),
   // este padrão pode sair, como já saiu o do webhook.
-  const rawRecipients = process.env.META_PROFESSIONAL_RECIPIENTS !== undefined
-    ? process.env.META_PROFESSIONAL_RECIPIENTS
-    : "5521974527006,5521973844875";
-  const recipients = [...new Set(
-    String(rawRecipients)
-      .split(",")
-      .map((item) => item.replace(/\D/g, ""))
-      .filter((item) => /^\d{12,15}$/.test(item))
-  )];
+  const recipients = getProfessionalRecipients();
 
   if (!recipients.length) {
     return [{ channel: "whatsapp", status: "failed" }];
@@ -955,6 +962,219 @@ function createAppServer(options = {}) {
     return updated || { ...record, status: sanitized.status, paymentState };
   }
 
+
+  // Acompanhamento de pagamento confirmado: a notificação original sai
+  // na confirmação da reserva, antes do pagamento, dizendo "não pago".
+  // Quando Pix/cartão vira PAID (criação, polling ou webhook
+  // reconfirmado), o evento do Calendar é atualizado para PAGO e a
+  // profissional recebe uma segunda mensagem dizendo que foi pago com
+  // desconto. Dedupe durável no registro do pedido
+  // (paidFollowUpClaimedAt/paidFollowUpSentAt): webhook + polling
+  // repetidos geram uma única mensagem por reserva. Falha aqui gera
+  // alerta (#61) e nunca quebra o pagamento nem a resposta à cliente.
+  const paidFollowUpInFlight = new Map();
+  const PAID_FOLLOW_UP_CLAIM_TTL_MS = 2 * 60_000;
+
+  async function updateCalendarEventPaid(record, method) {
+    const client = await auth.getClient();
+    const { token } = await client.getAccessToken();
+    const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(8_000) : undefined;
+    const eventUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CALENDAR_ID)}`
+      + `/events/${encodeURIComponent(record.bookingEventId)}`;
+    const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+    const getRes = await fetchImpl(eventUrl, { headers, signal });
+    if (!getRes.ok) throw new Error(`Calendar get respondeu HTTP ${getRes.status}.`);
+    const event = await getRes.json().catch(() => null);
+    if (!event) throw new Error("Calendar get retornou evento inválido.");
+    const description = String(event.description || "");
+    const clientMatch = /Cliente:\s*(.+)/.exec(description);
+    const procMatch = /Procedimento:\s*(.+?)\s*\(/.exec(description);
+    const startMs = Date.parse(event.start?.dateTime || "");
+    let dateIso = null;
+    let time = null;
+    if (Number.isFinite(startMs)) {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      }).formatToParts(new Date(startMs));
+      const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+      dateIso = `${values.year}-${values.month}-${values.day}`;
+      time = `${values.hour}:${values.minute}`;
+    }
+    const info = {
+      clientName: clientMatch ? clientMatch[1].trim() : null,
+      procName: procMatch ? procMatch[1].trim() : null,
+      dateIso,
+      time,
+    };
+    const methodLabel = method === "card" ? "cartão" : "Pix";
+    const amountFormatted = formatBRL((record.amountCents || 0) / 100);
+    const originalFormatted = Number.isFinite(record.originalAmountCents)
+      ? formatBRL(record.originalAmountCents / 100) : null;
+    const paidLine = `Pagamento: PAGO antecipado no ${methodLabel} com ${PIX_DISCOUNT_PERCENT}% de desconto`
+      + ` — ${amountFormatted}${originalFormatted ? ` (valor cheio ${originalFormatted})` : ""};`
+      + " não cobrar de novo no salão";
+    const alreadyPaid = description.includes("Pagamento: PAGO antecipado")
+      && event.extendedProperties?.private?.paymentState === "paid_discount";
+    if (!alreadyPaid) {
+      const newDescription = /^Pagamento:.*$/m.test(description)
+        ? description.replace(/^Pagamento:.*$/m, paidLine)
+        : `${description}\n${paidLine}`.trim();
+      const patchRes = await fetchImpl(eventUrl, {
+        method: "PATCH",
+        headers,
+        signal,
+        body: JSON.stringify({
+          description: newDescription,
+          extendedProperties: {
+            private: {
+              ...(event.extendedProperties?.private || {}),
+              paymentState: "paid_discount",
+              paymentMethod: method,
+              paidAmountCents: String(record.amountCents || ""),
+            },
+          },
+        }),
+      });
+      if (!patchRes.ok) throw new Error(`Calendar patch respondeu HTTP ${patchRes.status}.`);
+    }
+    return info;
+  }
+
+  async function sendPaidWhatsAppNotification(record, method, info) {
+    const recipients = getProfessionalRecipients();
+    const { META_ACCESS_TOKEN, META_PHONE_NUMBER_ID } = process.env;
+    if (!recipients.length || !META_ACCESS_TOKEN || !META_PHONE_NUMBER_ID) {
+      return recipients.map((to) => ({
+        channel: "whatsapp", recipient: `***${to.slice(-4)}`, status: "not_configured",
+      }));
+    }
+    const apiVersion = process.env.META_API_VERSION || "v27.0";
+    const methodLabel = method === "card" ? "cartão" : "Pix";
+    const procName = info.procName
+      || PROCEDURES_CATALOG[record.procId]?.name
+      || record.procId || "procedimento";
+    const lines = [
+      "✅ Pagamento confirmado — Atelier Cílios",
+      `${info.clientName ? `${collapseTemplateWhitespace(info.clientName)} pagou` : "Cliente pagou"}`
+        + ` antecipado no ${methodLabel} com ${PIX_DISCOUNT_PERCENT}% de desconto.`,
+      `Procedimento: ${collapseTemplateWhitespace(procName)}`,
+      `Valor pago: ${formatBRL((record.amountCents || 0) / 100)}`,
+    ];
+    if (info.dateIso && info.time) {
+      lines.push(`Agendamento: ${formatDateBR(info.dateIso)} às ${info.time}`);
+    }
+    lines.push("Não cobrar de novo no salão.");
+    const text = lines.join("\n");
+    return Promise.all(recipients.map(async (to) => {
+      const recipient = `***${to.slice(-4)}`;
+      try {
+        const response = await withTransientRetry(() => fetchImpl(
+          `https://graph.facebook.com/${apiVersion}/${META_PHONE_NUMBER_ID}/messages`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${META_ACCESS_TOKEN}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              messaging_product: "whatsapp",
+              recipient_type: "individual",
+              to,
+              type: "text",
+              text: { body: text },
+            }),
+          }
+        ));
+        if (!response.ok) {
+          console.error(
+            "Falha no aviso de pagamento confirmado:", recipient, response.status
+          );
+          return { channel: "whatsapp", recipient, status: "failed", httpStatus: response.status };
+        }
+        return { channel: "whatsapp", recipient, status: "sent" };
+      } catch (error) {
+        console.error("Erro no aviso de pagamento confirmado:", recipient, error);
+        return { channel: "whatsapp", recipient, status: "failed" };
+      }
+    }));
+  }
+
+  async function followUpPaidBooking(record, method, store) {
+    if (!record || record.status !== "PAID" || !record.bookingEventId || !store) return;
+    if (typeof options.paidFollowUpFn === "function") {
+      try {
+        await options.paidFollowUpFn(record, method);
+      } catch (err) {
+        console.error("Erro no acompanhamento de pagamento:", err && err.message ? err.message : err);
+        void alerter.report("paid_notification_failed", { component: method });
+      }
+      return;
+    }
+    const lockKey = record.bookingEventId;
+    if (paidFollowUpInFlight.has(lockKey)) return paidFollowUpInFlight.get(lockKey);
+    const promise = (async () => {
+      try {
+        const fresh = (await store.getByReference(record.referenceId)) || record;
+        if (fresh.paidFollowUpSentAt) return;
+        const claimedAtMs = Date.parse(fresh.paidFollowUpClaimedAt || "");
+        if (Number.isFinite(claimedAtMs) && nowFn() - claimedAtMs < PAID_FOLLOW_UP_CLAIM_TTL_MS) {
+          return; // outra instância/processo já está cuidando
+        }
+        await store.update(record.referenceId, {
+          paidFollowUpClaimedAt: new Date(nowFn()).toISOString(),
+          paymentState: "paid_discount",
+          updatedAt: new Date(nowFn()).toISOString(),
+        });
+        let info = { clientName: null, procName: null, dateIso: null, time: null };
+        let calendarOk = false;
+        try {
+          info = await updateCalendarEventPaid(fresh, method);
+          calendarOk = true;
+        } catch (err) {
+          console.error(
+            "Erro ao atualizar evento como pago:", err && err.message ? err.message : err
+          );
+          void alerter.report("calendar_paid_update_failed", { component: method });
+        }
+        const results = await sendPaidWhatsAppNotification(fresh, method, info);
+        const failed = results.find(
+          (item) => item.status === "failed" || item.status === "not_configured"
+        );
+        if (failed || !results.length) {
+          void alerter.report("paid_notification_failed", {
+            component: method,
+            status: failed ? failed.httpStatus : undefined,
+          });
+          // Libera o claim para a próxima observação (polling/webhook)
+          // tentar de novo; o alerta já avisou o Rafael.
+          await store.update(record.referenceId, {
+            paidFollowUpClaimedAt: "",
+            updatedAt: new Date(nowFn()).toISOString(),
+          }).catch(() => {});
+          return;
+        }
+        await store.update(record.referenceId, {
+          paidFollowUpSentAt: new Date(nowFn()).toISOString(),
+          ...(calendarOk
+            ? { paidCalendarUpdatedAt: new Date(nowFn()).toISOString() } : {}),
+          updatedAt: new Date(nowFn()).toISOString(),
+        });
+      } catch (err) {
+        console.error(
+          "Erro no acompanhamento de pagamento confirmado:",
+          err && err.message ? err.message : err
+        );
+        void alerter.report("paid_notification_failed", { component: method });
+      } finally {
+        paidFollowUpInFlight.delete(lockKey);
+      }
+    })();
+    paidFollowUpInFlight.set(lockKey, promise);
+    return promise;
+  }
+
   const inFlightRequests = new Map();
   const completedRequests = new Map();
   const IDEMPOTENCY_TTL_MS = 2 * 60_000;
@@ -1110,7 +1330,8 @@ function createAppServer(options = {}) {
             const chargeStatus = verified.charges && verified.charges[0]
               ? verified.charges[0].status
               : null;
-            await syncPixRecordStatus(record, { status: chargeStatus });
+            const synced = await syncPixRecordStatus(record, { status: chargeStatus });
+            await followUpPaidBooking(synced, "pix", pixStore);
           }
         } catch (err) {
           console.error(
@@ -1127,7 +1348,8 @@ function createAppServer(options = {}) {
             const chargeStatus = verified.charges && verified.charges[0]
               ? verified.charges[0].status
               : null;
-            await syncCardRecordStatus(record, { status: chargeStatus });
+            const synced = await syncCardRecordStatus(record, { status: chargeStatus });
+            await followUpPaidBooking(synced, "card", cardStore);
           }
         } catch (err) {
           console.error(
@@ -1291,6 +1513,7 @@ function createAppServer(options = {}) {
       pixInFlight.set(referenceId, inFlightPromise);
       try {
         const { record, duplicate } = await createPromise;
+        await followUpPaidBooking(record, "pix", pixStore);
         return sendJson(req, res, duplicate ? 200 : 201, {
           ok: true,
           duplicate,
@@ -1348,6 +1571,7 @@ function createAppServer(options = {}) {
         if (!record) record = await pixStore.getByOrderId(orderId);
         if (record) {
           record = await syncPixRecordStatus(record, sanitized);
+          await followUpPaidBooking(record, "pix", pixStore);
           return sendJson(req, res, 200, { ok: true, order: publicPixOrder(record) });
         }
         const expiresAtMs = Date.parse(sanitized.expiresAt || "");
@@ -1571,6 +1795,7 @@ function createAppServer(options = {}) {
       cardInFlight.set(inFlightKey, inFlightPromise);
       try {
         const { record, duplicate } = await createPromise;
+        await followUpPaidBooking(record, "card", cardStore);
         return sendJson(req, res, duplicate ? 200 : 201, {
           ok: true,
           duplicate,
@@ -1627,6 +1852,7 @@ function createAppServer(options = {}) {
         if (!record) record = await cardStore.getByOrderId(orderId);
         if (record) {
           record = await syncCardRecordStatus(record, sanitized);
+          await followUpPaidBooking(record, "card", cardStore);
           return sendJson(req, res, 200, { ok: true, order: publicCardOrder(record) });
         }
         return sendJson(req, res, 200, { ok: true, order: publicCardOrder(sanitized) });
@@ -1818,7 +2044,9 @@ WhatsApp: ${booking.clientPhone}
 Valor: ${booking.priceFormatted}
 Pagamento: ${booking.paymentIntent === "pix_advance"
                 ? `cliente clicou em pagar antecipado no Pix — aguardando pagamento com 5% de desconto; se não pagar, agendamento NÃO PAGO pelo valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
-                : booking.paymentIntent === "salon"
+                : booking.paymentIntent === "card_advance"
+                  ? `cliente clicou em pagar antecipado no cartão — aguardando aprovação com 5% de desconto; se recusar/não pagar, agendamento NÃO PAGO pelo valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
+                  : booking.paymentIntent === "salon"
                   ? `no salão, valor cheio ${booking.priceFormatted}`
                   : "não informado"}
 Intake mínimo:
@@ -1869,7 +2097,8 @@ Uso: preparo do atendimento. Dados sensíveis e observações são restritos à 
           // httpStatus é detalhe interno do alerta (#61), fora da API.
           notifications: notifications.map(({ httpStatus, ...item }) => item),
           paymentIntent: booking.paymentIntent || null,
-          paymentState: booking.paymentIntent === "pix_advance" ? "awaiting_payment" : "pay_at_salon_full_price",
+          paymentState: ["pix_advance", "card_advance"].includes(booking.paymentIntent)
+            ? "awaiting_payment" : "pay_at_salon_full_price",
           priceFormatted: booking.priceFormatted,
         };
         completedRequests.set(booking.requestId, {
