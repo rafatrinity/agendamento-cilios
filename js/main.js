@@ -1,7 +1,7 @@
 import { CONFIG, PROCEDURES, BASE_SLOTS, UPCOMING_DAYS, formatBRL, getSlotUnavailableReason, applyRemoteCatalog } from "./data.js";
 import { state } from "./state.js";
 import { showToast, maskPhone } from "./ui.js";
-import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, fetchCatalog } from "./api.js";
+import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, fetchCardPublicKey, createCardOrder, fetchCardOrderStatus, fetchCatalog } from "./api.js";
 import { updateGoogleUI, initGoogleIdentity, connectGoogleAccount, disconnectGoogleAccount } from "./auth.js";
 
 const PROCEDURE_PRESENTATION = {
@@ -435,7 +435,7 @@ function closeActiveModal(expectedModalId = null) {
   if (!activeModalId || (expectedModalId && activeModalId !== expectedModalId)) return;
   document.getElementById(activeModalId)?.classList.add("hidden");
   activeModalId = null;
-  const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal", "pixSheetModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
+  const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal", "pixSheetModal", "cardSheetModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
   if (!anotherModalIsOpen) document.getElementById("consultFloatingWidget")?.classList.remove("is-modal-open");
   const target = modalReturnFocus;
   modalReturnFocus = null;
@@ -851,28 +851,410 @@ function updatePixReopenNote(paid = false) {
   }
 }
 
+// Cartão transparente (#58): mesmo fluxo do Pix — clicar em pagar
+// antecipado confirma/bloqueia a reserva e abre o bottom sheet. O
+// formulário é nosso (identidade Atelier), mas número/validade/CVV são
+// criptografados no navegador pelo PagBank.js com a chave pública da
+// conta; só o texto criptografado vai ao backend. Nada de cartão é
+// salvo (nem localStorage/sessionStorage) e os campos sensíveis são
+// limpos após cada tentativa. Recusa permite tentar outro cartão;
+// IN_ANALYSIS aguarda confirmação por polling/webhook. Não pagar nunca
+// cancela: continua pelo valor cheio, conversa no WhatsApp. À vista
+// até a decisão de parcelamento (#43/#50).
+let cardTimers = [];
+let cardSheetState = null; // { booking, apiResult, order, finished, paid, options }
+let pagbankJsPromise = null;
+
+function stopCardTimers() {
+  cardTimers.forEach((timer) => clearInterval(timer));
+  cardTimers = [];
+}
+
+function isValidCardNumber(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (!/^\d{13,19}$/.test(digits) || /^(\d)\1+$/.test(digits)) return false;
+  let sum = 0;
+  let double = false;
+  for (let i = digits.length - 1; i >= 0; i -= 1) {
+    let digit = Number(digits[i]);
+    if (double) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+    double = !double;
+  }
+  return sum % 10 === 0;
+}
+
+function maskCardNumber(value) {
+  const digits = String(value || "").replace(/\D/g, "").slice(0, 19);
+  return digits.replace(/(\d{4})(?=\d)/g, "$1 ");
+}
+
+function parseCardExpiry(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (!/^\d{4}$/.test(digits)) return null;
+  const month = digits.slice(0, 2);
+  const year = `20${digits.slice(2)}`;
+  const monthNumber = Number(month);
+  if (monthNumber < 1 || monthNumber > 12) return null;
+  const endOfMonth = new Date(Number(year), monthNumber, 0, 23, 59, 59);
+  if (endOfMonth < new Date()) return null;
+  return { expMonth: month, expYear: year };
+}
+
+function maskCardExpiry(value) {
+  const digits = String(value || "").replace(/\D/g, "").slice(0, 4);
+  return digits.length <= 2 ? digits : `${digits.slice(0, 2)}/${digits.slice(2)}`;
+}
+
+const CARD_ENCRYPT_ERRORS = {
+  INVALID_NUMBER: "Confira o número do cartão.",
+  INVALID_SECURITY_CODE: "Confira o código de segurança (CVV).",
+  INVALID_EXPIRATION_MONTH: "Confira o mês de validade do cartão.",
+  INVALID_EXPIRATION_YEAR: "Confira o ano de validade do cartão.",
+  INVALID_HOLDER: "Informe o nome impresso no cartão.",
+  INVALID_PUBLIC_KEY: "Pagamento com cartão indisponível no momento. Sua reserva segue válida.",
+};
+
+function loadPagBankJs() {
+  if (window.PagSeguro?.encryptCard) return Promise.resolve(window.PagSeguro);
+  if (!pagbankJsPromise) {
+    pagbankJsPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://assets.pagseguro.com.br/checkout-sdk-js/rc/dist/browser/pagseguro.min.js";
+      script.async = true;
+      script.onload = () => {
+        if (window.PagSeguro?.encryptCard) resolve(window.PagSeguro);
+        else reject(new Error("PagBank.js indisponível."));
+      };
+      script.onerror = () => reject(new Error("PagBank.js indisponível."));
+      document.head.appendChild(script);
+    }).catch((err) => {
+      pagbankJsPromise = null;
+      throw err;
+    });
+  }
+  return pagbankJsPromise;
+}
+
+// Restauração mínima após reload só para IN_ANALYSIS/WAITING: orderId e
+// exibição, nenhum dado de cartão, CPF ou e-mail.
+const CARD_SESSION_KEY = "atelier_card58_pending";
+
+function saveCardSession(order, booking) {
+  try {
+    sessionStorage.setItem(CARD_SESSION_KEY, JSON.stringify({
+      orderId: order.orderId,
+      status: order.status,
+      amountFormatted: order.amountFormatted || "",
+      procName: booking.proc.name,
+      procPrice: booking.proc.price,
+      savedAt: Date.now(),
+    }));
+  } catch { /* sessionStorage bloqueada: fluxo na página segue normal */ }
+}
+
+function clearCardSession() {
+  try { sessionStorage.removeItem(CARD_SESSION_KEY); } catch { /* idem */ }
+}
+
+function loadCardSession() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(CARD_SESSION_KEY) || "null");
+    if (!saved?.orderId || !["IN_ANALYSIS", "WAITING"].includes(saved.status)
+      || Date.now() - Number(saved.savedAt || 0) > 24 * 60 * 60_000) {
+      clearCardSession();
+      return null;
+    }
+    return saved;
+  } catch {
+    clearCardSession();
+    return null;
+  }
+}
+
+function restoreCardPaymentSection() {
+  if (!CONFIG.CARD_TRANSPARENT_ENABLED) return;
+  const saved = loadCardSession();
+  if (!saved) return;
+  const sectionEl = document.getElementById("meusAgendamentos");
+  const card = document.getElementById("lastBookingCard");
+  if (!sectionEl || !card || card.querySelector(".card-payment")) return;
+  sectionEl.classList.remove("hidden");
+  card.innerHTML = `
+    <div class="confirmed-top">
+      <div><strong class="card-restored-proc"></strong></div>
+      <span class="confirmed-badge">✓ Agendamento confirmado</span>
+    </div>
+    <p class="booking-notification-status">Seu horário está reservado e o pagamento com cartão está em análise. A profissional confirmará pelo WhatsApp.</p>
+  `;
+  card.querySelector(".card-restored-proc").textContent = saved.procName || "Seu agendamento";
+  const booking = { proc: { name: saved.procName, price: Number(saved.procPrice) || 0 } };
+  addCardReopenNote(card, booking, {}, saved);
+  openCardSheet(booking, {}, saved);
+}
+
+function setupCardPaymentSection(card, booking, apiResult, restoredOrder = null, options = {}) {
+  stopCardTimers();
+  const discounted = booking.proc.price * (100 - CONFIG.PIX_DISCOUNT_PERCENT) / 100;
+  const section = document.createElement("section");
+  section.className = "card-payment";
+  section.innerHTML = `
+    <p class="pix-reserved-banner">✓ Horário reservado para você</p>
+    <p class="pix-payment-note">Pague <strong class="card-amount"></strong> (em vez de
+      <s class="card-original"></s>) à vista no cartão para garantir os
+      ${CONFIG.PIX_DISCOUNT_PERCENT}% de desconto. Se não pagar, seu agendamento
+      continua reservado pelo valor cheio e a profissional confirma pelo WhatsApp.</p>
+    <div class="card-type" role="radiogroup" aria-label="Tipo de cartão">
+      <label><input type="radio" name="cardType" value="CREDIT_CARD" checked> Crédito</label>
+      <label><input type="radio" name="cardType" value="DEBIT_CARD"> Débito</label>
+    </div>
+    <div class="pix-fields card-fields">
+      <label>Número do cartão
+        <input class="card-number" type="text" autocomplete="cc-number" inputmode="numeric" maxlength="23" placeholder="0000 0000 0000 0000">
+      </label>
+      <label>Nome impresso no cartão
+        <input class="card-holder" type="text" autocomplete="cc-name" maxlength="120" placeholder="Como está no cartão">
+      </label>
+      <label>Validade (MM/AA)
+        <input class="card-expiry" type="text" autocomplete="cc-exp" inputmode="numeric" maxlength="5" placeholder="MM/AA">
+      </label>
+      <label>CVV
+        <input class="card-cvv" type="text" autocomplete="cc-csc" inputmode="numeric" maxlength="4" placeholder="123">
+      </label>
+      <label>E-mail para o pagamento
+        <input class="card-email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com">
+      </label>
+      <label>CPF do titular
+        <input class="card-tax-id" type="text" autocomplete="off" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" aria-label="CPF do titular do cartão">
+      </label>
+    </div>
+    <button class="btn btn-primary card-pay" type="button">Pagar com cartão</button>
+    <p class="pix-status card-status" role="status" aria-live="polite"></p>
+    <p class="card-secure-note">🔒 Os dados do cartão são criptografados no seu navegador pelo PagBank e não passam pelo nosso servidor.</p>
+  `;
+  card.appendChild(section);
+  section.querySelector(".card-amount").textContent = formatBRL(discounted);
+  section.querySelector(".card-original").textContent = formatBRL(booking.proc.price);
+  const statusEl = section.querySelector(".card-status");
+  const payBtn = section.querySelector(".card-pay");
+  const numberInput = section.querySelector(".card-number");
+  const holderInput = section.querySelector(".card-holder");
+  const expiryInput = section.querySelector(".card-expiry");
+  const cvvInput = section.querySelector(".card-cvv");
+  const emailInput = section.querySelector(".card-email");
+  const taxIdInput = section.querySelector(".card-tax-id");
+  if (options.clientEmail) emailInput.value = options.clientEmail;
+  if (options.clientTaxId) taxIdInput.value = maskPixCpf(options.clientTaxId);
+  if (booking.clientName) holderInput.value = booking.clientName;
+
+  numberInput.addEventListener("input", () => { numberInput.value = maskCardNumber(numberInput.value); });
+  expiryInput.addEventListener("input", () => { expiryInput.value = maskCardExpiry(expiryInput.value); });
+  cvvInput.addEventListener("input", () => { cvvInput.value = cvvInput.value.replace(/\D/g, "").slice(0, 4); });
+  taxIdInput.addEventListener("input", () => { taxIdInput.value = maskPixCpf(taxIdInput.value); });
+
+  let currentOrder = restoredOrder;
+  let finished = false;
+
+  function finish(message, paid = false) {
+    if (finished) return;
+    finished = true;
+    clearCardSession();
+    stopCardTimers();
+    statusEl.textContent = message;
+    // Após reload (sem eventId/campos) não reexibir botão que não pode
+    // tentar de novo: IN_ANALYSIS que vira DECLINED só informa o estado.
+    payBtn.classList.toggle("hidden", paid || !apiResult?.eventId);
+    if (cardSheetState) { cardSheetState.finished = true; cardSheetState.paid = paid; }
+    updateCardReopenNote(paid);
+  }
+
+  function clearSensitiveFields() {
+    numberInput.value = "";
+    cvvInput.value = "";
+    expiryInput.value = "";
+  }
+
+  async function pollStatus() {
+    if (!currentOrder?.orderId || finished) return;
+    try {
+      const updated = await fetchCardOrderStatus(currentOrder.orderId);
+      currentOrder = updated;
+      if (cardSheetState) cardSheetState.order = updated;
+      if (updated.status === "PAID") {
+        finish("Pagamento com cartão confirmado com desconto ✓ Seu horário está reservado; a profissional confirmará pelo WhatsApp.", true);
+      } else if (["DECLINED", "CANCELED", "EXPIRED"].includes(updated.status)) {
+        finish(updated.message || "O pagamento com cartão não foi concluído e ficou como não pago. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.");
+      } else {
+        statusEl.textContent = "Pagamento em análise pelo banco emissor. Seu horário já está reservado; avisaremos a confirmação pelo WhatsApp.";
+      }
+    } catch {
+      // Polling é complemento de UX; webhook reconfirmado é a verdade.
+    }
+  }
+
+  function handleOrder(order) {
+    currentOrder = order;
+    if (cardSheetState) cardSheetState.order = order;
+    if (order.status === "PAID") {
+      finish("Pagamento com cartão confirmado com desconto ✓ Seu horário está reservado; a profissional confirmará pelo WhatsApp.", true);
+    } else if (order.status === "DECLINED") {
+      statusEl.textContent = order.message
+        || "O cartão foi recusado. Confira os dados ou tente outro cartão; seu agendamento continua reservado pelo valor cheio.";
+      payBtn.disabled = false;
+      payBtn.textContent = "Tentar outro cartão";
+      numberInput.focus();
+    } else {
+      // IN_ANALYSIS/WAITING: aguardando confirmação via webhook/polling.
+      saveCardSession(order, booking);
+      statusEl.textContent = "Pagamento em análise pelo banco emissor. Seu horário já está reservado; avisaremos a confirmação pelo WhatsApp.";
+      payBtn.classList.add("hidden");
+      cardTimers.push(setInterval(pollStatus, 5000));
+    }
+  }
+
+  payBtn.addEventListener("click", async () => {
+    const clientEmail = emailInput.value.trim();
+    const clientTaxId = taxIdInput.value.replace(/\D/g, "");
+    const expiry = parseCardExpiry(expiryInput.value);
+    const invalid = !isValidCardNumber(numberInput.value)
+      ? ["Confira o número do cartão.", numberInput]
+      : holderInput.value.trim().length < 3
+        ? ["Informe o nome impresso no cartão.", holderInput]
+        : !expiry
+          ? ["Confira a validade do cartão (MM/AA).", expiryInput]
+          : !/^\d{3,4}$/.test(cvvInput.value)
+            ? ["Confira o código de segurança (CVV).", cvvInput]
+            : !isValidPixEmail(clientEmail)
+              ? ["Informe um e-mail válido para pagar com cartão.", emailInput]
+              : !isValidPixCpf(clientTaxId)
+                ? ["Informe um CPF válido do titular do cartão.", taxIdInput]
+                : null;
+    if (invalid) {
+      statusEl.textContent = `${invalid[0]} Seu agendamento já está reservado.`;
+      invalid[1].focus();
+      return;
+    }
+    payBtn.disabled = true;
+    statusEl.textContent = "Processando pagamento com cartão…";
+    try {
+      const [pagbank, publicKey] = await Promise.all([loadPagBankJs(), fetchCardPublicKey()]);
+      const encrypted = pagbank.encryptCard({
+        publicKey,
+        holder: holderInput.value.trim(),
+        number: numberInput.value.replace(/\D/g, ""),
+        expMonth: expiry.expMonth,
+        expYear: expiry.expYear,
+        securityCode: cvvInput.value,
+      });
+      clearSensitiveFields();
+      if (!encrypted || encrypted.hasErrors || !encrypted.encryptedCard) {
+        const code = encrypted?.errors?.[0]?.code;
+        statusEl.textContent = `${CARD_ENCRYPT_ERRORS[code] || "Confira os dados do cartão e tente novamente."} Seu agendamento já está reservado.`;
+        payBtn.disabled = false;
+        return;
+      }
+      const order = await createCardOrder({
+        bookingEventId: apiResult.eventId,
+        procId: booking.proc.id,
+        clientName: booking.clientName,
+        clientEmail,
+        clientTaxId,
+        holderName: holderInput.value.trim(),
+        cardType: section.querySelector("input[name='cardType']:checked")?.value || "CREDIT_CARD",
+        encryptedCard: encrypted.encryptedCard,
+      });
+      handleOrder(order);
+    } catch (error) {
+      clearSensitiveFields();
+      statusEl.textContent = `${error.message || "Não foi possível processar o cartão."} Seu agendamento continua reservado pelo valor cheio.`;
+      payBtn.disabled = false;
+    }
+  });
+
+  if (restoredOrder?.orderId && ["IN_ANALYSIS", "WAITING"].includes(restoredOrder.status)) {
+    section.querySelector(".card-fields").classList.add("hidden");
+    section.querySelector(".card-type").classList.add("hidden");
+    payBtn.classList.add("hidden");
+    statusEl.textContent = "Pagamento em análise pelo banco emissor. Seu horário já está reservado; avisaremos a confirmação pelo WhatsApp.";
+    cardTimers.push(setInterval(pollStatus, 5000));
+    pollStatus();
+  }
+}
+
+function openCardSheet(booking, apiResult, restoredOrder = null, options = {}) {
+  const content = document.getElementById("cardSheetContent");
+  if (!content) return;
+  content.innerHTML = "";
+  cardSheetState = { booking, apiResult, order: restoredOrder, finished: false, paid: false, options };
+  setupCardPaymentSection(content, booking, apiResult, restoredOrder, options);
+  showModal("cardSheetModal");
+}
+
+function closeCardSheet() {
+  // Fechar o sheet não cancela agendamento nem pagamento.
+  closeActiveModal("cardSheetModal");
+  updateCardReopenNote(Boolean(cardSheetState?.paid));
+  document.getElementById("cardReopenBtn")?.focus();
+}
+
+function addCardReopenNote(card, booking, apiResult, restoredOrder = null) {
+  card.querySelector(".card-reopen-note")?.remove();
+  const note = document.createElement("div");
+  note.className = "pix-reopen-note card-reopen-note";
+  note.innerHTML = `
+    <p class="card-reopen-text" role="status">Pagamento com cartão em andamento — seu horário já está reservado. Se não concluir, o agendamento continua pelo valor cheio.</p>
+    <button id="cardReopenBtn" class="btn btn-primary" type="button">Reabrir pagamento com cartão</button>`;
+  card.appendChild(note);
+  note.querySelector("#cardReopenBtn").addEventListener("click", () => {
+    const saved = loadCardSession() || restoredOrder;
+    openCardSheet(booking, apiResult, saved, { ...(cardSheetState?.options || {}) });
+  });
+}
+
+function updateCardReopenNote(paid = false) {
+  const note = document.querySelector(".card-reopen-note");
+  if (!note) return;
+  const text = note.querySelector(".card-reopen-text");
+  const button = note.querySelector("#cardReopenBtn");
+  if (paid) {
+    text.textContent = "Pagamento com cartão confirmado com desconto ✓ Seu horário está reservado.";
+    button?.classList.add("hidden");
+  } else if (cardSheetState?.finished) {
+    text.textContent = "Cartão não pago — seu agendamento continua reservado pelo valor cheio e a profissional confirmará pelo WhatsApp.";
+    button?.classList.add("hidden");
+  }
+}
+
 function renderPixOffer(proc) {
   const card = document.getElementById("pixOfferCard");
   const payBtn = document.getElementById("payAdvanceBtn");
+  const cardBtn = document.getElementById("payCardBtn");
   const confirmBtn = document.getElementById("confirmBookingBtn");
-  const enabled = Boolean(CONFIG.PIX_TRANSPARENT_ENABLED && proc);
-  const offerVisible = enabled && bookingReviewStage;
+  const pixEnabled = Boolean(CONFIG.PIX_TRANSPARENT_ENABLED && proc);
+  const cardEnabled = Boolean(CONFIG.CARD_TRANSPARENT_ENABLED && proc);
+  const offerVisible = (pixEnabled || cardEnabled) && bookingReviewStage;
   card?.classList.toggle("hidden", !offerVisible);
-  payBtn?.classList.toggle("hidden", !offerVisible);
-  // Hierarquia visual: com a oferta Pix visível, pagar antecipado é o
-  // botão principal e concluir vira secundário; sem oferta (flag
-  // desligada ou fora da revisão), concluir volta a ser primário.
+  payBtn?.classList.toggle("hidden", !(offerVisible && pixEnabled));
+  cardBtn?.classList.toggle("hidden", !(offerVisible && cardEnabled));
+  // Hierarquia visual: com a oferta visível, pagar antecipado é o
+  // botão principal e concluir vira secundário; sem oferta (flags
+  // desligadas ou fora da revisão), concluir volta a ser primário.
   confirmBtn?.classList.toggle("btn-secondary", offerVisible);
   confirmBtn?.classList.toggle("btn-primary", !offerVisible);
-  if (!enabled) return;
+  if (!pixEnabled && !cardEnabled) return;
   const discounted = proc.price * (100 - CONFIG.PIX_DISCOUNT_PERCENT) / 100;
   const savings = proc.price - discounted;
+  const methods = [pixEnabled ? "Pix" : null, cardEnabled ? "cartão" : null].filter(Boolean).join(" ou ");
   document.getElementById("pixOfferTitle").textContent =
-    `Pague antecipado no Pix e economize ${formatBRL(savings)}`;
+    `Pague antecipado no ${methods} e economize ${formatBRL(savings)}`;
   document.getElementById("pixOfferText").textContent =
-    `De ${formatBRL(proc.price)} por ${formatBRL(discounted)} pagando agora pelo Pix. ` +
+    `De ${formatBRL(proc.price)} por ${formatBRL(discounted)} pagando agora. ` +
     `Prefere pagar no salão? Conclua o agendamento e pague ${formatBRL(proc.price)} no atendimento.`;
   payBtn.textContent = `Pagar antecipado com Pix · ${formatBRL(discounted)}`;
+  if (cardBtn) cardBtn.textContent = `Pagar antecipado com cartão · ${formatBRL(discounted)}`;
   if (bookingReviewStage) confirmBtn.textContent = "Concluir agendamento";
 }
 
@@ -933,6 +1315,11 @@ function renderLastBooking(booking, gcalUrl, apiResult, options = {}) {
     addPixReopenNote(card, booking, apiResult);
   } else if (!options.pixIntent) {
     stopPixTimers();
+  }
+  if (CONFIG.CARD_TRANSPARENT_ENABLED && options.cardIntent && apiResult?.eventId) {
+    addCardReopenNote(card, booking, apiResult);
+  } else if (!options.cardIntent) {
+    stopCardTimers();
   }
 }
 
@@ -1036,14 +1423,16 @@ async function handleBookingSubmit(event, intent = "salon") {
   errorEl.classList.add("hidden");
   const day = UPCOMING_DAYS[state.selectedDateIdx];
   let pixCredentials = null;
-  if (bookingReviewStage && intent === "pix" && CONFIG.PIX_TRANSPARENT_ENABLED) {
+  const advanceIntent = (intent === "pix" && CONFIG.PIX_TRANSPARENT_ENABLED)
+    || (intent === "card" && CONFIG.CARD_TRANSPARENT_ENABLED);
+  if (bookingReviewStage && advanceIntent) {
     const pixEmail = document.getElementById("pixOfferEmail").value.trim();
     const pixTaxId = document.getElementById("pixOfferTaxId").value.replace(/\D/g, "");
     const pixError = document.getElementById("pixOfferError");
     const invalid = !isValidPixEmail(pixEmail)
-      ? ["Informe um e-mail válido para gerar o Pix.", "pixOfferEmail"]
+      ? ["Informe um e-mail válido para o pagamento antecipado.", "pixOfferEmail"]
       : !isValidPixCpf(pixTaxId)
-        ? ["Informe um CPF válido para gerar o Pix.", "pixOfferTaxId"]
+        ? ["Informe um CPF válido para o pagamento antecipado.", "pixOfferTaxId"]
         : null;
     if (invalid) {
       pixError.textContent = invalid[0];
@@ -1084,14 +1473,20 @@ async function handleBookingSubmit(event, intent = "salon") {
     clientName,
     clientPhone,
     intake,
-    paymentIntent: intent === "pix" && CONFIG.PIX_TRANSPARENT_ENABLED ? "pix_advance" : "salon"
+    paymentIntent: intent === "pix" && CONFIG.PIX_TRANSPARENT_ENABLED
+      ? "pix_advance"
+      : intent === "card" && CONFIG.CARD_TRANSPARENT_ENABLED
+        ? "card_advance"
+        : "salon"
   };
 
   const submitBtn = document.getElementById("confirmBookingBtn");
   const payBtn = document.getElementById("payAdvanceBtn");
+  const cardBtn = document.getElementById("payCardBtn");
   bookingSubmissionInFlight = true;
   if (submitBtn) submitBtn.disabled = true;
   if (payBtn) payBtn.disabled = true;
+  if (cardBtn) cardBtn.disabled = true;
   let apiResult;
   try {
     apiResult = await syncToGoogleCalendarAPI(booking);
@@ -1099,6 +1494,7 @@ async function handleBookingSubmit(event, intent = "salon") {
     bookingSubmissionInFlight = false;
     if (submitBtn) submitBtn.disabled = state.availabilityStatus !== "ready";
     if (payBtn) payBtn.disabled = false;
+    if (cardBtn) cardBtn.disabled = false;
   }
 
   if (CONFIG.FREEBUSY_API_URL && !apiResult?.ok) {
@@ -1130,13 +1526,21 @@ async function handleBookingSubmit(event, intent = "salon") {
   const gcalUrl = buildGoogleCalendarLink(booking);
   closeBookingModal();
   const pixIntent = intent === "pix" && CONFIG.PIX_TRANSPARENT_ENABLED && Boolean(apiResult?.eventId);
-  renderLastBooking(booking, gcalUrl, apiResult, { pixIntent });
+  const cardIntent = intent === "card" && CONFIG.CARD_TRANSPARENT_ENABLED && Boolean(apiResult?.eventId);
+  renderLastBooking(booking, gcalUrl, apiResult, { pixIntent, cardIntent });
   showToast("Agendamento registrado! A profissional confirmará pelo WhatsApp.");
   document.getElementById("meusAgendamentos").scrollIntoView({ behavior: "smooth" });
   if (pixIntent) {
     // A reserva já está confirmada/bloqueada; o sheet só mostra o Pix.
     openPixSheet(booking, apiResult, null, {
       autoGenerate: true,
+      clientEmail: pixCredentials?.clientEmail || "",
+      clientTaxId: pixCredentials?.clientTaxId || "",
+    });
+  }
+  if (cardIntent) {
+    // Idem cartão: reserva confirmada; o sheet só coleta/criptografa.
+    openCardSheet(booking, apiResult, null, {
       clientEmail: pixCredentials?.clientEmail || "",
       clientTaxId: pixCredentials?.clientTaxId || "",
     });
@@ -1171,6 +1575,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
   restorePixPaymentSection();
+  restoreCardPaymentSection();
   updateGoogleUI();
 
   const consultWidget = document.getElementById("consultFloatingWidget");
@@ -1372,9 +1777,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("bookingForm").addEventListener("submit", (event) => {
     const fromPixField = ["pixOfferEmail", "pixOfferTaxId"].includes(document.activeElement?.id);
-    handleBookingSubmit(event, fromPixField && bookingReviewStage ? "pix" : "salon");
+    const advanceMethod = CONFIG.PIX_TRANSPARENT_ENABLED ? "pix"
+      : CONFIG.CARD_TRANSPARENT_ENABLED ? "card" : "salon";
+    handleBookingSubmit(event, fromPixField && bookingReviewStage ? advanceMethod : "salon");
   });
   document.getElementById("payAdvanceBtn")?.addEventListener("click", (event) => handleBookingSubmit(event, "pix"));
+  document.getElementById("payCardBtn")?.addEventListener("click", (event) => handleBookingSubmit(event, "card"));
+  document.getElementById("closeCardSheetBtn")?.addEventListener("click", closeCardSheet);
+  document.getElementById("cardSheetModal")?.addEventListener("click", (event) => {
+    if (event.target.id === "cardSheetModal") closeCardSheet();
+  });
   document.getElementById("pixOfferTaxId")?.addEventListener("input", (event) => {
     event.currentTarget.value = maskPixCpf(event.currentTarget.value);
   });
@@ -1391,6 +1803,7 @@ document.addEventListener("DOMContentLoaded", () => {
       // Mesmo caminho do botão/backdrop do sheet: atualiza o aviso de
       // reabertura e foca #pixReopenBtn, em vez de só restaurar o foco.
       if (activeModalId === "pixSheetModal") closePixSheet();
+      else if (activeModalId === "cardSheetModal") closeCardSheet();
       else closeActiveModal();
       return;
     }

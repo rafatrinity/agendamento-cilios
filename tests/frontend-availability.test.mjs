@@ -8,6 +8,9 @@ import {
   syncToGoogleCalendarAPI,
   createPixOrder,
   fetchPixOrderStatus,
+  fetchCardPublicKey,
+  createCardOrder,
+  fetchCardOrderStatus,
 } from "../js/api.js";
 import { state } from "../js/state.js";
 import { maskPhone } from "../js/ui.js";
@@ -365,7 +368,7 @@ test("Pix redesign: dados primeiro, cartão de desconto e bottom sheet, sem canc
   // Cartão de desconto na revisão (dados já preenchidos) + dois CTAs.
   assert.match(indexSource, /id="pixOfferCard"/);
   assert.match(indexSource, /id="payAdvanceBtn"[^>]*>Pagar antecipado com Pix/);
-  assert.match(mainSource, /Pague antecipado no Pix e economize/);
+  assert.match(mainSource, /Pague antecipado no \$\{methods\} e economize/);
   assert.match(mainSource, /Pagar antecipado com Pix · /);
   assert.match(mainSource, /confirmBtn\.textContent = "Concluir agendamento"/);
   assert.match(indexSource, /nada é cancelado automaticamente/);
@@ -373,7 +376,7 @@ test("Pix redesign: dados primeiro, cartão de desconto e bottom sheet, sem canc
   assert.match(mainSource, /bookingSubmissionInFlight/);
   assert.match(mainSource, /confirmedBookingAttemptKey === attemptKey/);
   assert.match(mainSource, /handleBookingSubmit\(event, "pix"\)/);
-  assert.match(mainSource, /fromPixField && bookingReviewStage \? "pix" : "salon"/);
+  assert.match(mainSource, /fromPixField && bookingReviewStage \? advanceMethod : "salon"/);
   assert.match(mainSource, /paymentIntent: intent === "pix"/);
   // Sheet sobe como detalhes, fecha sem cancelar, reabre o mesmo Pix.
   assert.match(indexSource, /id="pixSheetModal"[^>]*role="dialog" aria-modal="true"/);
@@ -388,7 +391,7 @@ test("Pix redesign: dados primeiro, cartão de desconto e bottom sheet, sem canc
   assert.doesNotMatch(mainSource, /horário foi liberado|liberar o horário|cancelar o agendamento automaticamente/i);
   assert.match(mainSource, /pix-copy-text/);
   assert.match(mainSource, /setInterval\(pollStatus, 5000\)/);
-  assert.doesNotMatch(mainSource, /pagseguro\.com|pagbank\.com\.br/);
+  assert.doesNotMatch(mainSource, /checkout\.pagseguro|pagbank\.com\.br\/checkout/);
   assert.match(styleSource, /\.pix-copy\s*\{[^}]*min-height:\s*48px/s);
   // Escape no sheet usa o mesmo caminho do botão/backdrop (foco no
   // botão de reabrir), não o fechamento genérico de modal.
@@ -412,8 +415,8 @@ test("Pix transparente: validação local de e-mail/CPF com dígito verificador 
   assert.match(mainSource, /function isValidPixEmail/);
   assert.match(mainSource, /function isValidPixCpf/);
   assert.match(mainSource, /\(sum \* 10\) % 11 % 10/);
-  assert.match(mainSource, /Informe um e-mail válido para gerar o Pix/);
-  assert.match(mainSource, /Informe um CPF válido para gerar o Pix/);
+  assert.match(mainSource, /Informe um e-mail válido para o pagamento antecipado/);
+  assert.match(mainSource, /Informe um CPF válido para o pagamento antecipado/);
   assert.match(mainSource, /taxIdInput\.value = maskPixCpf\(taxIdInput\.value\)/);
   assert.match(mainSource, /maxlength="14"/);
   // Envio continua só com dígitos, sem a máscara.
@@ -432,6 +435,97 @@ test("Pix transparente: fallback da imagem do QR e restauração após reload se
     mainSource.indexOf("function clearPixSession")
   );
   assert.doesNotMatch(saveBlock, /clientTaxId|clientEmail|clientName|clientPhone|cpf/i);
+});
+
+
+// --- Cartão transparente (issue #58) ---
+test("Cartão transparente: flag desligada por padrão", () => {
+  assert.equal(CONFIG.CARD_TRANSPARENT_ENABLED, false);
+});
+
+test("Cartão transparente: api busca chave pública e só envia cartão criptografado", async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (String(url).endsWith("/public-key")) {
+      return { ok: true, status: 200, async json() { return { ok: true, publicKey: "chave-publica-teste" }; } };
+    }
+    return {
+      ok: true,
+      status: 201,
+      async json() {
+        return {
+          ok: true,
+          order: {
+            orderId: "ORDE_22222222-3333-4444-8555-666666666666",
+            status: "PAID",
+            amountCents: 12350,
+            installments: 1,
+          },
+        };
+      },
+    };
+  };
+  assert.equal(await fetchCardPublicKey(), "chave-publica-teste");
+  const order = await createCardOrder({
+    bookingEventId: "evento-58",
+    procId: "volume-brasileiro",
+    encryptedCard: "cartao-criptografado-teste",
+    cardType: "CREDIT_CARD",
+  });
+  assert.equal(order.status, "PAID");
+  assert.match(calls[0].url, /\/pagbank\/sandbox\/card\/public-key$/);
+  assert.match(calls[1].url, /\/pagbank\/sandbox\/card\/orders$/);
+  const sent = JSON.parse(calls[1].options.body);
+  assert.equal(sent.encryptedCard, "cartao-criptografado-teste");
+  assert.doesNotMatch(JSON.stringify(sent), /cardNumber|"cvv"|securityCode/);
+  const status = await fetchCardOrderStatus(order.orderId);
+  assert.equal(status.orderId, order.orderId);
+  assert.match(calls[2].url, /\/pagbank\/sandbox\/card\/orders\/ORDE_/);
+});
+
+test("Cartão transparente: bottom sheet, PagBank.js, validação e estados sem dado bruto", async () => {
+  const [mainSource, styleSource, indexSource] = await Promise.all([
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../styles.css", import.meta.url), "utf8"),
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+  ]);
+  assert.match(indexSource, /id="payCardBtn"[^>]*>Pagar antecipado com cartão/);
+  assert.match(indexSource, /id="cardSheetModal"[^>]*role="dialog" aria-modal="true"/);
+  assert.match(mainSource, /Pagar antecipado com cartão · /);
+  assert.match(mainSource, /handleBookingSubmit\(event, "card"\)/);
+  assert.match(mainSource, /"card_advance"/);
+  assert.match(mainSource, /openCardSheet\(booking, apiResult, null/);
+  assert.match(mainSource, /Fechar o sheet não cancela agendamento nem pagamento/);
+  assert.match(styleSource, /#cardSheetModal \.pix-sheet-card \{[^}]*animation: detailsSheetRise/s);
+  // Criptografia no navegador via PagBank.js com chave pública.
+  assert.match(mainSource, /assets\.pagseguro\.com\.br\/checkout-sdk-js\/rc\/dist\/browser\/pagseguro\.min\.js/);
+  assert.match(mainSource, /pagbank\.encryptCard\(\{/);
+  assert.match(mainSource, /fetchCardPublicKey\(\)/);
+  assert.match(mainSource, /encryptedCard: encrypted\.encryptedCard/);
+  // Validação local: Luhn, validade, CVV, máscaras; campos limpos após uso.
+  assert.match(mainSource, /function isValidCardNumber/);
+  assert.match(mainSource, /function parseCardExpiry/);
+  assert.match(mainSource, /maskCardNumber/);
+  assert.match(mainSource, /clearSensitiveFields\(\)/);
+  assert.match(mainSource, /autocomplete="cc-number"/);
+  assert.match(mainSource, /autocomplete="cc-csc"/);
+  // Estados: aprovado, recusado com nova tentativa, IN_ANALYSIS aguardando.
+  assert.match(mainSource, /Pagamento com cartão confirmado com desconto/);
+  assert.match(mainSource, /Tentar outro cartão/);
+  assert.match(mainSource, /Pagamento em análise pelo banco emissor/);
+  // Reload IN_ANALYSIS->DECLINED: sem eventId/campos, botão não reaparece.
+  assert.match(mainSource, /payBtn\.classList\.toggle\("hidden", paid \|\| !apiResult\?\.eventId\)/);
+  assert.match(mainSource, /continua reservado pelo valor cheio/);
+  // Nada de cartão persistido; sessão só guarda estado IN_ANALYSIS.
+  assert.doesNotMatch(mainSource, /(localStorage|sessionStorage)\.setItem\([^)]*(cardNumber|cvv|encryptedCard)/i);
+  const saveBlock = mainSource.slice(
+    mainSource.indexOf("function saveCardSession"),
+    mainSource.indexOf("function clearCardSession")
+  );
+  assert.doesNotMatch(saveBlock, /encrypted|clientTaxId|clientEmail|cpf/i);
+  // Escape fecha pelo mesmo caminho do botão/backdrop.
+  assert.match(mainSource, /activeModalId === "cardSheetModal"\) closeCardSheet\(\);/);
 });
 
 // --- Catálogo dinâmico (issue #67) ---

@@ -133,6 +133,67 @@ export async function fetchPixOrderStatus(orderId) {
   return data.order;
 }
 
+// Cartão transparente (#58): o navegador busca a chave pública, o
+// PagBank.js criptografa o cartão localmente e só o texto criptografado
+// vai ao backend. Número/validade/CVV nunca são enviados nem salvos.
+export async function fetchCardPublicKey() {
+  if (!CONFIG.FREEBUSY_API_URL) {
+    throw new Error("Serviço de pagamento indisponível no momento.");
+  }
+  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
+  let res;
+  try {
+    res = await fetch(`${base}/pagbank/sandbox/card/public-key`);
+  } catch {
+    throw new Error("Não foi possível conectar ao serviço de pagamento. Sua reserva segue válida.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.ok || !data?.publicKey) {
+    throw new Error(data?.error || "Pagamento com cartão indisponível no momento.");
+  }
+  return data.publicKey;
+}
+
+export async function createCardOrder(payload) {
+  if (!CONFIG.FREEBUSY_API_URL) {
+    throw new Error("Serviço de pagamento indisponível no momento.");
+  }
+  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
+  let res;
+  try {
+    res = await fetch(`${base}/pagbank/sandbox/card/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error("Não foi possível conectar ao serviço de pagamento. Sua reserva segue válida.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.ok || !data?.order) {
+    throw new Error(data?.error || "Não foi possível processar o cartão no momento.");
+  }
+  return data.order;
+}
+
+export async function fetchCardOrderStatus(orderId) {
+  if (!CONFIG.FREEBUSY_API_URL) {
+    throw new Error("Serviço de pagamento indisponível no momento.");
+  }
+  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
+  let res;
+  try {
+    res = await fetch(`${base}/pagbank/sandbox/card/orders/${encodeURIComponent(orderId)}`);
+  } catch {
+    throw new Error("Não foi possível consultar o status do cartão.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.ok || !data?.order) {
+    throw new Error(data?.error || "Não foi possível consultar o status do cartão.");
+  }
+  return data.order;
+}
+
 // Catálogo dinâmico (#67): preço/promoção/disponibilidade vêm do backend
 // (Firestore). Falha de rede ou payload inválido retorna null e a página
 // segue com o catálogo estático embutido, sem quebrar o agendamento.

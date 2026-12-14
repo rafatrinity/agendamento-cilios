@@ -5,11 +5,12 @@ const {
   createPagBankClient,
   getPagBankConfig,
   getPagBankSandboxStatus,
+  sanitizeCardOrder,
   sanitizePixOrder,
   summarizePagBankWebhook,
   verifyPagBankWebhookAuthenticity,
 } = require("./pagbank");
-const { createConfiguredPixStore } = require("./pix-store");
+const { createConfiguredCardStore, createConfiguredPixStore } = require("./pix-store");
 const { createAlerter, withTransientRetry } = require("./alerts");
 const { STATIC_CATALOG, catalogMap, createConfiguredCatalogService } = require("./catalog");
 const {
@@ -167,6 +168,53 @@ function publicPixOrder(record) {
     expiresAt: record.expiresAt || null,
   };
 }
+
+// Cartão transparente (issue #58): mesmo desconto/janela do Pix, à
+// vista até a decisão de parcelamento (#43/#50). O backend só recebe o
+// cartão criptografado pelo PagBank.js no navegador; número, validade
+// e CVV brutos são recusados se aparecerem no payload, por defesa em
+// profundidade, e nunca são logados nem persistidos.
+function cardReferenceId(bookingEventId, attempt) {
+  const hash = crypto.createHash("sha256").update(String(bookingEventId)).digest("hex");
+  return `card58-${hash.slice(0, 28)}-${attempt}`;
+}
+
+function cardPaymentState(status) {
+  if (status === "PAID") return "paid_discount";
+  if (["DECLINED", "CANCELED", "EXPIRED"].includes(status)) return "unpaid_full_price";
+  return "awaiting_payment";
+}
+
+const CARD_DECLINED_MESSAGE = "O cartão foi recusado. Confira os dados ou tente outro cartão; "
+  + "seu agendamento continua reservado pelo valor cheio e nada foi cancelado.";
+
+function publicCardOrder(record) {
+  if (!record) return null;
+  return {
+    orderId: record.orderId || null,
+    referenceId: record.referenceId || null,
+    status: record.status || null,
+    amountCents: Number.isFinite(record.amountCents) ? record.amountCents : null,
+    amountFormatted: Number.isFinite(record.amountCents)
+      ? formatBRL(record.amountCents / 100)
+      : null,
+    originalAmountCents: Number.isFinite(record.originalAmountCents)
+      ? record.originalAmountCents
+      : null,
+    discountPercent: PIX_DISCOUNT_PERCENT,
+    installments: 1,
+    methodType: record.methodType || null,
+    brand: record.brand || null,
+    lastDigits: record.lastDigits || null,
+    paymentState: cardPaymentState(record.status),
+    message: record.status === "DECLINED" ? CARD_DECLINED_MESSAGE : null,
+  };
+}
+
+const RAW_CARD_FIELDS = [
+  "cardNumber", "number", "pan", "cvv", "securityCode", "security_code",
+  "expMonth", "expYear", "expiry", "expiration", "card",
+];
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
@@ -334,7 +382,7 @@ function validateAndResolveBooking(data, nowMs = Date.now(), catalog = PROCEDURE
     ? String(data.intakeRemoval)
     : "no";
   const intakeNotes = String(data.intakeNotes || "").trim().slice(0, 300);
-  const paymentIntent = ["pix_advance", "salon"].includes(String(data.paymentIntent || ""))
+  const paymentIntent = ["pix_advance", "card_advance", "salon"].includes(String(data.paymentIntent || ""))
     ? String(data.paymentIntent)
     : "";
 
@@ -488,9 +536,11 @@ async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) 
   const clientName = collapseTemplateWhitespace(booking.clientName);
   const paymentNote = booking.paymentIntent === "pix_advance"
     ? `Pagamento: cliente clicou em pagar antecipado no Pix (5% de desconto se pagar; se não pagar, NÃO PAGO e valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
-    : booking.paymentIntent === "salon"
-      ? `Pagamento: no salão, valor cheio ${booking.priceFormatted}`
-      : "";
+    : booking.paymentIntent === "card_advance"
+      ? `Pagamento: cliente clicou em pagar antecipado no cartão (5% de desconto se aprovar; se recusar/não pagar, NÃO PAGO e valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
+      : booking.paymentIntent === "salon"
+        ? `Pagamento: no salão, valor cheio ${booking.priceFormatted}`
+        : "";
   const notes = [collapseTemplateWhitespace(booking.intakeNotes), paymentNote]
     .filter(Boolean).join(" | ") || "Sem observações";
   const greeting = encodeURIComponent(
@@ -729,7 +779,7 @@ function createAppServer(options = {}) {
   const pixEnabled = String(pixEnv.PAGBANK_PIX_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true";
   let pixStore = options.pixStore || null;
   let pixStoreConfigError = null;
-  if (!pixStore && pixEnabled) {
+  if (!pixStore && (pixEnabled || String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true")) {
     try {
       pixStore = createConfiguredPixStore(pixEnv, { fetchImpl });
     } catch (err) {
@@ -749,6 +799,35 @@ function createAppServer(options = {}) {
   const pixGetFn = options.pagbankPixGetFn
     || ((orderId) => createPagBankClient({ fetchImpl, env: pixEnv }).getOrder(orderId));
   const pixInFlight = new Map();
+  // Cartão transparente (#58): flag própria, desligada por padrão,
+  // store durável própria. Chave pública é buscada no PagBank com o
+  // token do servidor e cacheada; ela é pública por desenho.
+  const cardEnabled = String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true";
+  let cardStore = options.cardStore || null;
+  let cardStoreConfigError = null;
+  if (!cardStore && cardEnabled) {
+    try {
+      cardStore = createConfiguredCardStore(pixEnv, { fetchImpl });
+    } catch (err) {
+      cardStoreConfigError = err;
+    }
+  }
+  const cardCreateLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.cardCreateMaxPerMin || 10),
+  });
+  const cardStatusLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.cardStatusMaxPerMin || 60),
+  });
+  const cardPublicKeyFn = options.pagbankCardPublicKeyFn
+    || (() => createPagBankClient({ fetchImpl, env: pixEnv }).getCardPublicKey());
+  let cardPublicKeyCache = null;
+  const cardCreateFn = options.pagbankCardCreateFn
+    || ((payload) => createPagBankClient({ fetchImpl, env: pixEnv }).createCardOrder(payload));
+  const cardGetFn = options.pagbankCardGetFn
+    || ((orderId) => createPagBankClient({ fetchImpl, env: pixEnv }).getOrder(orderId));
+  const cardInFlight = new Map();
   // Catálogo dinâmico (#67): Firestore quando configurado, com cache
   // curto, seed automático e fallback estático. Nunca quebra o fluxo.
   const catalogService = options.catalogService
@@ -859,6 +938,21 @@ function createAppServer(options = {}) {
       updatedAt: new Date(nowFn()).toISOString(),
     });
     return updated || { ...record, status, paymentState };
+  }
+
+  async function syncCardRecordStatus(record, sanitized) {
+    if (!record || !sanitized || !sanitized.status || sanitized.status === record.status) {
+      return record;
+    }
+    const paymentState = cardPaymentState(sanitized.status);
+    const updated = await cardStore.update(record.referenceId, {
+      status: sanitized.status,
+      paymentState,
+      brand: sanitized.brand || record.brand || "",
+      lastDigits: sanitized.lastDigits || record.lastDigits || "",
+      updatedAt: new Date(nowFn()).toISOString(),
+    });
+    return updated || { ...record, status: sanitized.status, paymentState };
   }
 
   const inFlightRequests = new Map();
@@ -1026,6 +1120,23 @@ function createAppServer(options = {}) {
           void alerter.report("pagbank_webhook_failed", { component: "pix_store" });
         }
       }
+      if (cardStore && verifiedReference && verifiedReference.startsWith("card58-")) {
+        try {
+          const record = await cardStore.getByReference(verifiedReference);
+          if (record) {
+            const chargeStatus = verified.charges && verified.charges[0]
+              ? verified.charges[0].status
+              : null;
+            await syncCardRecordStatus(record, { status: chargeStatus });
+          }
+        } catch (err) {
+          console.error(
+            "Erro ao atualizar registro de cartão pelo webhook:",
+            err && err.message ? err.message : err
+          );
+          void alerter.report("pagbank_webhook_failed", { component: "card_store" });
+        }
+      }
       console.log(
         "Webhook PagBank Sandbox processado:",
         JSON.stringify({ authenticity, notification: summary, verified })
@@ -1128,6 +1239,16 @@ function createAppServer(options = {}) {
           throw err;
         }
 
+        // Mesmo booking já pago via Pix nunca gera cobrança de cartão.
+        if (pixStore) {
+          const pixRecord = await pixStore.getByReference(pixReferenceId(bookingEventId));
+          if (pixRecord && pixRecord.status === "PAID") {
+            const err = new Error("Booking já pago via Pix.");
+            err.status = 409;
+            err.publicError = "Este agendamento já foi pago via Pix. Nenhuma cobrança de cartão foi feita.";
+            throw err;
+          }
+        }
         const snapshotPrice = Number(booking.price) > 0 ? Number(booking.price) : proc.price;
         const amountCents = calculatePixAmountCents(snapshotPrice);
         const expiresAt = new Date(expiresAtMs).toISOString();
@@ -1241,6 +1362,277 @@ function createAppServer(options = {}) {
       } catch (err) {
         console.error("Erro ao consultar pedido Pix Sandbox:", err && err.message ? err.message : err);
         return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do Pix." });
+      }
+    }
+
+    // Cartão transparente (#58): chave pública para o PagBank.js
+    // criptografar no navegador. Pública por desenho; token nunca sai.
+    if (req.method === "GET" && url.pathname === "/pagbank/sandbox/card/public-key") {
+      const limit = cardStatusLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { ok: false, error: "Muitas consultas em sequência. Aguarde alguns instantes." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      if (!cardEnabled) {
+        return sendJson(req, res, 403, { ok: false, error: "Pagamento com cartão ainda não está habilitado." });
+      }
+      try {
+        const now = nowFn();
+        if (!cardPublicKeyCache || now >= cardPublicKeyCache.expiresAt) {
+          cardPublicKeyCache = {
+            publicKey: await cardPublicKeyFn(),
+            expiresAt: now + 60 * 60_000,
+          };
+        }
+        return sendJson(req, res, 200, { ok: true, publicKey: cardPublicKeyCache.publicKey });
+      } catch (err) {
+        cardPublicKeyCache = null;
+        console.error("Erro ao buscar chave pública de cartão:", err && err.message ? err.message : err);
+        return sendJson(req, res, 502, { ok: false, error: "Pagamento com cartão indisponível no momento. Sua reserva segue válida para pagamento no salão." });
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/pagbank/sandbox/card/orders") {
+      const limit = cardCreateLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { ok: false, error: "Muitas tentativas em sequência. Aguarde alguns instantes." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      if (!cardEnabled) {
+        return sendJson(req, res, 403, { ok: false, error: "Pagamento com cartão ainda não está habilitado." });
+      }
+      if (!cardStore) {
+        if (cardStoreConfigError) {
+          console.error("Store de cartão mal configurada:", cardStoreConfigError.message);
+        }
+        return sendJson(req, res, 503, { ok: false, error: "Pagamento com cartão indisponível no momento. Sua reserva segue válida para pagamento no salão." });
+      }
+
+      let data;
+      try {
+        data = await readJsonBody(req);
+      } catch (err) {
+        return sendJson(req, res, 400, { ok: false, error: err.message || "Payload inválido." });
+      }
+      if (!data || typeof data !== "object" || Array.isArray(data)) {
+        return sendJson(req, res, 400, { ok: false, error: "Payload inválido." });
+      }
+      // Defesa em profundidade: dado bruto de cartão nunca é aceito,
+      // logado ou repassado. Só o texto criptografado pelo PagBank.js.
+      if (RAW_CARD_FIELDS.some((field) => field in data)) {
+        return sendJson(req, res, 400, { ok: false, error: "Dados de cartão devem ser criptografados no navegador." });
+      }
+      const bookingEventId = typeof data.bookingEventId === "string" ? data.bookingEventId.trim() : "";
+      const procId = typeof data.procId === "string" ? data.procId.trim() : "";
+      const { procedures: cardCatalogProcedures } = await catalogService.getCatalog();
+      const proc = catalogMap(cardCatalogProcedures)[procId];
+      const clientName = String(data.clientName || "").trim();
+      const clientEmail = String(data.clientEmail || "").trim().toLowerCase();
+      const clientTaxId = String(data.clientTaxId || "").replace(/\D/g, "");
+      const holderName = String(data.holderName || "").trim();
+      const cardType = ["CREDIT_CARD", "DEBIT_CARD"].includes(String(data.cardType || ""))
+        ? String(data.cardType)
+        : "";
+      const encryptedCard = typeof data.encryptedCard === "string" ? data.encryptedCard.trim() : "";
+      if (!/^[A-Za-z0-9_-]{8,128}$/.test(bookingEventId)) {
+        return sendJson(req, res, 400, { ok: false, error: "Agendamento não identificado. Sua reserva segue válida para pagamento no salão." });
+      }
+      if (!proc) {
+        return sendJson(req, res, 400, { ok: false, error: "Procedimento inválido." });
+      }
+      if (clientName.length < 3 || clientName.length > 120) {
+        return sendJson(req, res, 400, { ok: false, error: "Informe seu nome completo." });
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)) {
+        return sendJson(req, res, 400, { ok: false, error: "Informe um e-mail válido para pagar com cartão." });
+      }
+      if (!isValidCpf(clientTaxId)) {
+        return sendJson(req, res, 400, { ok: false, error: "Informe um CPF válido para pagar com cartão." });
+      }
+      if (holderName.length < 3 || holderName.length > 120) {
+        return sendJson(req, res, 400, { ok: false, error: "Informe o nome impresso no cartão." });
+      }
+      if (!cardType) {
+        return sendJson(req, res, 400, { ok: false, error: "Escolha crédito ou débito." });
+      }
+      if (!/^[A-Za-z0-9+/=_-]{100,4096}$/.test(encryptedCard)) {
+        return sendJson(req, res, 400, { ok: false, error: "Não foi possível criptografar o cartão. Confira os dados e tente novamente." });
+      }
+
+      // Uma cobrança por tentativa: recusa permite nova tentativa com
+      // referência nova; aprovado/em análise deduplica sem cobrar de novo.
+      const inFlightKey = cardReferenceId(bookingEventId, "inflight");
+      if (cardInFlight.has(inFlightKey)) {
+        try {
+          const record = await cardInFlight.get(inFlightKey);
+          return sendJson(req, res, 200, { ok: true, duplicate: true, order: publicCardOrder(record) });
+        } catch {
+          return sendJson(req, res, 502, { ok: false, error: "Não foi possível processar o cartão no momento. Sua reserva segue válida para pagamento no salão." });
+        }
+      }
+
+      const createPromise = (async () => {
+        for (let attempt = 1; attempt <= 5; attempt += 1) {
+          const existing = await cardStore.getByReference(cardReferenceId(bookingEventId, attempt));
+          if (!existing || !existing.orderId) break;
+          if (["PAID", "IN_ANALYSIS", "WAITING"].includes(existing.status)) {
+            return { record: existing, duplicate: true };
+          }
+          if (attempt === 5) {
+            const err = new Error("Limite de tentativas de cartão atingido.");
+            err.status = 429;
+            err.publicError = "Muitas tentativas com cartão. Sua reserva segue válida; pague no salão ou fale com a profissional pelo WhatsApp.";
+            throw err;
+          }
+        }
+        let attempt = 1;
+        while (attempt <= 5) {
+          const existing = await cardStore.getByReference(cardReferenceId(bookingEventId, attempt));
+          if (!existing) break;
+          attempt += 1;
+        }
+        const referenceId = cardReferenceId(bookingEventId, attempt);
+
+        const booking = await verifyPixBooking(bookingEventId);
+        if (!booking) {
+          const err = new Error("Agendamento não encontrado.");
+          err.status = 404;
+          err.publicError = "Agendamento não encontrado para pagar com cartão.";
+          throw err;
+        }
+        if (booking.procId !== proc.id) {
+          const err = new Error("Procedimento divergente do agendamento.");
+          err.status = 409;
+          err.publicError = "O procedimento não corresponde ao agendamento reservado.";
+          throw err;
+        }
+        const now = nowFn();
+        const windowStartMs = Number.isFinite(booking.createdAtMs) ? booking.createdAtMs : now;
+        if (now >= windowStartMs + PIX_PAYMENT_WINDOW_MS) {
+          const err = new Error("Janela de pagamento com desconto expirada.");
+          err.status = 410;
+          err.publicError = "A janela de 5 minutos para pagar com desconto expirou. Sua reserva segue válida para pagamento normal no salão.";
+          throw err;
+        }
+
+        // Mesmo booking já pago via Pix nunca gera cobrança de cartão.
+        if (pixStore) {
+          const pixRecord = await pixStore.getByReference(pixReferenceId(bookingEventId));
+          if (pixRecord && pixRecord.status === "PAID") {
+            const err = new Error("Booking já pago via Pix.");
+            err.status = 409;
+            err.publicError = "Este agendamento já foi pago via Pix. Nenhuma cobrança de cartão foi feita.";
+            throw err;
+          }
+        }
+        const snapshotPrice = Number(booking.price) > 0 ? Number(booking.price) : proc.price;
+        const amountCents = calculatePixAmountCents(snapshotPrice);
+        const notificationUrl = String(pixEnv.PAGBANK_WEBHOOK_URL || "").trim();
+        const created = await cardCreateFn({
+          referenceId,
+          customerName: clientName,
+          customerEmail: clientEmail,
+          customerTaxId: clientTaxId,
+          itemName: `${proc.name} - Atelier Cílios`,
+          amountCents,
+          encryptedCard,
+          cardType,
+          holderName,
+          notificationUrls: notificationUrl ? [notificationUrl] : undefined,
+        });
+        const sanitized = sanitizeCardOrder(created);
+        if (!sanitized || !sanitized.orderId || !sanitized.status) {
+          throw new Error("Resposta de cartão inválida do PagBank Sandbox.");
+        }
+        const record = {
+          referenceId,
+          bookingEventId,
+          procId: proc.id,
+          orderId: sanitized.orderId,
+          status: sanitized.status,
+          amountCents,
+          originalAmountCents: Math.round(snapshotPrice * 100),
+          discountPercent: PIX_DISCOUNT_PERCENT,
+          installments: 1,
+          methodType: sanitized.methodType || cardType,
+          brand: sanitized.brand || "",
+          lastDigits: sanitized.lastDigits || "",
+          paymentState: cardPaymentState(sanitized.status),
+          createdAt: new Date(now).toISOString(),
+          updatedAt: new Date(now).toISOString(),
+        };
+        const stored = await cardStore.create(record);
+        return { record: stored.record || record, duplicate: !stored.created };
+      })();
+      const inFlightPromise = createPromise.then((result) => result.record);
+      inFlightPromise.catch(() => {});
+      cardInFlight.set(inFlightKey, inFlightPromise);
+      try {
+        const { record, duplicate } = await createPromise;
+        return sendJson(req, res, duplicate ? 200 : 201, {
+          ok: true,
+          duplicate,
+          order: publicCardOrder(record),
+        });
+      } catch (err) {
+        // Nunca logar cartão criptografado, CPF ou e-mail.
+        console.error("Erro ao criar pedido de cartão Sandbox:", err && err.message ? err.message : err);
+        if (!err.status || err.status >= 500) {
+          void alerter.report("card_create_failed", { status: err.status });
+        }
+        return sendJson(req, res, err.status || 502, {
+          ok: false,
+          error: err.publicError
+            || "Não foi possível processar o cartão no momento. Sua reserva segue válida para pagamento no salão.",
+        });
+      } finally {
+        cardInFlight.delete(inFlightKey);
+      }
+    }
+
+    if (req.method === "GET" && url.pathname.startsWith("/pagbank/sandbox/card/orders/")) {
+      const limit = cardStatusLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { ok: false, error: "Muitas consultas em sequência. Aguarde alguns instantes." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      if (!cardEnabled) {
+        return sendJson(req, res, 403, { ok: false, error: "Pagamento com cartão ainda não está habilitado." });
+      }
+      if (!cardStore) {
+        return sendJson(req, res, 503, { ok: false, error: "Pagamento com cartão indisponível no momento." });
+      }
+      let orderId;
+      try {
+        orderId = decodeURIComponent(url.pathname.slice("/pagbank/sandbox/card/orders/".length));
+      } catch {
+        return sendJson(req, res, 400, { ok: false, error: "Identificador de pedido de cartão inválido." });
+      }
+      if (!ORDER_ID_PATTERN.test(orderId)) {
+        return sendJson(req, res, 400, { ok: false, error: "Identificador de pedido de cartão inválido." });
+      }
+      try {
+        // Polling sanitizado, estado sempre reconfirmado na API:
+        // IN_ANALYSIS resolve por webhook/polling, nunca pelo navegador.
+        const sanitized = sanitizeCardOrder(await cardGetFn(orderId));
+        if (!sanitized || sanitized.orderId !== orderId) {
+          return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do cartão." });
+        }
+        let record = sanitized.referenceId
+          ? await cardStore.getByReference(sanitized.referenceId)
+          : null;
+        if (!record) record = await cardStore.getByOrderId(orderId);
+        if (record) {
+          record = await syncCardRecordStatus(record, sanitized);
+          return sendJson(req, res, 200, { ok: true, order: publicCardOrder(record) });
+        }
+        return sendJson(req, res, 200, { ok: true, order: publicCardOrder(sanitized) });
+      } catch (err) {
+        console.error("Erro ao consultar pedido de cartão Sandbox:", err && err.message ? err.message : err);
+        return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do cartão." });
       }
     }
 
@@ -1531,6 +1923,8 @@ module.exports = {
   isValidCpf,
   pixReferenceId,
   pixPaymentState,
+  cardReferenceId,
+  cardPaymentState,
   createRateLimiter,
   getAllowedOrigins,
   hasBusyOverlap,

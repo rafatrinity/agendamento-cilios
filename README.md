@@ -99,6 +99,7 @@ em `js/data.js` (`CONFIG`):
 | `BOOKING_WINDOW_DAYS` | Janela máxima de agendamento em dias corridos (30) |
 | `MIN_BOOKING_LEAD_MINUTES` | Antecedência mínima em minutos (60) |
 | `PIX_TRANSPARENT_ENABLED` | Pix transparente na página (#57); `false` por padrão |
+| `CARD_TRANSPARENT_ENABLED` | Cartão transparente na página (#58); `false` por padrão |
 
 ## Variáveis de ambiente do backend
 
@@ -130,6 +131,9 @@ só na configuração do serviço.
 | `PAGBANK_ENVIRONMENT` | Ambiente PagBank; só `sandbox` é aceito pelo cliente atual | `sandbox` |
 | `PAGBANK_ACCESS_TOKEN` | Token PagBank Sandbox (Secret Manager no Cloud Run) | sem padrão |
 | `PAGBANK_PIX_TRANSPARENT_ENABLED` | Habilita os endpoints de Pix transparente (#57) | `false` |
+| `PAGBANK_CARD_TRANSPARENT_ENABLED` | Habilita os endpoints de cartão transparente (#58) | `false` |
+| `CARD_PAYMENT_STORE` | Persistência durável dos pedidos de cartão; use `firestore` (sem ela, vale `PIX_PAYMENT_STORE`) | sem padrão (cartão retorna 503) |
+| `FIRESTORE_CARD_COLLECTION` | Coleção dos pedidos de cartão | `card_orders` |
 | `PAGBANK_WEBHOOK_URL` | URL pública do webhook enviada como `notification_urls` no pedido Pix | sem padrão |
 | `PIX_PAYMENT_STORE` | Persistência durável dos pedidos Pix; use `firestore` | sem padrão (Pix retorna 503) |
 | `FIRESTORE_PROJECT_ID` | Projeto do Firestore dos pedidos Pix — **obrigatória e explícita** com `PIX_PAYMENT_STORE=firestore` (o Cloud Run não injeta `GOOGLE_CLOUD_PROJECT` automaticamente; sem ela o Pix responde 503) | sem padrão |
@@ -162,6 +166,27 @@ primeiro, atrás de flag desligada por padrão nos dois lados
 (`PIX_TRANSPARENT_ENABLED` no frontend e
 `PAGBANK_PIX_TRANSPARENT_ENABLED` no backend); produção só após a
 Etapa B da #51 e autorização explícita.
+
+### Cartão transparente (issue #58)
+
+Mesmo fluxo do Pix: pagar antecipado com cartão (crédito ou débito,
+**à vista** até a decisão de parcelamento de #43/#50) confirma a
+reserva, abre o bottom sheet com formulário na identidade do Atelier e
+aplica os mesmos 5% de desconto na janela de 5 minutos. O número,
+validade e CVV são criptografados **no navegador** pelo PagBank.js com
+a chave pública da conta (`GET /pagbank/sandbox/card/public-key`); só o
+texto criptografado vai ao backend, que recusa payload com dado bruto
+de cartão e nunca loga nem persiste cartão/CPF/e-mail. Estados:
+aprovado (`PAID`), recusado com mensagem amigável e nova tentativa
+(referência nova por tentativa, teto de 5) e `IN_ANALYSIS` aguardando
+confirmação por webhook reconfirmado/polling — estado de produção, não
+simulável no Sandbox, onde os cartões fictícios só aprovam ou recusam.
+Débito pode exigir autenticação adicional do emissor em produção; no
+Sandbox o comportamento é o mesmo da cobrança comum. Não pagar nunca
+cancela: continua pelo valor cheio para conversa no WhatsApp. Sandbox
+primeiro, flags desligadas por padrão nos dois lados
+(`CARD_TRANSPARENT_ENABLED` e `PAGBANK_CARD_TRANSPARENT_ENABLED`);
+produção só após a Etapa B da #51, com chave pública e token próprios.
 
 ### Notificação à profissional por WhatsApp
 

@@ -213,7 +213,24 @@ function createConfiguredPixStore(env = process.env, options = {}) {
   });
 }
 
+// Store do cartão transparente (#58): mesma mecânica durável do Pix,
+// coleção própria. O registro guarda só dados sanitizados (referência,
+// agendamento, valores, status, método, bandeira/últimos 4 quando a API
+// devolve). Cartão criptografado, CPF e e-mail nunca são persistidos.
+function createConfiguredCardStore(env = process.env, options = {}) {
+  const mode = String(env.CARD_PAYMENT_STORE || env.PIX_PAYMENT_STORE || "").trim().toLowerCase();
+  if (mode !== "firestore") return null;
+  return createFirestorePixStore({
+    projectId: env.FIRESTORE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT,
+    collection: env.FIRESTORE_CARD_COLLECTION || "card_orders",
+    fetchImpl: options.fetchImpl,
+    tokenFn: options.tokenFn,
+    timeoutMs: options.timeoutMs,
+  });
+}
+
 module.exports = {
+  createConfiguredCardStore,
   createConfiguredPixStore,
   createFirestorePixStore,
   createMemoryPixStore,

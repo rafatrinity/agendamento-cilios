@@ -139,6 +139,75 @@ function createPagBankClient(options = {}) {
       return request(`/orders/${orderId}`);
     },
 
+    // Chave pública para criptografia do cartão no navegador
+    // (PagBank.js). É pública por desenho; o token continua secreto.
+    async getCardPublicKey() {
+      const payload = await request("/public-keys/card");
+      const publicKey = payload && typeof payload.public_key === "string"
+        ? payload.public_key.trim()
+        : "";
+      if (!publicKey) throw new Error("Resposta de chave pública inválida do PagBank Sandbox.");
+      return publicKey;
+    },
+
+    // Cobrança de cartão transparente (#58): recebe SOMENTE o cartão
+    // já criptografado no navegador pelo PagBank.js. Número, validade
+    // e CVV brutos nunca chegam a este módulo. À vista (installments
+    // 1) até a decisão de parcelamento de #43/#50.
+    async createCardOrder({
+      referenceId,
+      customerName,
+      customerEmail,
+      customerTaxId,
+      itemName,
+      amountCents,
+      encryptedCard,
+      cardType,
+      holderName,
+      notificationUrls,
+    }) {
+      const type = cardType === "DEBIT_CARD" ? "DEBIT_CARD" : "CREDIT_CARD";
+      const paymentMethod = {
+        type,
+        capture: true,
+        card: {
+          encrypted: String(encryptedCard),
+          holder: {
+            name: String(holderName),
+            tax_id: String(customerTaxId),
+          },
+        },
+      };
+      if (type === "CREDIT_CARD") paymentMethod.installments = 1;
+      const body = {
+        reference_id: String(referenceId),
+        customer: {
+          name: String(customerName),
+          email: String(customerEmail),
+          tax_id: String(customerTaxId),
+        },
+        items: [
+          {
+            name: String(itemName),
+            quantity: 1,
+            unit_amount: Number(amountCents),
+          },
+        ],
+        charges: [
+          {
+            reference_id: String(referenceId),
+            description: String(itemName),
+            amount: { value: Number(amountCents), currency: "BRL" },
+            payment_method: paymentMethod,
+          },
+        ],
+      };
+      if (Array.isArray(notificationUrls) && notificationUrls.length > 0) {
+        body.notification_urls = notificationUrls.map((url) => String(url));
+      }
+      return request("/orders", { method: "POST", body });
+    },
+
     async createPixOrder({
       referenceId,
       customerName,
@@ -290,7 +359,37 @@ function sanitizePixOrder(order) {
   };
 }
 
+// Sanitiza o pedido de cartão para o frontend: status, valor, método,
+// bandeira e últimos 4 dígitos (quando a API os devolve). Nunca expõe
+// cartão criptografado, cliente, CPF ou payload bruto.
+function sanitizeCardOrder(order) {
+  if (!order || typeof order !== "object") return null;
+  const charges = Array.isArray(order.charges) ? order.charges : [];
+  const charge = charges.length > 0 && charges[0] && typeof charges[0] === "object"
+    ? charges[0]
+    : null;
+  const method = charge && charge.payment_method && typeof charge.payment_method === "object"
+    ? charge.payment_method
+    : null;
+  const card = method && method.card && typeof method.card === "object" ? method.card : null;
+  const lastDigits = card && typeof card.last_digits === "string" && /^\d{4}$/.test(card.last_digits)
+    ? card.last_digits
+    : null;
+  return {
+    orderId: order.id ? String(order.id) : null,
+    referenceId: order.reference_id ? String(order.reference_id) : null,
+    status: charge && charge.status ? String(charge.status) : (order.status ? String(order.status) : null),
+    amountCents: charge && charge.amount && Number.isFinite(charge.amount.value)
+      ? charge.amount.value
+      : null,
+    methodType: method && method.type ? String(method.type) : null,
+    brand: card && card.brand ? String(card.brand) : null,
+    lastDigits,
+  };
+}
+
 module.exports = {
+  sanitizeCardOrder,
   ORDER_ID_PATTERN,
   PAGBANK_SANDBOX_BASE_URL,
   PagBankApiError,

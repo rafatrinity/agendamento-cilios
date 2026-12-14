@@ -1361,6 +1361,257 @@ const FIRESTORE_RECORD = {
   amountCents: 12350,
 };
 
+
+// --- Cartão transparente (#58) ---------------------------------------------
+const { cardReferenceId, cardPaymentState } = require("./index");
+const CARD_ORDER_ID = "ORDE_22222222-3333-4444-8555-666666666666";
+const ENCRYPTED_CARD = "Q2FydGFvQ3JpcHRvZ3JhZmFkb1Rlc3Rl".repeat(6);
+const CARD_PAYLOAD = {
+  bookingEventId: "evento-calendario-58",
+  procId: "volume-brasileiro",
+  clientName: "Maria Silva",
+  clientEmail: "maria.teste@example.com",
+  clientTaxId: "529.982.247-25",
+  holderName: "MARIA SILVA",
+  cardType: "CREDIT_CARD",
+  encryptedCard: ENCRYPTED_CARD,
+  amountCents: 1, // ignorado: valor vem do catálogo/snapshot do servidor
+};
+
+function cardRawOrder(referenceId, status = "PAID", type = "CREDIT_CARD") {
+  return {
+    id: CARD_ORDER_ID,
+    reference_id: referenceId,
+    customer: { name: "Maria Silva", email: "maria.teste@example.com", tax_id: "52998224725" },
+    charges: [{
+      id: "CHAR_cartao_teste",
+      status,
+      amount: { value: 12350 },
+      payment_method: {
+        type,
+        installments: 1,
+        card: { brand: "visa", last_digits: "1111", encrypted: ENCRYPTED_CARD },
+      },
+    }],
+  };
+}
+
+function cardServerOptions(overrides = {}) {
+  return {
+    pagbankEnv: {
+      PAGBANK_ENVIRONMENT: "sandbox",
+      PAGBANK_ACCESS_TOKEN: "token-de-teste",
+      PAGBANK_CARD_TRANSPARENT_ENABLED: "true",
+    },
+    cardStore: createMemoryPixStore(),
+    pixBookingVerifyFn: async () => ({ procId: "volume-brasileiro", createdAtMs: FIXED_NOW }),
+    pagbankCardPublicKeyFn: async () => "chave-publica-teste",
+    pagbankCardCreateFn: async (payload) => cardRawOrder(payload.referenceId, "PAID", payload.cardType),
+    pagbankCardGetFn: async () => cardRawOrder(cardReferenceId(CARD_PAYLOAD.bookingEventId, 1), "PAID"),
+    ...overrides,
+  };
+}
+
+async function postCardOrder(baseUrl, payload = CARD_PAYLOAD) {
+  const res = await fetch(`${baseUrl}/pagbank/sandbox/card/orders`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+test("Cartão: flag desligada por padrão retorna 403 sem chamar o PagBank", async () => {
+  let calls = 0;
+  await withServer(
+    cardServerOptions({
+      pagbankEnv: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-de-teste" },
+      pagbankCardPublicKeyFn: async () => { calls += 1; },
+      pagbankCardCreateFn: async () => { calls += 1; },
+      pagbankCardGetFn: async () => { calls += 1; },
+    }),
+    async (baseUrl) => {
+      assert.equal((await fetch(`${baseUrl}/pagbank/sandbox/card/public-key`)).status, 403);
+      assert.equal((await postCardOrder(baseUrl)).status, 403);
+      assert.equal((await fetch(`${baseUrl}/pagbank/sandbox/card/orders/${CARD_ORDER_ID}`)).status, 403);
+      assert.equal(calls, 0);
+    }
+  );
+});
+
+test("Cartão: chave pública, aprovação à vista com 5%, persiste sanitizado e deduplica", async () => {
+  assert.equal(cardPaymentState("PAID"), "paid_discount");
+  assert.equal(cardPaymentState("IN_ANALYSIS"), "awaiting_payment");
+  assert.equal(cardPaymentState("DECLINED"), "unpaid_full_price");
+  const options = cardServerOptions();
+  let seenPayload = null;
+  options.pagbankCardCreateFn = async (payload) => {
+    seenPayload = payload;
+    return cardRawOrder(payload.referenceId, "PAID", payload.cardType);
+  };
+  await withServer(options, async (baseUrl) => {
+    const keyRes = await fetch(`${baseUrl}/pagbank/sandbox/card/public-key`);
+    assert.equal(keyRes.status, 200);
+    assert.equal((await keyRes.json()).publicKey, "chave-publica-teste");
+
+    const first = await postCardOrder(baseUrl);
+    assert.equal(first.status, 201);
+    assert.equal(first.body.order.status, "PAID");
+    assert.equal(first.body.order.amountCents, 12350);
+    assert.equal(first.body.order.installments, 1);
+    assert.equal(first.body.order.brand, "visa");
+    assert.equal(first.body.order.lastDigits, "1111");
+    assert.equal(first.body.order.paymentState, "paid_discount");
+    assert.equal(seenPayload.encryptedCard, ENCRYPTED_CARD);
+    assert.equal(seenPayload.amountCents, 12350);
+    // Nada sensível na resposta nem no registro persistido.
+    assert.doesNotMatch(JSON.stringify(first.body), /52998224725|maria\.teste|Q2FydGFv/);
+    const stored = await options.cardStore.getByReference(cardReferenceId(CARD_PAYLOAD.bookingEventId, 1));
+    assert.equal(stored.status, "PAID");
+    assert.doesNotMatch(JSON.stringify(stored), /52998224725|maria\.teste|Q2FydGFv/);
+
+    const duplicate = await postCardOrder(baseUrl);
+    assert.equal(duplicate.status, 200);
+    assert.equal(duplicate.body.duplicate, true);
+  });
+});
+
+test("Cartão: recusa amigável permite nova tentativa; IN_ANALYSIS aguarda e deduplica", async () => {
+  let attempt = 0;
+  const options = cardServerOptions({
+    pagbankCardCreateFn: async (payload) => {
+      attempt += 1;
+      return cardRawOrder(payload.referenceId, attempt === 1 ? "DECLINED" : "IN_ANALYSIS", payload.cardType);
+    },
+  });
+  await withServer(options, async (baseUrl) => {
+    const declined = await postCardOrder(baseUrl);
+    assert.equal(declined.status, 201);
+    assert.equal(declined.body.order.status, "DECLINED");
+    assert.equal(declined.body.order.paymentState, "unpaid_full_price");
+    assert.match(declined.body.order.message, /recusado/);
+    assert.match(declined.body.order.message, /continua reservado/);
+
+    const retry = await postCardOrder(baseUrl, { ...CARD_PAYLOAD, cardType: "DEBIT_CARD" });
+    assert.equal(retry.status, 201);
+    assert.equal(retry.body.order.status, "IN_ANALYSIS");
+    assert.equal(retry.body.order.paymentState, "awaiting_payment");
+    assert.equal(retry.body.order.referenceId, cardReferenceId(CARD_PAYLOAD.bookingEventId, 2));
+
+    const duplicate = await postCardOrder(baseUrl);
+    assert.equal(duplicate.status, 200);
+    assert.equal(duplicate.body.duplicate, true);
+    assert.equal(attempt, 2);
+  });
+});
+
+test("Cartão: dado bruto, criptografia inválida e janela expirada não criam cobrança", async () => {
+  let calls = 0;
+  const options = cardServerOptions({
+    pagbankCardCreateFn: async () => { calls += 1; },
+  });
+  await withServer(options, async (baseUrl) => {
+    for (const badPayload of [null, [], "texto", 42]) {
+      assert.equal((await postCardOrder(baseUrl, badPayload)).status, 400);
+    }
+    const raw = await postCardOrder(baseUrl, { ...CARD_PAYLOAD, cardNumber: "4111111111111111", cvv: "123" });
+    assert.equal(raw.status, 400);
+    const badEncrypted = await postCardOrder(baseUrl, { ...CARD_PAYLOAD, encryptedCard: "curto" });
+    assert.equal(badEncrypted.status, 400);
+    const badType = await postCardOrder(baseUrl, { ...CARD_PAYLOAD, cardType: "BOLETO" });
+    assert.equal(badType.status, 400);
+    assert.equal(calls, 0);
+  });
+  await withServer(
+    cardServerOptions({
+      pixBookingVerifyFn: async () => ({
+        procId: "volume-brasileiro",
+        createdAtMs: FIXED_NOW - 6 * 60_000,
+      }),
+      pagbankCardCreateFn: async () => { calls += 1; },
+    }),
+    async (baseUrl) => {
+      const expired = await postCardOrder(baseUrl);
+      assert.equal(expired.status, 410);
+      assert.match(expired.body.error, /reserva segue válida/);
+      assert.equal(calls, 0);
+    }
+  );
+});
+
+test("Cartão: polling reconfirma IN_ANALYSIS para PAID e atualiza o registro", async () => {
+  const options = cardServerOptions({
+    pagbankCardCreateFn: async (payload) => cardRawOrder(payload.referenceId, "IN_ANALYSIS", payload.cardType),
+    pagbankCardGetFn: async () => cardRawOrder(cardReferenceId(CARD_PAYLOAD.bookingEventId, 1), "PAID"),
+  });
+  await withServer(options, async (baseUrl) => {
+    await postCardOrder(baseUrl);
+    const res = await fetch(`${baseUrl}/pagbank/sandbox/card/orders/${CARD_ORDER_ID}`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.order.status, "PAID");
+    assert.equal(body.order.paymentState, "paid_discount");
+    const stored = await options.cardStore.getByOrderId(CARD_ORDER_ID);
+    assert.equal(stored.status, "PAID");
+  });
+});
+
+test("Cartão: booking já pago via Pix não gera cobrança de cartão", async () => {
+  let calls = 0;
+  const pixStore = createMemoryPixStore();
+  await pixStore.create({
+    referenceId: pixReferenceId(CARD_PAYLOAD.bookingEventId),
+    bookingEventId: CARD_PAYLOAD.bookingEventId,
+    orderId: "ORDE_pix_pago",
+    status: "PAID",
+  });
+  await withServer(
+    cardServerOptions({ pixStore, pagbankCardCreateFn: async () => { calls += 1; } }),
+    async (baseUrl) => {
+      const res = await postCardOrder(baseUrl);
+      assert.equal(res.status, 409);
+      assert.match(res.body.error, /já foi pago via Pix/);
+      assert.equal(calls, 0);
+    }
+  );
+});
+
+test("PagBank: createCardOrder monta charges à vista só com cartão criptografado", async () => {
+  const { createPagBankClient } = require("./pagbank");
+  let seen = null;
+  const client = createPagBankClient({
+    config: {
+      configured: true,
+      environment: "sandbox",
+      baseUrl: "https://sandbox.api.pagseguro.com",
+      accessToken: "token-de-teste",
+    },
+    fetchImpl: async (url, init) => {
+      seen = { url, body: JSON.parse(init.body) };
+      return { ok: true, status: 201, json: async () => ({ id: CARD_ORDER_ID }) };
+    },
+  });
+  await client.createCardOrder({
+    referenceId: "card58-teste-1",
+    customerName: "Maria Silva",
+    customerEmail: "maria.teste@example.com",
+    customerTaxId: "52998224725",
+    itemName: "Volume Brasileiro - Atelier Cílios",
+    amountCents: 12350,
+    encryptedCard: ENCRYPTED_CARD,
+    cardType: "CREDIT_CARD",
+    holderName: "MARIA SILVA",
+  });
+  assert.match(seen.url, /sandbox\.api\.pagseguro\.com\/orders$/);
+  const charge = seen.body.charges[0];
+  assert.equal(charge.amount.value, 12350);
+  assert.equal(charge.payment_method.type, "CREDIT_CARD");
+  assert.equal(charge.payment_method.installments, 1);
+  assert.equal(charge.payment_method.capture, true);
+  assert.equal(charge.payment_method.card.encrypted, ENCRYPTED_CARD);
+  assert.doesNotMatch(JSON.stringify(seen.body), /4111111111111111|"cvv"|security_code/);
+});
+
 test("Pix store: createConfiguredPixStore exige projeto explícito e não usa memória implícita", () => {
   assert.equal(createConfiguredPixStore({}), null);
   assert.equal(createConfiguredPixStore({ PIX_PAYMENT_STORE: "memory" }), null);
