@@ -1560,12 +1560,12 @@ test("Cartão: polling reconfirma IN_ANALYSIS para PAID e atualiza o registro", 
 
 
 // --- Acompanhamento de pagamento confirmado (Pix/cartão PAID) --------------
-function paidFollowUpFetchMock({ whatsappStatus = 200 } = {}) {
+function paidFollowUpFetchMock({ whatsappStatus = 200, description = null } = {}) {
   const calls = { calendarPatch: [], whatsapp: [] };
   const event = {
     id: "evento-pago",
     summary: "Volume Brasileiro - Maria Silva",
-    description: "Procedimento: Volume Brasileiro (volume-brasileiro)\n"
+    description: description || "Procedimento: Volume Brasileiro (volume-brasileiro)\n"
       + "Cliente: Maria Silva\nWhatsApp: 21999998888\nValor: R$ 130,00\n"
       + "Pagamento: cliente clicou em pagar antecipado — aguardando pagamento; "
       + "se não pagar, agendamento NÃO PAGO pelo valor cheio R$ 130,00\n"
@@ -1682,6 +1682,401 @@ test("Falha do aviso de pago gera alerta e não quebra o polling PAID", async ()
       assert.equal(stored.status, "PAID");
       assert.equal(stored.paidFollowUpSentAt, undefined);
       assert.equal(stored.paidFollowUpClaimedAt, "");
+    });
+  });
+});
+
+// --- Reconciliação de pagamentos pendentes no servidor ---------------------
+// Pix transparente pode ficar WAITING até expirar sem webhook (nunca
+// houve pagamento) e pagamento confirmado com página fechada/webhook
+// perdido precisa de follow-up mesmo assim: a varredura interna
+// reconfirma pendentes recentes na API, sem depender do navegador.
+const RECONCILE_SECRET = "segredo-reconcile-teste";
+
+async function postReconcile(baseUrl, secret) {
+  const headers = { "Content-Type": "application/json" };
+  if (secret !== undefined) headers["x-reconcile-secret"] = secret;
+  const res = await fetch(`${baseUrl}/internal/reconcile-payments`, {
+    method: "POST",
+    headers,
+    body: "{}",
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+test("Reconciliação: Pix WAITING vira PAID e dispara follow-up uma única vez", async () => {
+  const followUps = [];
+  const options = pixServerOptions({
+    pagbankEnv: {
+      PAGBANK_ENVIRONMENT: "sandbox",
+      PAGBANK_ACCESS_TOKEN: "token-de-teste",
+      PAGBANK_PIX_TRANSPARENT_ENABLED: "true",
+      PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET,
+    },
+    paidFollowUpFn: async (record, method) => { followUps.push({ record, method }); },
+  });
+  await withServer(options, async (baseUrl) => {
+    const created = await postPixOrder(baseUrl);
+    assert.equal(created.body.order.status, "WAITING");
+    assert.equal(followUps.length, 0);
+
+    const first = await postReconcile(baseUrl, RECONCILE_SECRET);
+    assert.equal(first.status, 200);
+    assert.equal(first.body.ok, true);
+    assert.deepEqual(first.body.reconcile.pix, {
+      checked: 1, updated: 1, paid: 1, expired: 0, errors: 0, skipped: 0,
+      followUpRetried: 0,
+    });
+    assert.equal(first.body.reconcile.checked, 1);
+    assert.equal(first.body.reconcile.paid, 1);
+    // Resposta só com contagens: nenhum dado de pedido/cliente.
+    assert.doesNotMatch(JSON.stringify(first.body), /ORDE_|maria\.teste|52998224725|pix-copia/);
+    assert.equal((await options.pixStore.getByOrderId(PIX_ORDER_ID)).status, "PAID");
+    assert.equal(followUps.length, 1);
+    assert.equal(followUps[0].method, "pix");
+    assert.equal(followUps[0].record.status, "PAID");
+
+    // Segunda varredura não encontra pendente nem repete o follow-up.
+    const second = await postReconcile(baseUrl, RECONCILE_SECRET);
+    assert.equal(second.body.reconcile.checked, 0);
+    assert.equal(second.body.reconcile.paid, 0);
+    assert.equal(followUps.length, 1);
+  });
+});
+
+test("Reconciliação: sem segredo configurado 503 fail-closed, segredo errado 401", async () => {
+  let getCalls = 0;
+  const countingGet = async () => { getCalls += 1; };
+  // Sem PAYMENT_RECONCILE_SECRET: 503 mesmo mandando header.
+  await withServer(
+    pixServerOptions({ pagbankPixGetFn: countingGet }),
+    async (baseUrl) => {
+      assert.equal((await postReconcile(baseUrl)).status, 503);
+      assert.equal((await postReconcile(baseUrl, RECONCILE_SECRET)).status, 503);
+    }
+  );
+  // Com segredo: ausente/errado é 401 e nada é varrido; certo é 200.
+  await withServer(
+    pixServerOptions({
+      pagbankEnv: {
+        PAGBANK_ENVIRONMENT: "sandbox",
+        PAGBANK_ACCESS_TOKEN: "token-de-teste",
+        PAGBANK_PIX_TRANSPARENT_ENABLED: "true",
+        PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET,
+      },
+      pagbankPixGetFn: countingGet,
+    }),
+    async (baseUrl) => {
+      assert.equal((await postReconcile(baseUrl)).status, 401);
+      assert.equal((await postReconcile(baseUrl, "segredo-errado")).status, 401);
+      assert.equal((await postReconcile(baseUrl, `${RECONCILE_SECRET}x`)).status, 401);
+      const ok = await postReconcile(baseUrl, RECONCILE_SECRET);
+      assert.equal(ok.status, 200);
+      assert.equal(ok.body.reconcile.checked, 0);
+    }
+  );
+  assert.equal(getCalls, 0);
+});
+
+test("Reconciliação: cartão IN_ANALYSIS vira PAID com follow-up uma única vez", async () => {
+  const followUps = [];
+  const options = cardServerOptions({
+    pagbankEnv: {
+      PAGBANK_ENVIRONMENT: "sandbox",
+      PAGBANK_ACCESS_TOKEN: "token-de-teste",
+      PAGBANK_CARD_TRANSPARENT_ENABLED: "true",
+      PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET,
+    },
+    paidFollowUpFn: async (record, method) => { followUps.push({ record, method }); },
+    pagbankCardCreateFn: async (payload) => cardRawOrder(payload.referenceId, "IN_ANALYSIS", payload.cardType),
+    pagbankCardGetFn: async () => cardRawOrder(cardReferenceId(CARD_PAYLOAD.bookingEventId, 1), "PAID"),
+  });
+  await withServer(options, async (baseUrl) => {
+    const created = await postCardOrder(baseUrl);
+    assert.equal(created.body.order.status, "IN_ANALYSIS");
+    assert.equal(followUps.length, 0);
+
+    const first = await postReconcile(baseUrl, RECONCILE_SECRET);
+    assert.equal(first.status, 200);
+    assert.deepEqual(first.body.reconcile.card, {
+      checked: 1, updated: 1, paid: 1, expired: 0, errors: 0, skipped: 0,
+      followUpRetried: 0,
+    });
+    assert.equal((await options.cardStore.getByOrderId(CARD_ORDER_ID)).status, "PAID");
+    assert.equal(followUps.length, 1);
+    assert.equal(followUps[0].method, "card");
+
+    const second = await postReconcile(baseUrl, RECONCILE_SECRET);
+    assert.equal(second.body.reconcile.checked, 0);
+    assert.equal(followUps.length, 1);
+  });
+});
+
+test("Reconciliação: erro isolado com alerta, órfão >48h expira após última reconfirmação e vencido vira EXPIRED", async () => {
+  const pixStore = createMemoryPixStore();
+  const recent = new Date(FIXED_NOW - 10 * 60_000).toISOString();
+  const seed = async (suffix, orderId, createdAt, expiresAt) => {
+    await pixStore.create({
+      referenceId: `pix57-${suffix}`,
+      bookingEventId: `evento-${suffix}`,
+      procId: "volume-brasileiro",
+      orderId,
+      status: "WAITING",
+      amountCents: 12350,
+      originalAmountCents: 13000,
+      paymentState: "awaiting_payment",
+      expiresAt,
+      createdAt,
+      updatedAt: createdAt,
+    });
+  };
+  const futureExpiry = new Date(FIXED_NOW + 5 * 60_000).toISOString();
+  await seed("erro", "ORDE_aaaaaaaa-1111-4111-8111-111111111111", recent, futureExpiry);
+  await seed("pago", PIX_ORDER_ID, recent, futureExpiry);
+  await seed("velho", "ORDE_cccccccc-3333-4333-8333-333333333333",
+    new Date(FIXED_NOW - 49 * 60 * 60_000).toISOString(), futureExpiry);
+  await seed("vencido", "ORDE_dddddddd-4444-4444-8444-444444444444",
+    recent, new Date(FIXED_NOW - 60_000).toISOString());
+
+  const followUps = [];
+  const alerts = [];
+  const options = pixServerOptions({
+    pagbankEnv: {
+      PAGBANK_ENVIRONMENT: "sandbox",
+      PAGBANK_ACCESS_TOKEN: "token-de-teste",
+      PAGBANK_PIX_TRANSPARENT_ENABLED: "true",
+      PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET,
+    },
+    pixStore,
+    paidFollowUpFn: async (record, method) => { followUps.push({ record, method }); },
+    alerter: { report: async (type, details) => { alerts.push({ type, details }); } },
+    pagbankPixGetFn: async (orderId) => {
+      if (orderId.startsWith("ORDE_aaaa")) {
+        const err = new Error("PagBank Sandbox respondeu HTTP 502.");
+        err.status = 502;
+        throw err;
+      }
+      if (orderId === PIX_ORDER_ID) return pixRawOrder("pix57-pago", "PAID");
+      if (orderId.startsWith("ORDE_cccc")) {
+        // Órfão velho: última reconfirmação segue WAITING (sem charges).
+        return {
+          id: orderId,
+          reference_id: "pix57-velho",
+          qr_codes: [{
+            amount: { value: 12350 },
+            expiration_date: futureExpiry,
+            text: "pix-copia-e-cola-teste",
+          }],
+          charges: [],
+        };
+      }
+      if (orderId.startsWith("ORDE_dddd")) {
+        return {
+          id: orderId,
+          reference_id: "pix57-vencido",
+          qr_codes: [{
+            amount: { value: 12350 },
+            expiration_date: new Date(FIXED_NOW - 60_000).toISOString(),
+            text: "pix-copia-e-cola-teste",
+          }],
+          charges: [],
+        };
+      }
+      throw new Error("pedido inesperado na reconciliação");
+    },
+  });
+  await withServer(options, async (baseUrl) => {
+    const result = await postReconcile(baseUrl, RECONCILE_SECRET);
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.reconcile.pix, {
+      checked: 4, updated: 3, paid: 1, expired: 2, errors: 1, skipped: 0,
+      followUpRetried: 0,
+    });
+    assert.equal((await pixStore.getByReference("pix57-pago")).status, "PAID");
+    assert.equal((await pixStore.getByReference("pix57-vencido")).status, "EXPIRED");
+    assert.equal((await pixStore.getByReference("pix57-erro")).status, "WAITING");
+    // Órfão >48h saiu do WAITING: não satura mais o listByStatus.
+    const velho = await pixStore.getByReference("pix57-velho");
+    assert.equal(velho.status, "EXPIRED");
+    assert.ok(velho.reconcileOrphanedAt);
+    assert.equal(followUps.length, 1);
+    assert.equal(followUps[0].record.referenceId, "pix57-pago");
+    assert.equal(alerts.filter((a) => a.type === "payment_reconcile_failed").length, 1);
+    // listByStatus da memória respeita status e limite.
+    assert.equal((await pixStore.listByStatus("WAITING", 1)).length, 1);
+    assert.equal((await pixStore.listByStatus("WAITING", 100)).length, 1);
+  });
+});
+
+test("Store Firestore: listByStatus usa runQuery por status com limite", async () => {
+  const { calls, fetchImpl } = firestoreMockFetch([{
+    status: 200,
+    payload: [
+      { document: { fields: {
+        referenceId: { stringValue: "pix57-abc" },
+        status: { stringValue: "WAITING" },
+        amountCents: { integerValue: "12350" },
+      } } },
+      { readTime: "2026-12-10T15:00:00Z" },
+    ],
+  }]);
+  const store = createFirestorePixStore({
+    projectId: "projeto-teste",
+    tokenFn: async () => "token-teste",
+    fetchImpl,
+  });
+  const records = await store.listByStatus("WAITING", 5);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].referenceId, "pix57-abc");
+  assert.equal(records[0].amountCents, 12350);
+  assert.match(calls[0].url, /:runQuery$/);
+  const query = JSON.parse(calls[0].options.body).structuredQuery;
+  assert.equal(query.where.fieldFilter.field.fieldPath, "status");
+  assert.equal(query.where.fieldFilter.value.stringValue, "WAITING");
+  assert.equal(query.limit, 5);
+});
+
+
+test("Reconciliação: órfãos velhos não saturam a varredura de pedidos novos", async () => {
+  const pixStore = createMemoryPixStore();
+  const seed = async (suffix, orderId, createdAtMs) => {
+    await pixStore.create({
+      referenceId: `pix57-${suffix}`,
+      bookingEventId: `evento-${suffix}`,
+      procId: "volume-brasileiro",
+      orderId,
+      status: "WAITING",
+      amountCents: 12350,
+      originalAmountCents: 13000,
+      paymentState: "awaiting_payment",
+      expiresAt: new Date(createdAtMs + 5 * 60_000).toISOString(),
+      createdAt: new Date(createdAtMs).toISOString(),
+      updatedAt: new Date(createdAtMs).toISOString(),
+    });
+  };
+  // Três órfãos >48h inseridos antes do pedido novo: com limite 2 por
+  // varredura, a primeira página é só de órfãos.
+  await seed("orfao1", "ORDE_11111111-aaaa-4111-8111-111111111111", FIXED_NOW - 72 * 60 * 60_000);
+  await seed("orfao2", "ORDE_22222222-aaaa-4222-8222-222222222222", FIXED_NOW - 71 * 60 * 60_000);
+  await seed("orfao3", "ORDE_33333333-aaaa-4333-8333-333333333333", FIXED_NOW - 70 * 60 * 60_000);
+  await seed("novo", PIX_ORDER_ID, FIXED_NOW - 10 * 60_000);
+  const followUps = [];
+  const options = pixServerOptions({
+    pagbankEnv: {
+      PAGBANK_ENVIRONMENT: "sandbox",
+      PAGBANK_ACCESS_TOKEN: "token-de-teste",
+      PAGBANK_PIX_TRANSPARENT_ENABLED: "true",
+      PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET,
+    },
+    pixStore,
+    reconcileLimitPerStatus: 2,
+    paidFollowUpFn: async (record, method) => { followUps.push({ record, method }); },
+    pagbankPixGetFn: async (orderId) => (orderId === PIX_ORDER_ID
+      ? pixRawOrder("pix57-novo", "PAID")
+      : {
+        id: orderId,
+        reference_id: `pix57-orfao${orderId[5]}`,
+        qr_codes: [{
+          amount: { value: 12350 },
+          expiration_date: new Date(FIXED_NOW - 60_000).toISOString(),
+          text: "pix-copia-e-cola-teste",
+        }],
+        charges: [],
+      }),
+  });
+  await withServer(options, async (baseUrl) => {
+    // Varreduras repetidas drenam os órfãos e alcançam o pedido novo.
+    for (let i = 0; i < 4; i += 1) {
+      const result = await postReconcile(baseUrl, RECONCILE_SECRET);
+      assert.equal(result.status, 200);
+    }
+    assert.equal((await pixStore.getByReference("pix57-novo")).status, "PAID");
+    assert.equal(followUps.length, 1);
+    for (const suffix of ["orfao1", "orfao2", "orfao3"]) {
+      assert.equal((await pixStore.getByReference(`pix57-${suffix}`)).status, "EXPIRED");
+    }
+    assert.equal((await pixStore.listByStatus("WAITING", 100)).length, 0);
+  });
+});
+
+test("Reconciliação: retry do follow-up de PAID sem duplicar já enviado (#86)", async () => {
+  const pixStore = createMemoryPixStore();
+  const recent = new Date(FIXED_NOW - 10 * 60_000).toISOString();
+  const seedPaid = async (suffix, extra = {}) => {
+    await pixStore.create({
+      referenceId: `pix57-${suffix}`,
+      bookingEventId: `evento-${suffix}`,
+      procId: "volume-brasileiro",
+      orderId: `ORDE_${suffix}0000-1111-4111-8111-111111111111`,
+      status: "PAID",
+      amountCents: 12350,
+      originalAmountCents: 13000,
+      paymentState: "paid_discount",
+      expiresAt: recent,
+      createdAt: recent,
+      updatedAt: recent,
+      ...extra,
+    });
+  };
+  // PAID cujo WhatsApp falhou na confirmação: sem paidFollowUpSentAt.
+  await seedPaid("retry");
+  // PAID já avisado: dedupe durável impede repetir.
+  await seedPaid("avisado", { paidFollowUpSentAt: recent });
+  let attempts = 0;
+  const sent = [];
+  const options = pixServerOptions({
+    pagbankEnv: {
+      PAGBANK_ENVIRONMENT: "sandbox",
+      PAGBANK_ACCESS_TOKEN: "token-de-teste",
+      PAGBANK_PIX_TRANSPARENT_ENABLED: "true",
+      PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET,
+    },
+    pixStore,
+    paidFollowUpFn: async (record) => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("WhatsApp indisponível");
+      sent.push(record.referenceId);
+    },
+    pagbankPixGetFn: async () => { throw new Error("PAID não deve ser reconfirmado"); },
+  });
+  await withServer(options, async (baseUrl) => {
+    const first = await postReconcile(baseUrl, RECONCILE_SECRET);
+    assert.equal(first.body.reconcile.pix.followUpRetried, 1);
+    assert.equal(sent.length, 0);
+    assert.equal(
+      (await pixStore.getByReference("pix57-retry")).paidFollowUpSentAt, undefined
+    );
+    const second = await postReconcile(baseUrl, RECONCILE_SECRET);
+    assert.equal(second.body.reconcile.pix.followUpRetried, 1);
+    assert.deepEqual(sent, ["pix57-retry"]);
+    assert.ok((await pixStore.getByReference("pix57-retry")).paidFollowUpSentAt);
+    // Terceira varredura: já enviado não repete.
+    const third = await postReconcile(baseUrl, RECONCILE_SECRET);
+    assert.equal(third.body.reconcile.pix.followUpRetried, 0);
+    assert.equal(attempts, 2);
+  });
+});
+
+test("Pix PAID: 2ª mensagem identifica cliente pelo nome mesmo sem linha Cliente (#86)", async () => {
+  await withMetaEnv(async () => {
+    const { calls, fetchImpl } = paidFollowUpFetchMock({
+      description: "Procedimento: Volume Brasileiro (volume-brasileiro)\n"
+        + "Valor: R$ 130,00\n"
+        + "Pagamento: reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação\n",
+    });
+    const options = pixServerOptions({ fetchImpl, paidFollowUpFn: undefined });
+    await withServer(options, async (baseUrl) => {
+      await postPixOrder(baseUrl);
+      const paid = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
+      assert.equal((await paid.json()).order.status, "PAID");
+      assert.equal(calls.whatsapp.length, 1);
+      assert.match(
+        calls.whatsapp[0].text.body,
+        /Maria Silva pagou antecipado no Pix com 5% de desconto/
+      );
+      assert.match(calls.whatsapp[0].text.body, /Não cobrar de novo no salão/);
+      assert.equal(calls.calendarPatch.length, 1);
+      assert.match(calls.calendarPatch[0].description, /Pagamento: PAGO antecipado no Pix/);
     });
   });
 });
@@ -1935,10 +2330,15 @@ test("Pix redesign: pagar antecipado confirma e profissional vê aguardando/não
       else process.env[key] = previousEnv[key];
     }
   }
-  assert.match(eventDescription, /clicou em pagar antecipado no Pix/);
-  assert.match(eventDescription, /NÃO PAGO pelo valor cheio R\$ 130,00/);
+  // Regra das duas mensagens (#86): 1ª só reserva + pendente/aguardando,
+  // sem afirmar "NÃO PAGO" como fato final (Calendar idem).
+  assert.match(eventDescription, /reserva feita; pagamento antecipado no Pix pendente\/aguardando confirmação/);
+  assert.match(eventDescription, /valor cheio R\$ 130,00/);
   assert.match(eventDescription, /sem cancelamento automático/);
-  assert.match(whatsappNotes[0], /NÃO PAGO e valor cheio/);
+  assert.doesNotMatch(eventDescription, /NÃO PAGO/);
+  assert.match(whatsappNotes[0], /reserva feita; pagamento antecipado no Pix pendente\/aguardando confirmação/);
+  assert.match(whatsappNotes[0], /5% de desconto se confirmar/);
+  assert.doesNotMatch(whatsappNotes[0], /NÃO PAGO/);
 });
 
 // --- Catálogo dinâmico no Firestore (issue #67) ---

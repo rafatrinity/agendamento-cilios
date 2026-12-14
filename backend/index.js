@@ -120,6 +120,19 @@ function formatBRL(value) {
 // WhatsApp. Cancelamento é só manual, na agenda, após conversa.
 const PIX_DISCOUNT_PERCENT = 5;
 const PIX_PAYMENT_WINDOW_MS = 5 * 60_000;
+// Reconciliação no servidor: só pedidos pendentes criados nesta janela
+// são reconfirmados na API. Mais velhos que isso já expiraram/resolveram
+// e varrê-los para sempre só geraria chamada e ruído.
+const PAYMENT_RECONCILE_WINDOW_MS = 48 * 60 * 60_000;
+
+// Comparação em tempo constante via hash: timingSafeEqual direto
+// lançaria (e vazaria pelo tamanho) com segredos de comprimentos
+// diferentes; os hashes têm sempre o mesmo tamanho.
+function timingSafeSecretEqual(provided, expected) {
+  const providedHash = crypto.createHash("sha256").update(String(provided || "")).digest();
+  const expectedHash = crypto.createHash("sha256").update(String(expected || "")).digest();
+  return crypto.timingSafeEqual(providedHash, expectedHash);
+}
 
 function calculatePixAmountCents(priceReais) {
   return Math.round(Number(priceReais) * 100 * (100 - PIX_DISCOUNT_PERCENT) / 100);
@@ -541,10 +554,15 @@ async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) 
     process.env.META_PROFESSIONAL_TEMPLATE_NAME || "notificacao_profissional";
   const language = process.env.META_TEMPLATE_LANGUAGE || "pt_BR";
   const clientName = collapseTemplateWhitespace(booking.clientName);
+  // Regra das duas mensagens (#86): a 1ª, no agendamento, só informa a
+  // reserva e o pagamento antecipado pendente/aguardando — nunca afirma
+  // "NÃO PAGO" como fato final, pois o pagamento ainda pode cair. A 2ª
+  // mensagem sai quando virar PAID (followUpPaidBooking), com o nome da
+  // cliente e o Calendar atualizado como pago.
   const paymentNote = booking.paymentIntent === "pix_advance"
-    ? `Pagamento: cliente clicou em pagar antecipado no Pix (5% de desconto se pagar; se não pagar, NÃO PAGO e valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
+    ? `Pagamento: reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação (5% de desconto se confirmar; se não confirmar, valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
     : booking.paymentIntent === "card_advance"
-      ? `Pagamento: cliente clicou em pagar antecipado no cartão (5% de desconto se aprovar; se recusar/não pagar, NÃO PAGO e valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
+      ? `Pagamento: reserva feita; pagamento antecipado no cartão pendente/aguardando aprovação (5% de desconto se aprovar; se não aprovar, valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
       : booking.paymentIntent === "salon"
         ? `Pagamento: no salão, valor cheio ${booking.priceFormatted}`
         : "";
@@ -784,9 +802,21 @@ function createAppServer(options = {}) {
   // memória do Cloud Run nunca vira ledger financeiro por acidente.
   const pixEnv = options.pagbankEnv || process.env;
   const pixEnabled = String(pixEnv.PAGBANK_PIX_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true";
+  // Reconciliação interna (POST /internal/reconcile-payments): segredo
+  // próprio, fail-closed sem ele. Com o segredo configurado as stores
+  // são criadas mesmo com as flags de pagamento desligadas, para um
+  // pedido pendente nunca ficar órfão se a flag for desligada depois.
+  const reconcileEnv = options.reconcileEnv || pixEnv;
+  function paymentReconcileSecret() {
+    if (typeof options.paymentReconcileSecret === "string") {
+      return options.paymentReconcileSecret;
+    }
+    return String(reconcileEnv.PAYMENT_RECONCILE_SECRET || "");
+  }
+  const reconcileConfigured = Boolean(paymentReconcileSecret());
   let pixStore = options.pixStore || null;
   let pixStoreConfigError = null;
-  if (!pixStore && (pixEnabled || String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true")) {
+  if (!pixStore && (pixEnabled || reconcileConfigured || String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true")) {
     try {
       pixStore = createConfiguredPixStore(pixEnv, { fetchImpl });
     } catch (err) {
@@ -812,7 +842,7 @@ function createAppServer(options = {}) {
   const cardEnabled = String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true";
   let cardStore = options.cardStore || null;
   let cardStoreConfigError = null;
-  if (!cardStore && cardEnabled) {
+  if (!cardStore && (cardEnabled || reconcileConfigured)) {
     try {
       cardStore = createConfiguredCardStore(pixEnv, { fetchImpl });
     } catch (err) {
@@ -835,6 +865,10 @@ function createAppServer(options = {}) {
   const cardGetFn = options.pagbankCardGetFn
     || ((orderId) => createPagBankClient({ fetchImpl, env: pixEnv }).getOrder(orderId));
   const cardInFlight = new Map();
+  const reconcileLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.reconcileMaxPerMin || 30),
+  });
   // Catálogo dinâmico (#67): Firestore quando configurado, com cache
   // curto, seed automático e fallback estático. Nunca quebra o fluxo.
   const catalogService = options.catalogService
@@ -963,8 +997,9 @@ function createAppServer(options = {}) {
   }
 
 
-  // Acompanhamento de pagamento confirmado: a notificação original sai
-  // na confirmação da reserva, antes do pagamento, dizendo "não pago".
+  // Acompanhamento de pagamento confirmado (#86): a 1ª notificação sai
+  // na confirmação da reserva, antes do pagamento, dizendo apenas que o
+  // pagamento antecipado está pendente/aguardando.
   // Quando Pix/cartão vira PAID (criação, polling ou webhook
   // reconfirmado), o evento do Calendar é atualizado para PAGO e a
   // profissional recebe uma segunda mensagem dizendo que foi pago com
@@ -990,6 +1025,9 @@ function createAppServer(options = {}) {
     const description = String(event.description || "");
     const clientMatch = /Cliente:\s*(.+)/.exec(description);
     const procMatch = /Procedimento:\s*(.+?)\s*\(/.exec(description);
+    // Fallback do nome da cliente (#86: a 2ª mensagem identifica pelo
+    // nome): o summary do evento é "<procedimento> - <cliente>".
+    const summaryMatch = /^(.+?)\s+-\s+(.+)$/.exec(String(event.summary || "").trim());
     const startMs = Date.parse(event.start?.dateTime || "");
     let dateIso = null;
     let time = null;
@@ -1003,8 +1041,10 @@ function createAppServer(options = {}) {
       time = `${values.hour}:${values.minute}`;
     }
     const info = {
-      clientName: clientMatch ? clientMatch[1].trim() : null,
-      procName: procMatch ? procMatch[1].trim() : null,
+      clientName: clientMatch ? clientMatch[1].trim()
+        : (summaryMatch ? summaryMatch[2].trim() : null),
+      procName: procMatch ? procMatch[1].trim()
+        : (summaryMatch ? summaryMatch[1].trim() : null),
       dateIso,
       time,
     };
@@ -1104,8 +1144,16 @@ function createAppServer(options = {}) {
   async function followUpPaidBooking(record, method, store) {
     if (!record || record.status !== "PAID" || !record.bookingEventId || !store) return;
     if (typeof options.paidFollowUpFn === "function") {
+      // Mesmo dedupe durável do caminho real: sem isso, a reconciliação
+      // repetiria o follow-up de um PAID já avisado a cada varredura.
       try {
+        const fresh = (await store.getByReference(record.referenceId)) || record;
+        if (fresh.paidFollowUpSentAt) return;
         await options.paidFollowUpFn(record, method);
+        await store.update(record.referenceId, {
+          paidFollowUpSentAt: new Date(nowFn()).toISOString(),
+          updatedAt: new Date(nowFn()).toISOString(),
+        }).catch(() => {});
       } catch (err) {
         console.error("Erro no acompanhamento de pagamento:", err && err.message ? err.message : err);
         void alerter.report("paid_notification_failed", { component: method });
@@ -1175,11 +1223,252 @@ function createAppServer(options = {}) {
     return promise;
   }
 
+  // Reconciliação independente da página e do webhook: um Pix
+  // transparente pode ficar WAITING até expirar sem webhook (nunca
+  // houve pagamento) e um pagamento confirmado com a página fechada
+  // e webhook perdido ficaria sem follow-up. A varredura reconfirma
+  // cada pendente recente na API e reaproveita o mesmo caminho do
+  // polling/webhook (sanitize + sync + followUpPaidBooking, que já
+  // deduplica o aviso). Erro num item não para os demais e gera
+  // alerta (#61); a resposta carrega só contagens sanitizadas.
+  const reconcileLimitPerStatus = Number.isInteger(options.reconcileLimitPerStatus)
+    && options.reconcileLimitPerStatus > 0
+    ? options.reconcileLimitPerStatus
+    : 100;
+  const reconcileWindowMs = Number(options.reconcileWindowMs) > 0
+    ? Number(options.reconcileWindowMs)
+    : PAYMENT_RECONCILE_WINDOW_MS;
+  let reconcileInFlight = null;
+
+  // Órfão pendente há mais que a janela: depois da última reconfirmação
+  // na API ele sai do status pendente (EXPIRED local), senão registros
+  // velhos saturam o limite do listByStatus para sempre e pedidos novos
+  // nunca são varridos. EXPIRED local não cancela cobrança nem reserva:
+  // se um webhook/polling tardio trouxer PAID, sync + follow-up rodam
+  // normalmente a partir desse estado.
+  const RECONCILE_ORPHAN_MAX_ERRORS = 3;
+  // PAID já avisados acumulam para sempre; a busca de retry varre uma
+  // janela maior e prioriza os mais recentes, para um follow-up que
+  // falhou não ficar escondido atrás de PAIDs antigos já enviados.
+  const RECONCILE_PAID_FETCH_LIMIT = 500;
+
+  async function expireOrphanRecord(record, method, store) {
+    const paymentState = method === "card"
+      ? cardPaymentState("EXPIRED") : pixPaymentState("EXPIRED");
+    const updated = await store.update(record.referenceId, {
+      status: "EXPIRED",
+      paymentState,
+      reconcileOrphanedAt: new Date(nowFn()).toISOString(),
+      updatedAt: new Date(nowFn()).toISOString(),
+    });
+    return updated || { ...record, status: "EXPIRED", paymentState };
+  }
+
+  async function reconcileMethod({ method, store, statuses, getFn, sanitize, sync }) {
+    const counts = {
+      checked: 0, updated: 0, paid: 0, expired: 0, errors: 0, skipped: 0,
+      followUpRetried: 0,
+    };
+    if (!store || typeof store.listByStatus !== "function") return counts;
+    const seen = new Set();
+    const now = nowFn();
+    for (const status of statuses) {
+      let records;
+      try {
+        records = await store.listByStatus(status, reconcileLimitPerStatus);
+      } catch (err) {
+        counts.errors += 1;
+        console.error(
+          `Erro ao listar pendentes para reconciliação (${method}):`,
+          err && err.message ? err.message : err
+        );
+        void alerter.report("payment_reconcile_failed", { component: method, status: err.status });
+        continue;
+      }
+      // Recentes primeiro: mesmo com órfãos velhos na mesma página do
+      // listByStatus, quem ainda está na janela é reconfirmado antes.
+      const ordered = (Array.isArray(records) ? records : []).slice().sort((a, b) => {
+        const aMs = Date.parse(a?.createdAt || "");
+        const bMs = Date.parse(b?.createdAt || "");
+        const aRecent = Number.isFinite(aMs) && now - aMs <= reconcileWindowMs ? 0 : 1;
+        const bRecent = Number.isFinite(bMs) && now - bMs <= reconcileWindowMs ? 0 : 1;
+        if (aRecent !== bRecent) return aRecent - bRecent;
+        return (Number.isFinite(bMs) ? bMs : 0) - (Number.isFinite(aMs) ? aMs : 0);
+      });
+      for (const record of ordered) {
+        if (record && record.referenceId && seen.has(record.referenceId)) continue;
+        if (record && record.referenceId) seen.add(record.referenceId);
+        const createdAtMs = Date.parse(record?.createdAt || "");
+        const isOrphanAge = Number.isFinite(createdAtMs)
+          && now - createdAtMs > reconcileWindowMs;
+        if (!record?.referenceId || !ORDER_ID_PATTERN.test(record.orderId || "")
+          || !Number.isFinite(createdAtMs)
+          || createdAtMs - now > 60 * 60_000) {
+          // Registro que nunca poderá ser reconfirmado (sem referência/
+          // pedido/data válidos) também satura a varredura: com
+          // referência, marca EXPIRED local; sem, só pula. Data futura
+          // além da tolerância é relógio, não órfão: só pula.
+          const futureDated = Number.isFinite(createdAtMs)
+            && createdAtMs - now > 60 * 60_000;
+          if (record?.referenceId && !futureDated) {
+            try {
+              await expireOrphanRecord(record, method, store);
+              counts.updated += 1;
+              counts.expired += 1;
+              continue;
+            } catch (err) {
+              counts.errors += 1;
+              console.error(
+                `Erro ao expirar órfão de reconciliação (${method}):`,
+                err && err.message ? err.message : err
+              );
+              void alerter.report("payment_reconcile_failed", {
+                component: method, status: err && err.status,
+              });
+              continue;
+            }
+          }
+          counts.skipped += 1;
+          continue;
+        }
+        counts.checked += 1;
+        try {
+          const sanitized = sanitize(await getFn(record.orderId));
+          if (!sanitized || sanitized.orderId !== record.orderId
+            || (sanitized.referenceId && sanitized.referenceId !== record.referenceId)) {
+            throw new Error("Resposta de reconciliação divergente do pedido registrado.");
+          }
+          let synced = await sync(record, sanitized);
+          if (isOrphanAge && synced
+            && ["WAITING", "IN_ANALYSIS"].includes(synced.status)) {
+            // Última reconfirmação feita e segue pendente após a janela:
+            // expira local para liberar a varredura (ver comentário do
+            // órfão acima; PAID tardio continua recuperável).
+            synced = await expireOrphanRecord(synced, method, store);
+          }
+          if (synced && synced.status !== record.status) {
+            counts.updated += 1;
+            if (synced.status === "PAID") counts.paid += 1;
+            if (synced.status === "EXPIRED") counts.expired += 1;
+          }
+          await followUpPaidBooking(synced, method, store);
+        } catch (err) {
+          counts.errors += 1;
+          console.error(
+            `Erro ao reconciliar pagamento pendente (${method}):`,
+            err && err.message ? err.message : err
+          );
+          void alerter.report("payment_reconcile_failed", {
+            component: method,
+            status: err && err.status,
+          });
+          if (isOrphanAge) {
+            // Órfão cuja reconfirmação sempre falha (ex.: pedido some da
+            // API) também precisa sair da frente: conta as falhas e,
+            // no teto, expira local. Dentro da janela, erro nunca expira.
+            const errorCount = (Number(record.reconcileErrorCount) || 0) + 1;
+            try {
+              if (errorCount >= RECONCILE_ORPHAN_MAX_ERRORS) {
+                await expireOrphanRecord(record, method, store);
+                counts.updated += 1;
+                counts.expired += 1;
+              } else {
+                await store.update(record.referenceId, {
+                  reconcileErrorCount: errorCount,
+                  updatedAt: new Date(nowFn()).toISOString(),
+                });
+              }
+            } catch { /* próxima varredura tenta de novo */ }
+          }
+        }
+      }
+    }
+    // Retry do follow-up de PAID (#86): se a 2ª mensagem WhatsApp (e o
+    // Calendar pago) falharam na confirmação, o registro fica PAID sem
+    // paidFollowUpSentAt e nenhuma varredura de pendentes o alcança.
+    // Aqui ele é tentado de novo, respeitando o dedupe durável
+    // (paidFollowUpSentAt/claim dentro de followUpPaidBooking): já
+    // enviado nunca repete. Janela pela última atualização (quando
+    // virou PAID) ou criação, para não insistir para sempre.
+    try {
+      const paidRecords = await store.listByStatus(
+        "PAID", Math.max(reconcileLimitPerStatus, RECONCILE_PAID_FETCH_LIMIT)
+      );
+      const retryable = (Array.isArray(paidRecords) ? paidRecords : [])
+        .filter((record) => {
+          if (!record?.referenceId || !record.bookingEventId) return false;
+          // Quem virou PAID nesta mesma varredura já teve o follow-up
+          // tentado agora; retry é para a próxima, sem risco de duplicar
+          // numa falha ambígua de envio.
+          if (seen.has(record.referenceId)) return false;
+          if (record.paidFollowUpSentAt) return false;
+          const referenceMs = Date.parse(record.updatedAt || record.createdAt || "");
+          return Number.isFinite(referenceMs)
+            && now - referenceMs <= reconcileWindowMs
+            && referenceMs - now <= 60 * 60_000;
+        })
+        .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || "")
+          - Date.parse(a.updatedAt || a.createdAt || ""))
+        .slice(0, reconcileLimitPerStatus);
+      for (const record of retryable) {
+        counts.followUpRetried += 1;
+        await followUpPaidBooking(record, method, store);
+      }
+    } catch (err) {
+      counts.errors += 1;
+      console.error(
+        `Erro ao listar PAID para retry de follow-up (${method}):`,
+        err && err.message ? err.message : err
+      );
+      void alerter.report("payment_reconcile_failed", {
+        component: method, status: err && err.status,
+      });
+    }
+    return counts;
+  }
+
+  function reconcilePendingPayments() {
+    // Chamadas simultâneas (scheduler + manual) compartilham a mesma
+    // varredura: nada de follow-up duplicado por corrida.
+    if (reconcileInFlight) return reconcileInFlight;
+    reconcileInFlight = (async () => {
+      try {
+        const pix = await reconcileMethod({
+          method: "pix",
+          store: pixStore,
+          statuses: ["WAITING"],
+          getFn: pixGetFn,
+          sanitize: sanitizePixOrder,
+          sync: syncPixRecordStatus,
+        });
+        const card = await reconcileMethod({
+          method: "card",
+          store: cardStore,
+          statuses: ["WAITING", "IN_ANALYSIS"],
+          getFn: cardGetFn,
+          sanitize: sanitizeCardOrder,
+          sync: syncCardRecordStatus,
+        });
+        const totals = {
+          checked: 0, updated: 0, paid: 0, expired: 0, errors: 0, skipped: 0,
+          followUpRetried: 0,
+        };
+        for (const counts of [pix, card]) {
+          for (const key of Object.keys(totals)) totals[key] += counts[key];
+        }
+        return { ...totals, pix, card };
+      } finally {
+        reconcileInFlight = null;
+      }
+    })();
+    return reconcileInFlight;
+  }
+
   const inFlightRequests = new Map();
   const completedRequests = new Map();
   const IDEMPOTENCY_TTL_MS = 2 * 60_000;
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     if (req.method === "OPTIONS") {
       res.writeHead(204, getCorsHeaders(req));
       return res.end();
@@ -1862,6 +2151,36 @@ function createAppServer(options = {}) {
       }
     }
 
+    // Reconciliação interna de pagamentos pendentes: chamada por
+    // scheduler (Cloud Scheduler) com segredo próprio no header.
+    // Fail-closed: sem PAYMENT_RECONCILE_SECRET responde 503 e nada é
+    // varrido; segredo errado responde 401. A resposta traz só
+    // contagens sanitizadas — nenhum dado de pedido ou cliente.
+    if (req.method === "POST" && url.pathname === "/internal/reconcile-payments") {
+      req.resume(); // corpo (se houver) é ignorado; drena para não travar o socket
+      const secret = paymentReconcileSecret();
+      if (!secret) {
+        return sendJson(req, res, 503, { ok: false, error: "Reconciliação de pagamentos não configurada." });
+      }
+      if (!timingSafeSecretEqual(req.headers["x-reconcile-secret"], secret)) {
+        return sendJson(req, res, 401, { ok: false, error: "Não autorizado." });
+      }
+      const limit = reconcileLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { ok: false, error: "Muitas reconciliações em sequência." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      try {
+        const reconcile = await reconcilePendingPayments();
+        return sendJson(req, res, 200, { ok: true, reconcile });
+      } catch (err) {
+        console.error("Erro na reconciliação de pagamentos:", err && err.message ? err.message : err);
+        void alerter.report("payment_reconcile_failed", { status: err && err.status });
+        return sendJson(req, res, 502, { ok: false, error: "Não foi possível reconciliar os pagamentos pendentes." });
+      }
+    }
+
     if (url.pathname === "/whatsapp/webhook" && (req.method === "GET" || req.method === "POST")) {
       if (req.method === "GET") {
         const limit = whatsappWebhookVerifyLimiter(clientIp, nowFn());
@@ -2043,9 +2362,9 @@ Cliente: ${booking.clientName}
 WhatsApp: ${booking.clientPhone}
 Valor: ${booking.priceFormatted}
 Pagamento: ${booking.paymentIntent === "pix_advance"
-                ? `cliente clicou em pagar antecipado no Pix — aguardando pagamento com 5% de desconto; se não pagar, agendamento NÃO PAGO pelo valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
+                ? `reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação com 5% de desconto; se não confirmar, valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
                 : booking.paymentIntent === "card_advance"
-                  ? `cliente clicou em pagar antecipado no cartão — aguardando aprovação com 5% de desconto; se recusar/não pagar, agendamento NÃO PAGO pelo valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
+                  ? `reserva feita; pagamento antecipado no cartão pendente/aguardando aprovação com 5% de desconto; se não aprovar, valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
                   : booking.paymentIntent === "salon"
                   ? `no salão, valor cheio ${booking.priceFormatted}`
                   : "não informado"}
@@ -2134,6 +2453,10 @@ Uso: preparo do atendimento. Dados sensíveis e observações são restritos à 
 
     return sendJson(req, res, 404, { error: "Rota não encontrada." });
   });
+  // Exposto para teste/uso interno; o caminho de produção é o
+  // endpoint protegido POST /internal/reconcile-payments.
+  server.reconcilePendingPayments = reconcilePendingPayments;
+  return server;
 }
 
 if (require.main === module) {
@@ -2143,6 +2466,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  PAYMENT_RECONCILE_WINDOW_MS,
   PIX_DISCOUNT_PERCENT,
   PIX_PAYMENT_WINDOW_MS,
   PROCEDURES_CATALOG,
