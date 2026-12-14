@@ -10,6 +10,7 @@ const {
   verifyPagBankWebhookAuthenticity,
 } = require("./pagbank");
 const { createConfiguredPixStore } = require("./pix-store");
+const { createAlerter, withTransientRetry } = require("./alerts");
 const { STATIC_CATALOG, catalogMap, createConfiguredCatalogService } = require("./catalog");
 const {
   createWhatsAppWebhookProcessor,
@@ -405,7 +406,8 @@ function createRateLimiter({ windowMs = 60_000, maxRequests = 30 } = {}) {
 }
 
 async function queryFreeBusy(dateIso, token, fetchImpl = fetch) {
-  const fbRes = await fetchImpl("https://www.googleapis.com/calendar/v3/freeBusy", {
+  // Leitura idempotente: retry curto em falha transitória (#61).
+  const fbRes = await withTransientRetry(() => fetchImpl("https://www.googleapis.com/calendar/v3/freeBusy", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -417,7 +419,7 @@ async function queryFreeBusy(dateIso, token, fetchImpl = fetch) {
       timeZone: TIME_ZONE,
       items: [{ id: CALENDAR_ID }],
     }),
-  });
+  }));
 
   if (!fbRes.ok) {
     const err = new Error("Erro na API freeBusy");
@@ -507,7 +509,9 @@ async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) 
   return Promise.all(recipients.map(async (to) => {
     const recipient = `***${to.slice(-4)}`;
     try {
-      const response = await fetchImpl(
+      // Retry curto em falha transitória (#61): duplicar o aviso à
+      // profissional é melhor que perder o agendamento em silêncio.
+      const response = await withTransientRetry(() => fetchImpl(
         `https://graph.facebook.com/${apiVersion}/${META_PHONE_NUMBER_ID}/messages`,
         {
           method: "POST",
@@ -527,14 +531,14 @@ async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) 
             },
           }),
         }
-      );
+      ));
       if (!response.ok) {
         const detail = await response.text();
         console.error(
           "Falha no envio de WhatsApp para profissional:",
           recipient, response.status, detail
         );
-        return { channel: "whatsapp", recipient, status: "failed" };
+        return { channel: "whatsapp", recipient, status: "failed", httpStatus: response.status };
       }
       return { channel: "whatsapp", recipient, status: "sent" };
     } catch (error) {
@@ -674,6 +678,11 @@ function createCalendarScheduleBlocks({ auth, fetchImpl = fetch, calendarId = CA
 
 function createAppServer(options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
+  const alerter = options.alerter || createAlerter({
+    env: options.alertEnv || process.env,
+    fetchImpl,
+    nowFn: options.nowFn,
+  });
   const nowFn = options.nowFn || (() => Date.now());
   const auth = options.auth || new (require("google-auth-library").GoogleAuth)({
     scopes: [
@@ -977,6 +986,7 @@ function createAppServer(options = {}) {
             "Erro ao reconfirmar pedido do webhook PagBank Sandbox:",
             err && err.message ? err.message : err
           );
+          void alerter.report("pagbank_webhook_failed", { component: "reconfirm" });
           return sendJson(req, res, 502, {
             ok: false,
             error: "Não foi possível reconfirmar o pedido na API PagBank Sandbox.",
@@ -1013,6 +1023,7 @@ function createAppServer(options = {}) {
             "Erro ao atualizar registro Pix pelo webhook:",
             err && err.message ? err.message : err
           );
+          void alerter.report("pagbank_webhook_failed", { component: "pix_store" });
         }
       }
       console.log(
@@ -1167,6 +1178,9 @@ function createAppServer(options = {}) {
       } catch (err) {
         // Nunca logar CPF, e-mail ou copia-e-cola; só a mensagem sanitizada.
         console.error("Erro ao criar pedido Pix Sandbox:", err && err.message ? err.message : err);
+        if (!err.status || err.status >= 500) {
+          void alerter.report("pix_create_failed", { status: err.status });
+        }
         return sendJson(req, res, err.status || 502, {
           ok: false,
           error: err.publicError
@@ -1330,9 +1344,13 @@ function createAppServer(options = {}) {
         return sendJson(req, res, 200, { date, calendarId: CALENDAR_ID, busy });
       } catch (err) {
         if (err.status) {
+          if (err.status >= 500 || err.status === 403) {
+            void alerter.report("calendar_freebusy_failed", { status: err.status });
+          }
           return sendJson(req, res, err.status, { error: err.message, details: err.details });
         }
         console.error("Erro ao consultar agenda:", err);
+        void alerter.report("calendar_freebusy_failed", { status: err.status });
         return sendJson(req, res, 500, { error: "Erro interno ao consultar agenda" });
       }
     }
@@ -1428,6 +1446,7 @@ Uso: preparo do atendimento. Dados sensíveis e observações são restritos à 
           if (eventRes.status === 409 || eventRes.status === 412) {
             return sendJson(req, res, 409, { error: "Horário indisponível. Escolha outro horário." });
           }
+          void alerter.report("calendar_create_failed", { status: eventRes.status });
           return sendJson(req, res, eventRes.status, { error: "Erro ao criar evento no Google Agenda." });
         }
 
@@ -1440,12 +1459,23 @@ Uso: preparo do atendimento. Dados sensíveis e observações são restritos à 
           console.error("Erro inesperado na notificação:", error);
           notifications = [{ channel: "whatsapp", status: "failed" }];
         }
+        // Falha silenciosa clássica (#61): evento criado, aviso não
+        // chegou. Alerta sem dado da cliente; agendamento intacto.
+        const failedNotification = notifications.find(
+          (item) => item.status === "failed" || item.status === "not_configured"
+        );
+        if (failedNotification) {
+          void alerter.report("whatsapp_notification_failed", {
+            status: failedNotification.httpStatus,
+          });
+        }
 
         const responsePayload = {
           ok: true,
           eventId: created.id,
           htmlLink: created.htmlLink,
-          notifications,
+          // httpStatus é detalhe interno do alerta (#61), fora da API.
+          notifications: notifications.map(({ httpStatus, ...item }) => item),
           paymentIntent: booking.paymentIntent || null,
           paymentState: booking.paymentIntent === "pix_advance" ? "awaiting_payment" : "pay_at_salon_full_price",
           priceFormatted: booking.priceFormatted,
@@ -1467,6 +1497,7 @@ Uso: preparo do atendimento. Dados sensíveis e observações são restritos à 
           return sendJson(req, res, err.status, { error: err.message, details: err.details });
         }
         console.error("Erro interno ao agendar:", err);
+        void alerter.report("booking_internal_error", { status: err.status });
         return sendJson(req, res, 500, { error: "Erro interno ao agendar." });
       } finally {
         inFlightRequests.delete(booking.requestId);
