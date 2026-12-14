@@ -572,12 +572,17 @@ function maskPixCpf(value) {
   return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
 }
 
-// Restauração após reload dentro da janela de 5 minutos: guarda só o
-// estado mínimo do pagamento na sessionStorage (escopo da aba). O
-// copia-e-cola/QR só permite PAGAR esta cobrança e expira em minutos;
-// nenhum CPF, e-mail, nome ou telefone é persistido aqui. Limpa ao
-// pagar, expirar ou ao carregar já vencido.
+// Restauração após reload: guarda só o estado mínimo do pagamento na
+// sessionStorage (escopo da aba). O copia-e-cola/QR só permite PAGAR
+// esta cobrança e expira em minutos; nenhum CPF, e-mail, nome ou
+// telefone é persistido aqui. A sessão NÃO some ao expirar: fica por
+// uma graça de 24h após o expiresAt para, ao restaurar/reabrir,
+// consultar o status no backend antes de mostrar qualquer QR — um
+// pagamento feito no limite pode confirmar depois do vencimento, e
+// mostrar "não pago" (ou o QR vencido) sem consultar seria errado.
+// Limpa ao confirmar PAID/recusa ou ao passar a graça.
 const PIX_SESSION_KEY = "atelier_pix57_pending";
+const PIX_SESSION_GRACE_MS = 24 * 60 * 60_000;
 
 function savePixSession(order, booking) {
   try {
@@ -606,8 +611,12 @@ function loadPixSession() {
     if (!raw) return null;
     const saved = JSON.parse(raw);
     const expiresAtMs = Date.parse(saved?.expiresAt || "");
-    if (!saved?.orderId || !Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now()
-      || ["PAID", "EXPIRED", "DECLINED", "CANCELED"].includes(saved.status)) {
+    // Dentro da graça, até sessão já marcada EXPIRED volta: quem
+    // decide o estado final é a consulta ao backend, não o relógio
+    // local. PAID salvo também volta para exibir o sucesso sem QR.
+    if (!saved?.orderId || !Number.isFinite(expiresAtMs)
+      || expiresAtMs + PIX_SESSION_GRACE_MS <= Date.now()
+      || ["DECLINED", "CANCELED"].includes(saved.status)) {
       clearPixSession();
       return null;
     }
@@ -637,7 +646,48 @@ function restorePixPaymentSection() {
   card.querySelector(".pix-restored-proc").textContent = saved.procName || "Seu agendamento";
   const booking = { proc: { name: saved.procName, price: Number(saved.procPrice) || 0 } };
   addPixReopenNote(card, booking, {}, saved);
-  openPixSheet(booking, {}, saved);
+  const expiresAtMs = Date.parse(saved.expiresAt || "");
+  if (Number.isFinite(expiresAtMs) && expiresAtMs > Date.now()) {
+    // Dentro do prazo: o sheet consulta o status antes de mostrar o QR.
+    openPixSheet(booking, {}, saved);
+    return;
+  }
+  // Já vencido, dentro da graça de 24h: não reabre o sheet sozinho a
+  // cada reload nem mostra QR vencido. Consulta o backend e atualiza
+  // a nota: PAID vira sucesso sem QR; EXPIRED/WAITING vencido vira
+  // não pago, com botão para verificar de novo (a sessão fica).
+  card.querySelector(".booking-notification-status").textContent =
+    "Seu horário está reservado. O prazo do Pix com desconto acabou; estamos verificando se o pagamento foi confirmado.";
+  const noteText = card.querySelector(".pix-reopen-text");
+  const reopenBtn = card.querySelector("#pixReopenBtn");
+  if (noteText) noteText.textContent = "Verificando o status do Pix…";
+  if (reopenBtn) reopenBtn.textContent = "Verificar se o Pix foi pago";
+  fetchPixOrderStatus(saved.orderId)
+    .then((updated) => {
+      if (updated.status === "PAID") {
+        clearPixSession();
+        if (noteText) {
+          noteText.textContent = "Pagamento Pix confirmado com desconto ✓ Seu horário está reservado.";
+        }
+        reopenBtn?.classList.add("hidden");
+        showPaymentSuccess(card, {
+          title: "Pix recebido com sucesso",
+          amountFormatted: updated.amountFormatted || saved.amountFormatted || "",
+          procName: saved.procName,
+        });
+        return;
+      }
+      if (noteText) {
+        noteText.textContent = "Pix não pago — seu agendamento continua reservado pelo valor cheio e a profissional confirmará pelo WhatsApp.";
+      }
+    })
+    .catch(() => {
+      // Sem consulta não dá para afirmar pago nem não pago: mantém a
+      // sessão e o botão de verificar; nada é cancelado.
+      if (noteText) {
+        noteText.textContent = "Não foi possível verificar o Pix agora. Seu agendamento continua reservado; toque em verificar para tentar de novo.";
+      }
+    });
 }
 
 function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, options = {}) {
@@ -683,12 +733,26 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
   let order = null;
   let finished = false;
 
-  const finish = (message, paid = false) => {
+  const finish = (message, paid = false, { keepSession = false } = {}) => {
     finished = true;
-    clearPixSession();
+    // Expirado mantém a sessão pela graça de 24h (reabrir/reload
+    // reconsulta o backend: pagamento no limite pode confirmar
+    // depois). Pago/recusado limpa: estado final já conhecido.
+    if (keepSession && order?.orderId) {
+      savePixSession({ ...order, status: "EXPIRED" }, booking);
+    } else if (!keepSession) {
+      clearPixSession();
+    }
     stopPixTimers();
     generateBtn.disabled = true;
     statusEl.textContent = message;
+    if (!paid) {
+      // Não pago também some com o QR: código vencido/recusado na
+      // tela só confunde; fica a mensagem e a nota de verificar.
+      section.querySelector(".pix-qr")?.classList.add("hidden");
+      section.querySelector(".pix-fields")?.classList.add("hidden");
+      generateBtn.classList.add("hidden");
+    }
     if (paid) {
       // Estado final estável: some QR/campos/contagem, entra o sucesso.
       section.querySelector(".pix-qr")?.classList.add("hidden");
@@ -713,7 +777,14 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
     if (remainingMs <= 0) {
       countdownEl.textContent = "0:00";
       if (!finished && order?.status !== "PAID") {
-        finish("O prazo do Pix com desconto acabou e ele ficou como não pago. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.");
+        if (order?.orderId) {
+          // Última consulta antes de declarar não pago: pagamento
+          // feito no limite pode ter confirmado agora. O pollStatus
+          // decide PAID (sucesso) ou EXPIRED (não pago, sessão fica).
+          void pollStatus();
+        } else {
+          finish("O prazo do Pix com desconto acabou e ele ficou como não pago. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.");
+        }
       }
       return;
     }
@@ -723,24 +794,57 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
   tickCountdown();
   pixTimers.push(setInterval(tickCountdown, 1000));
 
-  const pollStatus = async () => {
-    if (!order?.orderId || finished) return;
-    try {
-      const updated = await fetchPixOrderStatus(order.orderId);
-      order = updated;
-      if (updated.status === "PAID") {
-        finish("Pagamento Pix confirmado com desconto ✓ Seu horário está reservado; a profissional confirmará pelo WhatsApp.", true);
-      } else if (updated.status === "EXPIRED") {
-        finish("O Pix expirou sem pagamento. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.");
-      } else if (["DECLINED", "CANCELED"].includes(updated.status)) {
-        finish("O pagamento Pix não foi concluído e ficou como não pago. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.");
-      } else {
-        statusEl.textContent = "Aguardando confirmação do pagamento Pix…";
+  let pollInFlight = null;
+  const pollStatus = () => {
+    if (!order?.orderId || finished) return Promise.resolve(null);
+    if (pollInFlight) return pollInFlight;
+    pollInFlight = (async () => {
+      try {
+        const updated = await fetchPixOrderStatus(order.orderId);
+        // Preserva QR/valor salvos se a consulta não os trouxer.
+        order = {
+          ...order,
+          ...updated,
+          qrCodeText: updated.qrCodeText || order.qrCodeText || "",
+          qrCodeImageUrl: updated.qrCodeImageUrl || order.qrCodeImageUrl || "",
+          amountFormatted: updated.amountFormatted || order.amountFormatted || "",
+          expiresAt: updated.expiresAt || order.expiresAt || "",
+        };
+        if (pixSheetState) pixSheetState.order = order;
+        const expiresAtMs = Date.parse(order.expiresAt || "");
+        const locallyExpired = Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now();
+        if (updated.status === "PAID") {
+          // Sucesso sem QR, mesmo restaurando já vencido.
+          finish("Pagamento Pix confirmado com desconto ✓ Seu horário está reservado; a profissional confirmará pelo WhatsApp.", true);
+        } else if (["DECLINED", "CANCELED"].includes(updated.status)) {
+          finish("O pagamento Pix não foi concluído e ficou como não pago. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.");
+        } else if (updated.status === "EXPIRED" || locallyExpired) {
+          finish("O Pix expirou sem pagamento e ficou como não pago. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.", false, { keepSession: true });
+        } else {
+          // Só mostra o QR depois de confirmar que segue WAITING e
+          // dentro do prazo (restauração/reabertura inclusas).
+          showOrderQr(order);
+          statusEl.textContent = "Aguardando confirmação do pagamento Pix…";
+        }
+        return updated;
+      } catch {
+        // Polling é só complemento de UX; a confirmação financeira é
+        // do backend (webhook/polling/reconciliação). Falha aqui não
+        // cancela nada: dentro do prazo mostra o QR salvo; vencido,
+        // fica não pago com a sessão guardada para verificar depois.
+        const expiresAtMs = Date.parse(order?.expiresAt || "");
+        if (Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now()) {
+          finish("O prazo do Pix com desconto acabou e ele ficou como não pago. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.", false, { keepSession: true });
+        } else if (order?.qrCodeText) {
+          showOrderQr(order);
+          statusEl.textContent = "Escaneie o QR Code ou copie o código para pagar sem sair desta página.";
+        }
+        return null;
+      } finally {
+        pollInFlight = null;
       }
-    } catch {
-      // Polling é só complemento de UX; a confirmação financeira é do
-      // webhook reconfirmado no backend. Falha aqui não cancela nada.
-    }
+    })();
+    return pollInFlight;
   };
 
   const taxIdInput = section.querySelector(".pix-tax-id");
@@ -802,7 +906,7 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
         return;
       }
       if (order.status === "EXPIRED") {
-        finish("O Pix expirou sem pagamento. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.");
+        finish("O Pix expirou sem pagamento. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.", false, { keepSession: true });
         return;
       }
       showOrderQr(order);
@@ -835,9 +939,11 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
     order = restoredOrder;
     section.querySelector(".pix-fields").classList.add("hidden");
     generateBtn.classList.add("hidden");
-    showOrderQr(order);
-    statusEl.textContent = "Copie o código Pix ou escaneie o QR Code para pagar sem sair desta página.";
+    // Consulta antes de mostrar o QR: PAID vira sucesso sem QR,
+    // EXPIRED vira não pago sem QR, WAITING no prazo mostra o QR.
+    statusEl.textContent = "Consultando o status do pagamento Pix…";
     tickCountdown();
+    void pollStatus();
     pixTimers.push(setInterval(pollStatus, 5000));
   } else if (options.autoGenerate) {
     section.querySelector(".pix-fields").classList.add("hidden");
@@ -889,8 +995,14 @@ function updatePixReopenNote(paid = false) {
     text.textContent = "Pagamento Pix confirmado com desconto ✓ Seu horário está reservado.";
     button?.classList.add("hidden");
   } else if (pixSheetState?.finished) {
+    // Não pago não some: dentro da graça a cliente pode verificar de
+    // novo (pagamento no limite pode confirmar depois do vencimento).
+    // Sem sessão guardada (recusa/cancelamento) o botão some como antes.
     text.textContent = "Pix não pago — seu agendamento continua reservado pelo valor cheio e a profissional confirmará pelo WhatsApp.";
-    button?.classList.add("hidden");
+    if (button) {
+      button.textContent = "Verificar se o Pix foi pago";
+      button.classList.toggle("hidden", !loadPixSession());
+    }
   }
 }
 
@@ -1230,10 +1342,13 @@ function setupCardPaymentSection(card, booking, apiResult, restoredOrder = null,
   });
 
   if (restoredOrder?.orderId && ["IN_ANALYSIS", "WAITING"].includes(restoredOrder.status)) {
+    // Mesmo cuidado do Pix: consulta o status ao restaurar/reabrir
+    // antes de afirmar qualquer estado; PAID vira sucesso, recusa
+    // vira não pago. Sessão do cartão já tinha graça de 24h.
     section.querySelector(".card-fields").classList.add("hidden");
     section.querySelector(".card-type").classList.add("hidden");
     payBtn.classList.add("hidden");
-    statusEl.textContent = "Pagamento em análise pelo banco emissor. Seu horário já está reservado; avisaremos a confirmação pelo WhatsApp.";
+    statusEl.textContent = "Consultando o status do pagamento com cartão…";
     cardTimers.push(setInterval(pollStatus, 5000));
     pollStatus();
   }

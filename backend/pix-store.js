@@ -29,6 +29,18 @@ function createMemoryPixStore() {
       }
       return null;
     },
+    // Reconciliação no servidor: lista registros num status pendente
+    // (ex.: WAITING) para reconfirmar na API sem depender da página
+    // aberta nem do webhook. Quem chama filtra a janela de idade.
+    async listByStatus(status, limit = 100) {
+      const max = Number.isInteger(limit) && limit > 0 ? limit : 100;
+      const found = [];
+      for (const record of records.values()) {
+        if (record.status === status) found.push({ ...record });
+        if (found.length >= max) break;
+      }
+      return found;
+    },
     // Cria somente se ainda não existir (idempotência por referência):
     // retorna { record, created }.
     async create(record) {
@@ -166,6 +178,33 @@ function createFirestorePixStore(options = {}) {
       const rows = Array.isArray(payload) ? payload : [];
       const found = rows.find((row) => row && row.document);
       return found ? decodeFirestoreFields(found.document.fields) : null;
+    },
+    // Idem memória, via runQuery por status. Sem orderBy para não
+    // exigir índice composto; a janela de idade é filtrada por quem
+    // chama, e o limite protege a varredura de crescer sem teto.
+    async listByStatus(status, limit = 100) {
+      const max = Number.isInteger(limit) && limit > 0 ? limit : 100;
+      const { ok, status: httpStatus, payload } = await request(":runQuery", {
+        method: "POST",
+        body: {
+          structuredQuery: {
+            from: [{ collectionId: collection }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: "status" },
+                op: "EQUAL",
+                value: { stringValue: String(status) },
+              },
+            },
+            limit: max,
+          },
+        },
+      });
+      if (!ok) throw new Error(`Firestore respondeu HTTP ${httpStatus} ao listar pedidos por status.`);
+      const rows = Array.isArray(payload) ? payload : [];
+      return rows
+        .filter((row) => row && row.document)
+        .map((row) => decodeFirestoreFields(row.document.fields));
     },
     async create(record) {
       // documentId = referenceId: a criação falha com 409 se já existir,

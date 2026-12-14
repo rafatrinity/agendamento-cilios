@@ -430,7 +430,9 @@ test("Pix transparente: fallback da imagem do QR e restauração após reload se
   assert.match(mainSource, /image\.onerror = \(\) => image\.classList\.add\("hidden"\)/);
   assert.match(mainSource, /sessionStorage\.setItem\(PIX_SESSION_KEY/);
   assert.match(mainSource, /restorePixPaymentSection\(\);/);
-  assert.match(mainSource, /expiresAtMs <= Date\.now\(\)/);
+  // Sessão não some ao expirar: graça de 24h após o expiresAt.
+  assert.match(mainSource, /PIX_SESSION_GRACE_MS = 24 \* 60 \* 60_000/);
+  assert.match(mainSource, /expiresAtMs \+ PIX_SESSION_GRACE_MS <= Date\.now\(\)/);
   assert.match(mainSource, /clearPixSession\(\);/);
   const saveBlock = mainSource.slice(
     mainSource.indexOf("function savePixSession"),
@@ -546,6 +548,66 @@ test("pagamento confirmado mostra sucesso animado no sheet (Pix e cartão)", asy
   assert.match(styleSource, /\.payment-success \{[^}]*animation: paymentSuccessRise/s);
   assert.match(styleSource, /@keyframes paymentSuccessRise/);
   assert.match(styleSource, /prefers-reduced-motion: reduce\) \{\s*\.payment-success,/s);
+});
+
+test("Pix expirado dentro da graça restaura consultando status antes do QR; PAID mostra sucesso sem QR", async () => {
+  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+
+  // loadPixSession mantém sessão vencida dentro da graça (inclusive
+  // marcada EXPIRED): quem decide o estado é o backend, não o relógio.
+  const loadBlock = mainSource.slice(
+    mainSource.indexOf("function loadPixSession"),
+    mainSource.indexOf("function restorePixPaymentSection")
+  );
+  assert.match(loadBlock, /expiresAtMs \+ PIX_SESSION_GRACE_MS <= Date\.now\(\)/);
+  assert.doesNotMatch(loadBlock, /"PAID", "EXPIRED"/);
+  assert.doesNotMatch(loadBlock, /expiresAtMs <= Date\.now\(\)/);
+
+  // Expirar no sheet não apaga a sessão: finish guarda EXPIRED para
+  // reabrir/reload reconsultar; pago continua limpando.
+  assert.match(mainSource, /keepSession && order\?\.orderId/);
+  assert.match(mainSource, /savePixSession\(\{ \.\.\.order, status: "EXPIRED" \}, booking\)/);
+  assert.match(mainSource, /keepSession: true/);
+
+  // Restauração já vencida: consulta em segundo plano, sem abrir QR;
+  // PAID vira painel de sucesso + nota paga, senão nota não pago com
+  // botão de verificar.
+  const restoreBlock = mainSource.slice(
+    mainSource.indexOf("function restorePixPaymentSection"),
+    mainSource.indexOf("function setupPixPaymentSection")
+  );
+  assert.match(restoreBlock, /fetchPixOrderStatus\(saved\.orderId\)/);
+  assert.match(restoreBlock, /updated\.status === "PAID"/);
+  assert.match(restoreBlock, /showPaymentSuccess\(card, \{/);
+  assert.match(restoreBlock, /title: "Pix recebido com sucesso"/);
+  assert.match(restoreBlock, /Pix não pago/);
+  assert.match(restoreBlock, /Verificar se o Pix foi pago/);
+  assert.doesNotMatch(restoreBlock, /showOrderQr/);
+
+  // Sheet restaurado/reaberto consulta antes de mostrar o QR: o ramo
+  // restoredOrder não chama showOrderQr, só pollStatus.
+  const restoredBranch = mainSource.slice(
+    mainSource.indexOf('statusEl.textContent = "Consultando o status do pagamento Pix…"'),
+    mainSource.indexOf("} else if (options.autoGenerate)")
+  );
+  assert.match(restoredBranch, /void pollStatus\(\);/);
+  assert.doesNotMatch(restoredBranch, /showOrderQr/);
+
+  // pollStatus: PAID sucesso sem QR, EXPIRED não pago sem QR e com
+  // sessão guardada; QR só no WAITING dentro do prazo.
+  const pollBlock = mainSource.slice(
+    mainSource.indexOf("const pollStatus = () => {"),
+    mainSource.indexOf("const taxIdInput")
+  );
+  assert.match(pollBlock, /updated\.status === "PAID"[\s\S]*finish\([^)]*, true\)/);
+  assert.match(pollBlock, /updated\.status === "EXPIRED" \|\| locallyExpired[\s\S]*keepSession: true/);
+  assert.match(pollBlock, /Só mostra o QR depois de confirmar[\s\S]*showOrderQr\(order\)/);
+
+  // Nota de não pago mantém botão de verificar (não some ao expirar).
+  assert.match(mainSource, /button\.textContent = "Verificar se o Pix foi pago"/);
+
+  // Cartão: mesmo cuidado mínimo ao restaurar IN_ANALYSIS.
+  assert.match(mainSource, /Consultando o status do pagamento com cartão…/);
 });
 
 // --- Catálogo dinâmico (issue #67) ---
