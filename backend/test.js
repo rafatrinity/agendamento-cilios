@@ -310,6 +310,52 @@ test("POST /book bloqueia criação quando freeBusy retorna calendário ausente 
   });
 });
 
+test("POST /book alerta calendar_freebusy_failed quando freeBusy falha com 403/5xx, sem alertar em 4xx comum", async () => {
+  for (const status of [403, 503, 400]) {
+    const alerts = [];
+    let createEventCalled = false;
+    const fetchMock = async (url) => {
+      if (String(url).includes("/freeBusy")) {
+        return {
+          ok: false,
+          status,
+          async text() { return "erro freeBusy"; },
+          async json() { return {}; },
+        };
+      }
+      if (String(url).includes("/events")) createEventCalled = true;
+      throw new Error(`URL inesperada: ${url}`);
+    };
+    const alerter = {
+      async report(type, details) { alerts.push({ type, details }); },
+    };
+
+    await withServer({ fetchImpl: fetchMock, alerter }, async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/book`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          procId: "volume-brasileiro",
+          dateIso: "2026-12-11",
+          time: "10:30",
+          clientName: "Maria Silva",
+          clientPhone: "21999998888",
+        }),
+      });
+
+      assert.equal(res.status, status);
+      assert.equal(createEventCalled, false);
+      if (status === 400) {
+        assert.deepEqual(alerts, []);
+      } else {
+        assert.deepEqual(alerts, [
+          { type: "calendar_freebusy_failed", details: { status } },
+        ]);
+      }
+    });
+  }
+});
+
 test("POST /book rejeita com 409 quando o mesmo requestId é reutilizado com dados diferentes", async () => {
   let eventInsertCount = 0;
   const fetchMock = async (url) => {

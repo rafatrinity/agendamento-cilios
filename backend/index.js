@@ -1494,6 +1494,13 @@ Uso: preparo do atendimento. Dados sensíveis e observações são restritos à 
         return sendJson(req, res, 201, responsePayload);
       } catch (err) {
         if (err.status) {
+          // Revisão Gemini (#61): freeBusy falhando dentro do /book
+          // (403 sem acesso ou 5xx) também é falha silenciosa — a
+          // cliente só vê o erro, ninguém fica sabendo. Mesmo alerta
+          // do GET /freebusy, antes de responder.
+          if (err.status >= 500 || err.status === 403) {
+            void alerter.report("calendar_freebusy_failed", { status: err.status });
+          }
           return sendJson(req, res, err.status, { error: err.message, details: err.details });
         }
         console.error("Erro interno ao agendar:", err);
