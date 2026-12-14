@@ -1064,7 +1064,9 @@ function setupCardPaymentSection(card, booking, apiResult, restoredOrder = null,
     clearCardSession();
     stopCardTimers();
     statusEl.textContent = message;
-    payBtn.classList.toggle("hidden", paid);
+    // Após reload (sem eventId/campos) não reexibir botão que não pode
+    // tentar de novo: IN_ANALYSIS que vira DECLINED só informa o estado.
+    payBtn.classList.toggle("hidden", paid || !apiResult?.eventId);
     if (cardSheetState) { cardSheetState.finished = true; cardSheetState.paid = paid; }
     updateCardReopenNote(paid);
   }

@@ -1511,6 +1511,9 @@ test("Cartão: dado bruto, criptografia inválida e janela expirada não criam c
     pagbankCardCreateFn: async () => { calls += 1; },
   });
   await withServer(options, async (baseUrl) => {
+    for (const badPayload of [null, [], "texto", 42]) {
+      assert.equal((await postCardOrder(baseUrl, badPayload)).status, 400);
+    }
     const raw = await postCardOrder(baseUrl, { ...CARD_PAYLOAD, cardNumber: "4111111111111111", cvv: "123" });
     assert.equal(raw.status, 400);
     const badEncrypted = await postCardOrder(baseUrl, { ...CARD_PAYLOAD, encryptedCard: "curto" });
@@ -1551,6 +1554,26 @@ test("Cartão: polling reconfirma IN_ANALYSIS para PAID e atualiza o registro", 
     const stored = await options.cardStore.getByOrderId(CARD_ORDER_ID);
     assert.equal(stored.status, "PAID");
   });
+});
+
+test("Cartão: booking já pago via Pix não gera cobrança de cartão", async () => {
+  let calls = 0;
+  const pixStore = createMemoryPixStore();
+  await pixStore.create({
+    referenceId: pixReferenceId(CARD_PAYLOAD.bookingEventId),
+    bookingEventId: CARD_PAYLOAD.bookingEventId,
+    orderId: "ORDE_pix_pago",
+    status: "PAID",
+  });
+  await withServer(
+    cardServerOptions({ pixStore, pagbankCardCreateFn: async () => { calls += 1; } }),
+    async (baseUrl) => {
+      const res = await postCardOrder(baseUrl);
+      assert.equal(res.status, 409);
+      assert.match(res.body.error, /já foi pago via Pix/);
+      assert.equal(calls, 0);
+    }
+  );
 });
 
 test("PagBank: createCardOrder monta charges à vista só com cartão criptografado", async () => {

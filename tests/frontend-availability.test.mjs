@@ -514,6 +514,8 @@ test("Cartão transparente: bottom sheet, PagBank.js, validação e estados sem 
   assert.match(mainSource, /Pagamento com cartão confirmado com desconto/);
   assert.match(mainSource, /Tentar outro cartão/);
   assert.match(mainSource, /Pagamento em análise pelo banco emissor/);
+  // Reload IN_ANALYSIS->DECLINED: sem eventId/campos, botão não reaparece.
+  assert.match(mainSource, /payBtn\.classList\.toggle\("hidden", paid \|\| !apiResult\?\.eventId\)/);
   assert.match(mainSource, /continua reservado pelo valor cheio/);
   // Nada de cartão persistido; sessão só guarda estado IN_ANALYSIS.
   assert.doesNotMatch(mainSource, /(localStorage|sessionStorage)\.setItem\([^)]*(cardNumber|cvv|encryptedCard)/i);

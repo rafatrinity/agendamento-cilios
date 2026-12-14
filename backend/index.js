@@ -779,7 +779,7 @@ function createAppServer(options = {}) {
   const pixEnabled = String(pixEnv.PAGBANK_PIX_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true";
   let pixStore = options.pixStore || null;
   let pixStoreConfigError = null;
-  if (!pixStore && pixEnabled) {
+  if (!pixStore && (pixEnabled || String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true")) {
     try {
       pixStore = createConfiguredPixStore(pixEnv, { fetchImpl });
     } catch (err) {
@@ -1239,6 +1239,16 @@ function createAppServer(options = {}) {
           throw err;
         }
 
+        // Mesmo booking já pago via Pix nunca gera cobrança de cartão.
+        if (pixStore) {
+          const pixRecord = await pixStore.getByReference(pixReferenceId(bookingEventId));
+          if (pixRecord && pixRecord.status === "PAID") {
+            const err = new Error("Booking já pago via Pix.");
+            err.status = 409;
+            err.publicError = "Este agendamento já foi pago via Pix. Nenhuma cobrança de cartão foi feita.";
+            throw err;
+          }
+        }
         const snapshotPrice = Number(booking.price) > 0 ? Number(booking.price) : proc.price;
         const amountCents = calculatePixAmountCents(snapshotPrice);
         const expiresAt = new Date(expiresAtMs).toISOString();
@@ -1406,6 +1416,9 @@ function createAppServer(options = {}) {
       } catch (err) {
         return sendJson(req, res, 400, { ok: false, error: err.message || "Payload inválido." });
       }
+      if (!data || typeof data !== "object" || Array.isArray(data)) {
+        return sendJson(req, res, 400, { ok: false, error: "Payload inválido." });
+      }
       // Defesa em profundidade: dado bruto de cartão nunca é aceito,
       // logado ou repassado. Só o texto criptografado pelo PagBank.js.
       if (RAW_CARD_FIELDS.some((field) => field in data)) {
@@ -1504,6 +1517,16 @@ function createAppServer(options = {}) {
           throw err;
         }
 
+        // Mesmo booking já pago via Pix nunca gera cobrança de cartão.
+        if (pixStore) {
+          const pixRecord = await pixStore.getByReference(pixReferenceId(bookingEventId));
+          if (pixRecord && pixRecord.status === "PAID") {
+            const err = new Error("Booking já pago via Pix.");
+            err.status = 409;
+            err.publicError = "Este agendamento já foi pago via Pix. Nenhuma cobrança de cartão foi feita.";
+            throw err;
+          }
+        }
         const snapshotPrice = Number(booking.price) > 0 ? Number(booking.price) : proc.price;
         const amountCents = calculatePixAmountCents(snapshotPrice);
         const notificationUrl = String(pixEnv.PAGBANK_WEBHOOK_URL || "").trim();
