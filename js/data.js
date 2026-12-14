@@ -6,11 +6,11 @@ export const CONFIG = {
   FREEBUSY_API_URL: "https://agendamento-cilios-freebusy-72i374rkrq-rj.a.run.app",
   // Pix transparente (#57): desligado por padrão. Só ligar junto com
   // PAGBANK_PIX_TRANSPARENT_ENABLED=true e store durável no backend.
-  PIX_TRANSPARENT_ENABLED: false,
+  PIX_TRANSPARENT_ENABLED: true,
   // Cartão transparente (#58): desligado por padrão. Só ligar junto com
   // PAGBANK_CARD_TRANSPARENT_ENABLED=true e store durável no backend.
   // À vista até a decisão de parcelamento (#43/#50).
-  CARD_TRANSPARENT_ENABLED: false,
+  CARD_TRANSPARENT_ENABLED: true,
   PIX_DISCOUNT_PERCENT: 5,
   PIX_PAYMENT_WINDOW_MINUTES: 5,
   BOOKING_WINDOW_DAYS: 30,
