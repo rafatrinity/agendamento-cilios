@@ -3253,6 +3253,59 @@ img {
   font-size: 0.88rem;
 }
 
+/* Sucesso de pagamento (Pix/cartão): círculo verde com check subindo,
+   estado final estável no bottom sheet. */
+.payment-success {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 28px 18px 22px;
+  border-radius: 16px;
+  background: #e7f4ea;
+  text-align: center;
+  animation: paymentSuccessRise 450ms cubic-bezier(.2,.9,.3,1.2) both;
+}
+.payment-success-icon svg { width: 76px; height: 76px; display: block; }
+.payment-success-circle {
+  stroke: #1e9e4a;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 151;
+  stroke-dashoffset: 151;
+  animation: paymentSuccessDraw 600ms ease-out 100ms both;
+}
+.payment-success-check {
+  stroke: #1e9e4a;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 40;
+  stroke-dashoffset: 40;
+  animation: paymentSuccessDraw 350ms ease-out 550ms both;
+}
+.payment-success-title {
+  font-family: var(--serif);
+  font-size: 1.45rem;
+  line-height: 1.2;
+  color: #14532d;
+}
+.payment-success-detail { font-weight: 700; color: #1e5c33; }
+.payment-success-note { color: var(--text-muted); font-size: .9rem; max-width: 34ch; }
+@keyframes paymentSuccessRise {
+  from { opacity: 0; transform: translateY(26px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes paymentSuccessDraw {
+  to { stroke-dashoffset: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .payment-success,
+  .payment-success-circle,
+  .payment-success-check { animation: none; }
+  .payment-success-circle,
+  .payment-success-check { stroke-dashoffset: 0; }
+}
+
 /* Redesign #57: cartão de desconto na revisão + bottom sheet do Pix.
    Reaproveita a animação detailsSheetRise da página de detalhes. */
 .pix-offer {

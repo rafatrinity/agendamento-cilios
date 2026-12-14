@@ -531,6 +531,23 @@ test("Cartão transparente: bottom sheet, PagBank.js, validação e estados sem 
   assert.match(mainSource, /activeModalId === "cardSheetModal"\) closeCardSheet\(\);/);
 });
 
+test("pagamento confirmado mostra sucesso animado no sheet (Pix e cartão)", async () => {
+  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  const styleSource = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  // Polling detecta PAID e o finish pago exibe o painel de sucesso,
+  // escondendo QR/campos: estado final inequívoco, não só texto pequeno.
+  assert.match(mainSource, /function showPaymentSuccess/);
+  assert.match(mainSource, /title: "Pix recebido com sucesso"/);
+  assert.match(mainSource, /title: "Pagamento aprovado"/);
+  assert.match(mainSource, /section\.querySelector\("\.pix-qr"\)\?\.classList\.add\("hidden"\)/);
+  assert.match(mainSource, /amountFormatted: order\?\.amountFormatted/);
+  assert.match(mainSource, /amountFormatted: currentOrder\?\.amountFormatted/);
+  // Círculo/check verdes subindo, sem animação para quem reduz movimento.
+  assert.match(styleSource, /\.payment-success \{[^}]*animation: paymentSuccessRise/s);
+  assert.match(styleSource, /@keyframes paymentSuccessRise/);
+  assert.match(styleSource, /prefers-reduced-motion: reduce\) \{\s*\.payment-success,/s);
+});
+
 // --- Catálogo dinâmico (issue #67) ---
 import { applyRemoteCatalog } from "../js/data.js";
 import { fetchCatalog } from "../js/api.js";

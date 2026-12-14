@@ -517,6 +517,35 @@ function stopPixTimers() {
   pixTimers = [];
 }
 
+// Feedback visual de pagamento confirmado (Pix/cartão): substitui o
+// conteúdo do sheet por um estado final inequívoco — círculo verde com
+// check subindo (animação desativada com prefers-reduced-motion no
+// CSS), título, valor e procedimento. Sem isso, o PAID detectado pelo
+// polling mudava só um texto pequeno de status e o QR continuava na
+// tela, sem a cliente perceber que pagou.
+function showPaymentSuccess(section, { title, amountFormatted, procName }) {
+  section.querySelector(".payment-success")?.remove();
+  const success = document.createElement("div");
+  success.className = "payment-success";
+  success.setAttribute("role", "status");
+  success.innerHTML = `
+    <span class="payment-success-icon" aria-hidden="true">
+      <svg viewBox="0 0 52 52" focusable="false">
+        <circle class="payment-success-circle" cx="26" cy="26" r="24" fill="none"/>
+        <path class="payment-success-check" fill="none" d="M14 27l8 8 16-17"/>
+      </svg>
+    </span>
+    <strong class="payment-success-title"></strong>
+    <p class="payment-success-detail"></p>
+    <p class="payment-success-note">Seu horário está reservado e pago com desconto. A profissional confirmará pelo WhatsApp. 💅</p>`;
+  // textContent: valor/procedimento nunca viram HTML.
+  success.querySelector(".payment-success-title").textContent = title;
+  success.querySelector(".payment-success-detail").textContent =
+    [amountFormatted, procName].filter(Boolean).join(" · ");
+  section.prepend(success);
+  return success;
+}
+
 
 // Validação local é só UX (evita chamada desnecessária); o backend
 // continua sendo a autoridade para e-mail e CPF.
@@ -660,6 +689,20 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
     stopPixTimers();
     generateBtn.disabled = true;
     statusEl.textContent = message;
+    if (paid) {
+      // Estado final estável: some QR/campos/contagem, entra o sucesso.
+      section.querySelector(".pix-qr")?.classList.add("hidden");
+      section.querySelector(".pix-fields")?.classList.add("hidden");
+      section.querySelector(".pix-payment-note")?.classList.add("hidden");
+      section.querySelector(".pix-reserved-banner")?.classList.add("hidden");
+      generateBtn.classList.add("hidden");
+      statusEl.classList.add("hidden");
+      showPaymentSuccess(section, {
+        title: "Pix recebido com sucesso",
+        amountFormatted: order?.amountFormatted || formatBRL(discounted),
+        procName: booking.proc.name,
+      });
+    }
     if (pixSheetState) { pixSheetState.finished = true; pixSheetState.paid = paid; }
     updatePixReopenNote(paid);
   };
@@ -1067,6 +1110,18 @@ function setupCardPaymentSection(card, booking, apiResult, restoredOrder = null,
     // Após reload (sem eventId/campos) não reexibir botão que não pode
     // tentar de novo: IN_ANALYSIS que vira DECLINED só informa o estado.
     payBtn.classList.toggle("hidden", paid || !apiResult?.eventId);
+    if (paid) {
+      section.querySelector(".card-fields")?.classList.add("hidden");
+      section.querySelector(".card-type")?.classList.add("hidden");
+      section.querySelector(".pix-payment-note")?.classList.add("hidden");
+      section.querySelector(".pix-reserved-banner")?.classList.add("hidden");
+      statusEl.classList.add("hidden");
+      showPaymentSuccess(section, {
+        title: "Pagamento aprovado",
+        amountFormatted: currentOrder?.amountFormatted || formatBRL(discounted),
+        procName: booking.proc.name,
+      });
+    }
     if (cardSheetState) { cardSheetState.finished = true; cardSheetState.paid = paid; }
     updateCardReopenNote(paid);
   }
