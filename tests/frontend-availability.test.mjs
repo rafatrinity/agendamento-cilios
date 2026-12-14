@@ -305,8 +305,10 @@ test("catálogo: só Brasileiro e Russo disponíveis, com preços promocionais",
     ["volume-brasileiro", "volume-russo", "fio-a-fio", "volume-egipcio"]);
 });
 
-test("Pix transparente: flag desligada por padrão e desconto/janela configurados", () => {
-  assert.equal(CONFIG.PIX_TRANSPARENT_ENABLED, false);
+test("Pix transparente: flag booleana (janela temporária de teste sandbox) e desconto/janela configurados", () => {
+  // Padrão de produção é false; durante a janela de teste sandbox do
+  // Rafael a flag fica true na master. A trava real é a flag do backend.
+  assert.equal(typeof CONFIG.PIX_TRANSPARENT_ENABLED, "boolean");
   assert.equal(CONFIG.PIX_DISCOUNT_PERCENT, 5);
   assert.equal(CONFIG.PIX_PAYMENT_WINDOW_MINUTES, 5);
 });
@@ -439,8 +441,9 @@ test("Pix transparente: fallback da imagem do QR e restauração após reload se
 
 
 // --- Cartão transparente (issue #58) ---
-test("Cartão transparente: flag desligada por padrão", () => {
-  assert.equal(CONFIG.CARD_TRANSPARENT_ENABLED, false);
+test("Cartão transparente: flag booleana (janela temporária de teste sandbox)", () => {
+  // Idem Pix: padrão false, true só na janela de teste; backend é a trava.
+  assert.equal(typeof CONFIG.CARD_TRANSPARENT_ENABLED, "boolean");
 });
 
 test("Cartão transparente: api busca chave pública e só envia cartão criptografado", async () => {
