@@ -554,10 +554,15 @@ async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) 
     process.env.META_PROFESSIONAL_TEMPLATE_NAME || "notificacao_profissional";
   const language = process.env.META_TEMPLATE_LANGUAGE || "pt_BR";
   const clientName = collapseTemplateWhitespace(booking.clientName);
+  // Regra das duas mensagens (#86): a 1ª, no agendamento, só informa a
+  // reserva e o pagamento antecipado pendente/aguardando — nunca afirma
+  // "NÃO PAGO" como fato final, pois o pagamento ainda pode cair. A 2ª
+  // mensagem sai quando virar PAID (followUpPaidBooking), com o nome da
+  // cliente e o Calendar atualizado como pago.
   const paymentNote = booking.paymentIntent === "pix_advance"
-    ? `Pagamento: cliente clicou em pagar antecipado no Pix (5% de desconto se pagar; se não pagar, NÃO PAGO e valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
+    ? `Pagamento: reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação (5% de desconto se confirmar; se não confirmar, valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
     : booking.paymentIntent === "card_advance"
-      ? `Pagamento: cliente clicou em pagar antecipado no cartão (5% de desconto se aprovar; se recusar/não pagar, NÃO PAGO e valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
+      ? `Pagamento: reserva feita; pagamento antecipado no cartão pendente/aguardando aprovação (5% de desconto se aprovar; se não aprovar, valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
       : booking.paymentIntent === "salon"
         ? `Pagamento: no salão, valor cheio ${booking.priceFormatted}`
         : "";
@@ -992,8 +997,9 @@ function createAppServer(options = {}) {
   }
 
 
-  // Acompanhamento de pagamento confirmado: a notificação original sai
-  // na confirmação da reserva, antes do pagamento, dizendo "não pago".
+  // Acompanhamento de pagamento confirmado (#86): a 1ª notificação sai
+  // na confirmação da reserva, antes do pagamento, dizendo apenas que o
+  // pagamento antecipado está pendente/aguardando.
   // Quando Pix/cartão vira PAID (criação, polling ou webhook
   // reconfirmado), o evento do Calendar é atualizado para PAGO e a
   // profissional recebe uma segunda mensagem dizendo que foi pago com
@@ -1019,6 +1025,9 @@ function createAppServer(options = {}) {
     const description = String(event.description || "");
     const clientMatch = /Cliente:\s*(.+)/.exec(description);
     const procMatch = /Procedimento:\s*(.+?)\s*\(/.exec(description);
+    // Fallback do nome da cliente (#86: a 2ª mensagem identifica pelo
+    // nome): o summary do evento é "<procedimento> - <cliente>".
+    const summaryMatch = /^(.+?)\s+-\s+(.+)$/.exec(String(event.summary || "").trim());
     const startMs = Date.parse(event.start?.dateTime || "");
     let dateIso = null;
     let time = null;
@@ -1032,8 +1041,10 @@ function createAppServer(options = {}) {
       time = `${values.hour}:${values.minute}`;
     }
     const info = {
-      clientName: clientMatch ? clientMatch[1].trim() : null,
-      procName: procMatch ? procMatch[1].trim() : null,
+      clientName: clientMatch ? clientMatch[1].trim()
+        : (summaryMatch ? summaryMatch[2].trim() : null),
+      procName: procMatch ? procMatch[1].trim()
+        : (summaryMatch ? summaryMatch[1].trim() : null),
       dateIso,
       time,
     };
@@ -1133,8 +1144,16 @@ function createAppServer(options = {}) {
   async function followUpPaidBooking(record, method, store) {
     if (!record || record.status !== "PAID" || !record.bookingEventId || !store) return;
     if (typeof options.paidFollowUpFn === "function") {
+      // Mesmo dedupe durável do caminho real: sem isso, a reconciliação
+      // repetiria o follow-up de um PAID já avisado a cada varredura.
       try {
+        const fresh = (await store.getByReference(record.referenceId)) || record;
+        if (fresh.paidFollowUpSentAt) return;
         await options.paidFollowUpFn(record, method);
+        await store.update(record.referenceId, {
+          paidFollowUpSentAt: new Date(nowFn()).toISOString(),
+          updatedAt: new Date(nowFn()).toISOString(),
+        }).catch(() => {});
       } catch (err) {
         console.error("Erro no acompanhamento de pagamento:", err && err.message ? err.message : err);
         void alerter.report("paid_notification_failed", { component: method });
@@ -1221,10 +1240,38 @@ function createAppServer(options = {}) {
     : PAYMENT_RECONCILE_WINDOW_MS;
   let reconcileInFlight = null;
 
+  // Órfão pendente há mais que a janela: depois da última reconfirmação
+  // na API ele sai do status pendente (EXPIRED local), senão registros
+  // velhos saturam o limite do listByStatus para sempre e pedidos novos
+  // nunca são varridos. EXPIRED local não cancela cobrança nem reserva:
+  // se um webhook/polling tardio trouxer PAID, sync + follow-up rodam
+  // normalmente a partir desse estado.
+  const RECONCILE_ORPHAN_MAX_ERRORS = 3;
+  // PAID já avisados acumulam para sempre; a busca de retry varre uma
+  // janela maior e prioriza os mais recentes, para um follow-up que
+  // falhou não ficar escondido atrás de PAIDs antigos já enviados.
+  const RECONCILE_PAID_FETCH_LIMIT = 500;
+
+  async function expireOrphanRecord(record, method, store) {
+    const paymentState = method === "card"
+      ? cardPaymentState("EXPIRED") : pixPaymentState("EXPIRED");
+    const updated = await store.update(record.referenceId, {
+      status: "EXPIRED",
+      paymentState,
+      reconcileOrphanedAt: new Date(nowFn()).toISOString(),
+      updatedAt: new Date(nowFn()).toISOString(),
+    });
+    return updated || { ...record, status: "EXPIRED", paymentState };
+  }
+
   async function reconcileMethod({ method, store, statuses, getFn, sanitize, sync }) {
-    const counts = { checked: 0, updated: 0, paid: 0, expired: 0, errors: 0, skipped: 0 };
+    const counts = {
+      checked: 0, updated: 0, paid: 0, expired: 0, errors: 0, skipped: 0,
+      followUpRetried: 0,
+    };
     if (!store || typeof store.listByStatus !== "function") return counts;
     const seen = new Set();
+    const now = nowFn();
     for (const status of statuses) {
       let records;
       try {
@@ -1238,15 +1285,49 @@ function createAppServer(options = {}) {
         void alerter.report("payment_reconcile_failed", { component: method, status: err.status });
         continue;
       }
-      for (const record of Array.isArray(records) ? records : []) {
+      // Recentes primeiro: mesmo com órfãos velhos na mesma página do
+      // listByStatus, quem ainda está na janela é reconfirmado antes.
+      const ordered = (Array.isArray(records) ? records : []).slice().sort((a, b) => {
+        const aMs = Date.parse(a?.createdAt || "");
+        const bMs = Date.parse(b?.createdAt || "");
+        const aRecent = Number.isFinite(aMs) && now - aMs <= reconcileWindowMs ? 0 : 1;
+        const bRecent = Number.isFinite(bMs) && now - bMs <= reconcileWindowMs ? 0 : 1;
+        if (aRecent !== bRecent) return aRecent - bRecent;
+        return (Number.isFinite(bMs) ? bMs : 0) - (Number.isFinite(aMs) ? aMs : 0);
+      });
+      for (const record of ordered) {
         if (record && record.referenceId && seen.has(record.referenceId)) continue;
         if (record && record.referenceId) seen.add(record.referenceId);
-        const createdAtMs = Date.parse(record.createdAt || "");
-        const now = nowFn();
-        if (!record.referenceId || !ORDER_ID_PATTERN.test(record.orderId || "")
+        const createdAtMs = Date.parse(record?.createdAt || "");
+        const isOrphanAge = Number.isFinite(createdAtMs)
+          && now - createdAtMs > reconcileWindowMs;
+        if (!record?.referenceId || !ORDER_ID_PATTERN.test(record.orderId || "")
           || !Number.isFinite(createdAtMs)
-          || now - createdAtMs > reconcileWindowMs
           || createdAtMs - now > 60 * 60_000) {
+          // Registro que nunca poderá ser reconfirmado (sem referência/
+          // pedido/data válidos) também satura a varredura: com
+          // referência, marca EXPIRED local; sem, só pula. Data futura
+          // além da tolerância é relógio, não órfão: só pula.
+          const futureDated = Number.isFinite(createdAtMs)
+            && createdAtMs - now > 60 * 60_000;
+          if (record?.referenceId && !futureDated) {
+            try {
+              await expireOrphanRecord(record, method, store);
+              counts.updated += 1;
+              counts.expired += 1;
+              continue;
+            } catch (err) {
+              counts.errors += 1;
+              console.error(
+                `Erro ao expirar órfão de reconciliação (${method}):`,
+                err && err.message ? err.message : err
+              );
+              void alerter.report("payment_reconcile_failed", {
+                component: method, status: err && err.status,
+              });
+              continue;
+            }
+          }
           counts.skipped += 1;
           continue;
         }
@@ -1257,7 +1338,14 @@ function createAppServer(options = {}) {
             || (sanitized.referenceId && sanitized.referenceId !== record.referenceId)) {
             throw new Error("Resposta de reconciliação divergente do pedido registrado.");
           }
-          const synced = await sync(record, sanitized);
+          let synced = await sync(record, sanitized);
+          if (isOrphanAge && synced
+            && ["WAITING", "IN_ANALYSIS"].includes(synced.status)) {
+            // Última reconfirmação feita e segue pendente após a janela:
+            // expira local para liberar a varredura (ver comentário do
+            // órfão acima; PAID tardio continua recuperável).
+            synced = await expireOrphanRecord(synced, method, store);
+          }
           if (synced && synced.status !== record.status) {
             counts.updated += 1;
             if (synced.status === "PAID") counts.paid += 1;
@@ -1274,8 +1362,67 @@ function createAppServer(options = {}) {
             component: method,
             status: err && err.status,
           });
+          if (isOrphanAge) {
+            // Órfão cuja reconfirmação sempre falha (ex.: pedido some da
+            // API) também precisa sair da frente: conta as falhas e,
+            // no teto, expira local. Dentro da janela, erro nunca expira.
+            const errorCount = (Number(record.reconcileErrorCount) || 0) + 1;
+            try {
+              if (errorCount >= RECONCILE_ORPHAN_MAX_ERRORS) {
+                await expireOrphanRecord(record, method, store);
+                counts.updated += 1;
+                counts.expired += 1;
+              } else {
+                await store.update(record.referenceId, {
+                  reconcileErrorCount: errorCount,
+                  updatedAt: new Date(nowFn()).toISOString(),
+                });
+              }
+            } catch { /* próxima varredura tenta de novo */ }
+          }
         }
       }
+    }
+    // Retry do follow-up de PAID (#86): se a 2ª mensagem WhatsApp (e o
+    // Calendar pago) falharam na confirmação, o registro fica PAID sem
+    // paidFollowUpSentAt e nenhuma varredura de pendentes o alcança.
+    // Aqui ele é tentado de novo, respeitando o dedupe durável
+    // (paidFollowUpSentAt/claim dentro de followUpPaidBooking): já
+    // enviado nunca repete. Janela pela última atualização (quando
+    // virou PAID) ou criação, para não insistir para sempre.
+    try {
+      const paidRecords = await store.listByStatus(
+        "PAID", Math.max(reconcileLimitPerStatus, RECONCILE_PAID_FETCH_LIMIT)
+      );
+      const retryable = (Array.isArray(paidRecords) ? paidRecords : [])
+        .filter((record) => {
+          if (!record?.referenceId || !record.bookingEventId) return false;
+          // Quem virou PAID nesta mesma varredura já teve o follow-up
+          // tentado agora; retry é para a próxima, sem risco de duplicar
+          // numa falha ambígua de envio.
+          if (seen.has(record.referenceId)) return false;
+          if (record.paidFollowUpSentAt) return false;
+          const referenceMs = Date.parse(record.updatedAt || record.createdAt || "");
+          return Number.isFinite(referenceMs)
+            && now - referenceMs <= reconcileWindowMs
+            && referenceMs - now <= 60 * 60_000;
+        })
+        .sort((a, b) => Date.parse(b.updatedAt || b.createdAt || "")
+          - Date.parse(a.updatedAt || a.createdAt || ""))
+        .slice(0, reconcileLimitPerStatus);
+      for (const record of retryable) {
+        counts.followUpRetried += 1;
+        await followUpPaidBooking(record, method, store);
+      }
+    } catch (err) {
+      counts.errors += 1;
+      console.error(
+        `Erro ao listar PAID para retry de follow-up (${method}):`,
+        err && err.message ? err.message : err
+      );
+      void alerter.report("payment_reconcile_failed", {
+        component: method, status: err && err.status,
+      });
     }
     return counts;
   }
@@ -1302,7 +1449,10 @@ function createAppServer(options = {}) {
           sanitize: sanitizeCardOrder,
           sync: syncCardRecordStatus,
         });
-        const totals = { checked: 0, updated: 0, paid: 0, expired: 0, errors: 0, skipped: 0 };
+        const totals = {
+          checked: 0, updated: 0, paid: 0, expired: 0, errors: 0, skipped: 0,
+          followUpRetried: 0,
+        };
         for (const counts of [pix, card]) {
           for (const key of Object.keys(totals)) totals[key] += counts[key];
         }
@@ -2212,9 +2362,9 @@ Cliente: ${booking.clientName}
 WhatsApp: ${booking.clientPhone}
 Valor: ${booking.priceFormatted}
 Pagamento: ${booking.paymentIntent === "pix_advance"
-                ? `cliente clicou em pagar antecipado no Pix — aguardando pagamento com 5% de desconto; se não pagar, agendamento NÃO PAGO pelo valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
+                ? `reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação com 5% de desconto; se não confirmar, valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
                 : booking.paymentIntent === "card_advance"
-                  ? `cliente clicou em pagar antecipado no cartão — aguardando aprovação com 5% de desconto; se recusar/não pagar, agendamento NÃO PAGO pelo valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
+                  ? `reserva feita; pagamento antecipado no cartão pendente/aguardando aprovação com 5% de desconto; se não aprovar, valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
                   : booking.paymentIntent === "salon"
                   ? `no salão, valor cheio ${booking.priceFormatted}`
                   : "não informado"}

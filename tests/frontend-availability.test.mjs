@@ -606,6 +606,16 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
   // Nota de não pago mantém botão de verificar (não some ao expirar).
   assert.match(mainSource, /button\.textContent = "Verificar se o Pix foi pago"/);
 
+  // Restauração reflete o status atualizado na UI: PAID salvo mostra
+  // sucesso de imediato sem QR/fetch; consulta vencida atualiza todos
+  // os textos e guarda a sessão como EXPIRED; WAITING no polling
+  // atualiza a sessão salva com status/expiração frescos.
+  assert.match(restoreBlock, /saved\.status === "PAID"[\s\S]*showPaymentSuccess\(card/);
+  assert.match(restoreBlock, /statusText\.textContent =[\s\S]*já foi confirmado/);
+  assert.match(restoreBlock, /savePixSession\(\{[\s\S]*status: "EXPIRED"/);
+  assert.match(restoreBlock, /\["DECLINED", "CANCELED"\]\.includes\(updated\.status\)/);
+  assert.match(pollBlock, /savePixSession\(order, booking\);[\s\S]*showOrderQr\(order\)/);
+
   // Cartão: mesmo cuidado mínimo ao restaurar IN_ANALYSIS.
   assert.match(mainSource, /Consultando o status do pagamento com cartão…/);
 });

@@ -646,6 +646,25 @@ function restorePixPaymentSection() {
   card.querySelector(".pix-restored-proc").textContent = saved.procName || "Seu agendamento";
   const booking = { proc: { name: saved.procName, price: Number(saved.procPrice) || 0 } };
   addPixReopenNote(card, booking, {}, saved);
+  if (saved.status === "PAID") {
+    // PAID é estado final: restaura direto o sucesso, sem QR e sem
+    // depender de nova consulta (que poderia falhar e deixar a UI
+    // dizendo "verificando" para um pagamento já confirmado).
+    clearPixSession();
+    card.querySelector(".booking-notification-status").textContent =
+      "Seu horário está reservado e o pagamento Pix com desconto já foi confirmado.";
+    const noteText = card.querySelector(".pix-reopen-text");
+    if (noteText) {
+      noteText.textContent = "Pagamento Pix confirmado com desconto ✓ Seu horário está reservado.";
+    }
+    card.querySelector("#pixReopenBtn")?.classList.add("hidden");
+    showPaymentSuccess(card, {
+      title: "Pix recebido com sucesso",
+      amountFormatted: saved.amountFormatted || "",
+      procName: saved.procName,
+    });
+    return;
+  }
   const expiresAtMs = Date.parse(saved.expiresAt || "");
   if (Number.isFinite(expiresAtMs) && expiresAtMs > Date.now()) {
     // Dentro do prazo: o sheet consulta o status antes de mostrar o QR.
@@ -664,8 +683,13 @@ function restorePixPaymentSection() {
   if (reopenBtn) reopenBtn.textContent = "Verificar se o Pix foi pago";
   fetchPixOrderStatus(saved.orderId)
     .then((updated) => {
+      const statusText = card.querySelector(".booking-notification-status");
       if (updated.status === "PAID") {
         clearPixSession();
+        if (statusText) {
+          statusText.textContent =
+            "Seu horário está reservado e o pagamento Pix com desconto já foi confirmado.";
+        }
         if (noteText) {
           noteText.textContent = "Pagamento Pix confirmado com desconto ✓ Seu horário está reservado.";
         }
@@ -676,6 +700,29 @@ function restorePixPaymentSection() {
           procName: saved.procName,
         });
         return;
+      }
+      if (["DECLINED", "CANCELED"].includes(updated.status)) {
+        // Estado final sem pagamento: sessão sai, botão de verificar some.
+        clearPixSession();
+        reopenBtn?.classList.add("hidden");
+      } else {
+        // EXPIRED (ou WAITING já vencido): guarda a sessão atualizada
+        // como EXPIRED para reabrir/reload refletirem o mesmo estado,
+        // mantendo o botão de verificar dentro da graça.
+        savePixSession({
+          ...saved,
+          ...updated,
+          status: "EXPIRED",
+          qrCodeText: updated.qrCodeText || saved.qrCodeText || "",
+          qrCodeImageUrl: updated.qrCodeImageUrl || saved.qrCodeImageUrl || "",
+          amountFormatted: updated.amountFormatted || saved.amountFormatted || "",
+          expiresAt: updated.expiresAt || saved.expiresAt || "",
+        }, booking);
+        if (reopenBtn) reopenBtn.textContent = "Verificar se o Pix foi pago";
+      }
+      if (statusText) {
+        statusText.textContent =
+          "Seu horário está reservado. O Pix com desconto expirou sem confirmação; pague normalmente no salão ou verifique de novo abaixo.";
       }
       if (noteText) {
         noteText.textContent = "Pix não pago — seu agendamento continua reservado pelo valor cheio e a profissional confirmará pelo WhatsApp.";
@@ -821,6 +868,9 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
         } else if (updated.status === "EXPIRED" || locallyExpired) {
           finish("O Pix expirou sem pagamento e ficou como não pago. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.", false, { keepSession: true });
         } else {
+          // Sessão salva acompanha o status/expiração frescos, para um
+          // reload restaurar o estado atual e não o da geração.
+          savePixSession(order, booking);
           // Só mostra o QR depois de confirmar que segue WAITING e
           // dentro do prazo (restauração/reabertura inclusas).
           showOrderQr(order);
