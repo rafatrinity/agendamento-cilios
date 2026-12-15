@@ -13,13 +13,22 @@ exige três chaves simultâneas no backend, todas desligadas por padrão.
 | Token | `PAGBANK_ACCESS_TOKEN` (Secret Manager `pagbank-sandbox-token`) | `PAGBANK_PRODUCTION_ACCESS_TOKEN` (secret separado, ex.: `pagbank-production-token`) |
 | URL base | `https://sandbox.api.pagseguro.com` | `https://api.pagseguro.com` |
 | Flags de método | `PAGBANK_PIX_TRANSPARENT_ENABLED` / `PAGBANK_CARD_TRANSPARENT_ENABLED` | idem, desligadas por padrão |
+| Coleções Firestore | `pix_orders` / `card_orders` | `pix_orders_production` / `card_orders_production` (padrão por ambiente) |
 
 Sem qualquer chave, o cliente fica desconfigurado e as rotas de cobrança
 respondem como não habilitadas. Token de produção igual ao de sandbox é
 recusado (credencial trocada). Rotas canônicas: `/pagbank/status`,
 `/pagbank/webhook`, `/pagbank/pix/orders`, `/pagbank/card/orders`,
-`/pagbank/card/public-key` (prefixo antigo `/pagbank/sandbox/...` segue
-aceito como alias). Webhook em produção exige `x-authenticity-token`
+`/pagbank/card/public-key`. O prefixo antigo `/pagbank/sandbox/...` só é
+aceito como alias no próprio sandbox; em produção responde 404.
+As coleções Firestore de pagamento são distintas por ambiente por padrão
+(ver tabela) e cada registro grava o campo `environment`; os overrides
+`FIRESTORE_PIX_COLLECTION`/`FIRESTORE_CARD_COLLECTION` continuam
+existindo, mas em produção nunca devem apontar para as coleções do
+sandbox. Ao trocar de ambiente, a reconciliação passa a varrer só a
+coleção do ambiente ativo — resolver pedidos pendentes do sandbox antes
+da troca. Logs identificam o ambiente (`PagBank (production)`), sem
+"Sandbox" fixo. Webhook em produção exige `x-authenticity-token`
 válido; a tolerância a assinatura ausente vale só no sandbox. A chave
 pública do cartão vem da conta do ambiente ativo (`GET /public-keys/card`),
 então produção usa automaticamente a chave de produção.
@@ -44,6 +53,9 @@ então produção usa automaticamente a chave de produção.
        (notification_urls dos pedidos; conferir também no painel, se houver).
 3. [ ] Janela de teste: `PAGBANK_ENVIRONMENT=production`,
        `PAGBANK_PRODUCTION_ENABLED=true`, só a flag do método em teste.
+       Conferir que `FIRESTORE_PIX_COLLECTION`/`FIRESTORE_CARD_COLLECTION`
+       não estão setadas para as coleções do sandbox (sem override, o
+       padrão de produção já é `*_production`).
 4. [ ] `GET /pagbank/status` → `environment: production`, `authenticated: true`
        (leitura inofensiva, sem cobrança).
 5. [ ] Teste real mínimo autorizado: Pix R$ 1,00 (ou mínimo técnico) pago

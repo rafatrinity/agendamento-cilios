@@ -805,6 +805,7 @@ function createAppServer(options = {}) {
   // ambiente (ex.: production sem PAGBANK_PRODUCTION_ENABLED/token
   // separado) não habilita cobrança. Funções injetadas em teste contam
   // como config válida.
+  const pagbankEnvironment = getPagBankConfig(pixEnv).environment;
   const pagbankConfigured = getPagBankConfig(pixEnv).configured
     || Boolean(options.pagbankPixCreateFn || options.pagbankCardCreateFn);
   const pixEnabled = pagbankConfigured
@@ -1484,8 +1485,13 @@ function createAppServer(options = {}) {
 
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
     // Rotas PagBank sem "sandbox" no caminho são as canônicas (#51 Etapa
-    // B); o prefixo antigo continua aceito como alias para não quebrar
-    // webhook/frontend já configurados. O ambiente real vem da config.
+    // B); o prefixo antigo só é aceito como alias no próprio sandbox
+    // (revisão Gemini): em produção ele responde 404, para nenhuma rota
+    // de cobrança real viver sob um caminho "sandbox". O ambiente real
+    // vem da config, nunca do caminho.
+    if (url.pathname.startsWith("/pagbank/sandbox/") && pagbankEnvironment !== "sandbox") {
+      return sendJson(req, res, 404, { ok: false, error: "Rota não encontrada." });
+    }
     const pathname = url.pathname.replace(/^\/pagbank\/sandbox\//, "/pagbank/");
     const clientIp = getClientIp(req);
 
@@ -1498,7 +1504,7 @@ function createAppServer(options = {}) {
       }
 
       // Diagnóstico sanitizado da Etapa A da issue #51: confirma que o
-      // segredo foi injetado e que a autenticação Sandbox funciona.
+      // segredo foi injetado e que a autenticação do ambiente funciona.
       // Nunca retorna o token nem cria cobrança.
       try {
         const now = nowFn();
@@ -1515,7 +1521,7 @@ function createAppServer(options = {}) {
       } catch (err) {
         pagbankStatusCache = null;
         const config = getPagBankConfig(options.pagbankEnv || process.env);
-        console.error("Erro ao verificar PagBank Sandbox:", err && err.message ? err.message : err);
+        console.error(`Erro ao verificar PagBank (${pagbankEnvironment}):`, err && err.message ? err.message : err);
         return sendJson(req, res, 502, {
           ok: false,
           pagbank: {
@@ -1574,8 +1580,8 @@ function createAppServer(options = {}) {
         || (config.environment === "production" && authenticity !== "valid")
         || (authenticity === "absent" && !(summary.id && summary.id.startsWith("ORDE_")))) {
         console.warn(
-          "Webhook PagBank Sandbox recusado:",
-          JSON.stringify({ authenticity, notification: summary })
+          `Webhook PagBank (${config.environment}) recusado:`,
+          JSON.stringify({ environment: config.environment, authenticity, notification: summary })
         );
         return sendJson(req, res, 401, { ok: false, error: "Autenticidade inválida." });
       }
@@ -1589,7 +1595,7 @@ function createAppServer(options = {}) {
         if (now - seenAt > PAGBANK_WEBHOOK_DEDUPE_TTL_MS) pagbankWebhookSeen.delete(key);
       }
       if (authenticity === "valid" && pagbankWebhookSeen.has(dedupeKey)) {
-        console.log("Webhook PagBank Sandbox duplicado ignorado:", JSON.stringify(summary));
+        console.log(`Webhook PagBank (${config.environment}) duplicado ignorado:`, JSON.stringify({ environment: config.environment, notification: summary }));
         return sendJson(req, res, 200, { ok: true, duplicate: true, id: summary.id });
       }
 
@@ -1599,7 +1605,7 @@ function createAppServer(options = {}) {
           verified = summarizePagBankWebhook(await pagbankWebhookOrderFn(summary.id));
         } catch (err) {
           console.error(
-            "Erro ao reconfirmar pedido do webhook PagBank Sandbox:",
+            `Erro ao reconfirmar pedido do webhook PagBank (${config.environment}):`,
             err && err.message ? err.message : err
           );
           void alerter.report("pagbank_webhook_failed", { component: "reconfirm" });
@@ -1611,13 +1617,13 @@ function createAppServer(options = {}) {
       }
       if (authenticity === "absent" && (!verified || verified.id !== summary.id)) {
         console.warn(
-          "Webhook PagBank Sandbox sem assinatura não confirmado na API:",
-          JSON.stringify({ authenticity, notification: summary })
+          `Webhook PagBank (${config.environment}) sem assinatura não confirmado na API:`,
+          JSON.stringify({ environment: config.environment, authenticity, notification: summary })
         );
         return sendJson(req, res, 401, { ok: false, error: "Autenticidade inválida." });
       }
       if (pagbankWebhookSeen.has(dedupeKey)) {
-        console.log("Webhook PagBank Sandbox duplicado ignorado:", JSON.stringify(summary));
+        console.log(`Webhook PagBank (${config.environment}) duplicado ignorado:`, JSON.stringify({ environment: config.environment, notification: summary }));
         return sendJson(req, res, 200, { ok: true, duplicate: true, id: summary.id });
       }
       pagbankWebhookSeen.set(dedupeKey, now);
@@ -1662,8 +1668,8 @@ function createAppServer(options = {}) {
         }
       }
       console.log(
-        "Webhook PagBank Sandbox processado:",
-        JSON.stringify({ authenticity, notification: summary, verified })
+        `Webhook PagBank (${config.environment}) processado:`,
+        JSON.stringify({ environment: config.environment, authenticity, notification: summary, verified })
       );
       return sendJson(req, res, 200, {
         ok: true,
@@ -1793,6 +1799,7 @@ function createAppServer(options = {}) {
         }
         const record = {
           referenceId,
+          environment: pagbankEnvironment,
           bookingEventId,
           procId: proc.id,
           orderId: sanitized.orderId,
@@ -1823,7 +1830,7 @@ function createAppServer(options = {}) {
         });
       } catch (err) {
         // Nunca logar CPF, e-mail ou copia-e-cola; só a mensagem sanitizada.
-        console.error("Erro ao criar pedido Pix Sandbox:", err && err.message ? err.message : err);
+        console.error(`Erro ao criar pedido Pix (${pagbankEnvironment}):`, err && err.message ? err.message : err);
         if (!err.status || err.status >= 500) {
           void alerter.report("pix_create_failed", { status: err.status });
         }
@@ -1886,7 +1893,7 @@ function createAppServer(options = {}) {
           order: publicPixOrder({ ...sanitized, status }),
         });
       } catch (err) {
-        console.error("Erro ao consultar pedido Pix Sandbox:", err && err.message ? err.message : err);
+        console.error(`Erro ao consultar pedido Pix (${pagbankEnvironment}):`, err && err.message ? err.message : err);
         return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do Pix." });
       }
     }
@@ -2074,6 +2081,7 @@ function createAppServer(options = {}) {
         }
         const record = {
           referenceId,
+          environment: pagbankEnvironment,
           bookingEventId,
           procId: proc.id,
           orderId: sanitized.orderId,
@@ -2105,7 +2113,7 @@ function createAppServer(options = {}) {
         });
       } catch (err) {
         // Nunca logar cartão criptografado, CPF ou e-mail.
-        console.error("Erro ao criar pedido de cartão Sandbox:", err && err.message ? err.message : err);
+        console.error(`Erro ao criar pedido de cartão (${pagbankEnvironment}):`, err && err.message ? err.message : err);
         if (!err.status || err.status >= 500) {
           void alerter.report("card_create_failed", { status: err.status });
         }
@@ -2159,7 +2167,7 @@ function createAppServer(options = {}) {
         }
         return sendJson(req, res, 200, { ok: true, order: publicCardOrder(sanitized) });
       } catch (err) {
-        console.error("Erro ao consultar pedido de cartão Sandbox:", err && err.message ? err.message : err);
+        console.error(`Erro ao consultar pedido de cartão (${pagbankEnvironment}):`, err && err.message ? err.message : err);
         return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do cartão." });
       }
     }

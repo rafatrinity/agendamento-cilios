@@ -151,6 +151,7 @@ function createFirestorePixStore(options = {}) {
 
   const store = {
     kind: "firestore",
+    collection,
     async getByReference(referenceId) {
       const { ok, status, payload } = await request(docPath(referenceId));
       if (status === 404) return null;
@@ -235,6 +236,23 @@ function createFirestorePixStore(options = {}) {
   return store;
 }
 
+// Coleções separadas por ambiente (#51 Etapa B, revisão Gemini): o
+// padrão de produção é distinto do sandbox para um pedido de teste
+// nunca se misturar ao ledger real (nem a reconciliação de produção
+// varrer pedidos sandbox). FIRESTORE_PIX_COLLECTION /
+// FIRESTORE_CARD_COLLECTION explícitas continuam valendo como override,
+// mas em produção devem apontar para coleções próprias, nunca para as
+// do sandbox (pix_orders/card_orders).
+function paymentCollectionName(env = process.env, kind = "pix") {
+  const production = String(env.PAGBANK_ENVIRONMENT || "sandbox").trim().toLowerCase() === "production";
+  if (kind === "card") {
+    return String(env.FIRESTORE_CARD_COLLECTION || "").trim()
+      || (production ? "card_orders_production" : "card_orders");
+  }
+  return String(env.FIRESTORE_PIX_COLLECTION || "").trim()
+    || (production ? "pix_orders_production" : "pix_orders");
+}
+
 // Retorna a store durável configurada ou null quando nenhuma foi
 // configurada. Memória nunca é escolhida implicitamente aqui: quem chama
 // decide (testes injetam a store de memória explicitamente).
@@ -245,7 +263,7 @@ function createConfiguredPixStore(env = process.env, options = {}) {
     // FIRESTORE_PROJECT_ID explícito é o caminho suportado; o fallback
     // para GOOGLE_CLOUD_PROJECT só ajuda se ela for setada manualmente.
     projectId: env.FIRESTORE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT,
-    collection: env.FIRESTORE_PIX_COLLECTION || "pix_orders",
+    collection: paymentCollectionName(env, "pix"),
     fetchImpl: options.fetchImpl,
     tokenFn: options.tokenFn,
     timeoutMs: options.timeoutMs,
@@ -261,7 +279,7 @@ function createConfiguredCardStore(env = process.env, options = {}) {
   if (mode !== "firestore") return null;
   return createFirestorePixStore({
     projectId: env.FIRESTORE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT,
-    collection: env.FIRESTORE_CARD_COLLECTION || "card_orders",
+    collection: paymentCollectionName(env, "card"),
     fetchImpl: options.fetchImpl,
     tokenFn: options.tokenFn,
     timeoutMs: options.timeoutMs,
@@ -269,6 +287,7 @@ function createConfiguredCardStore(env = process.env, options = {}) {
 }
 
 module.exports = {
+  paymentCollectionName,
   createConfiguredCardStore,
   createConfiguredPixStore,
   createFirestorePixStore,
