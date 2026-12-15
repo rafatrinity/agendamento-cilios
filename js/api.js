@@ -100,7 +100,7 @@ export async function createPixOrder(payload) {
   const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
   let res;
   try {
-    res = await fetch(`${base}/pagbank/sandbox/pix/orders`, {
+    res = await fetch(`${base}/pagbank/pix/orders`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -122,7 +122,7 @@ export async function fetchPixOrderStatus(orderId) {
   const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
   let res;
   try {
-    res = await fetch(`${base}/pagbank/sandbox/pix/orders/${encodeURIComponent(orderId)}`);
+    res = await fetch(`${base}/pagbank/pix/orders/${encodeURIComponent(orderId)}`);
   } catch {
     throw new Error("Não foi possível consultar o status do pagamento Pix.");
   }
@@ -143,7 +143,7 @@ export async function fetchCardPublicKey() {
   const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
   let res;
   try {
-    res = await fetch(`${base}/pagbank/sandbox/card/public-key`);
+    res = await fetch(`${base}/pagbank/card/public-key`);
   } catch {
     throw new Error("Não foi possível conectar ao serviço de pagamento. Sua reserva segue válida.");
   }
@@ -161,7 +161,7 @@ export async function createCardOrder(payload) {
   const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
   let res;
   try {
-    res = await fetch(`${base}/pagbank/sandbox/card/orders`, {
+    res = await fetch(`${base}/pagbank/card/orders`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -183,7 +183,7 @@ export async function fetchCardOrderStatus(orderId) {
   const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
   let res;
   try {
-    res = await fetch(`${base}/pagbank/sandbox/card/orders/${encodeURIComponent(orderId)}`);
+    res = await fetch(`${base}/pagbank/card/orders/${encodeURIComponent(orderId)}`);
   } catch {
     throw new Error("Não foi possível consultar o status do cartão.");
   }
