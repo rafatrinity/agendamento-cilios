@@ -801,7 +801,15 @@ function createAppServer(options = {}) {
   // exige store durável configurada (Firestore) ou injetada nos testes;
   // memória do Cloud Run nunca vira ledger financeiro por acidente.
   const pixEnv = options.pagbankEnv || process.env;
-  const pixEnabled = String(pixEnv.PAGBANK_PIX_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true";
+  // Fail-closed (#51 Etapa B): flag ligada sem config PagBank válida do
+  // ambiente (ex.: production sem PAGBANK_PRODUCTION_ENABLED/token
+  // separado) não habilita cobrança. Funções injetadas em teste contam
+  // como config válida.
+  const pagbankEnvironment = getPagBankConfig(pixEnv).environment;
+  const pagbankConfigured = getPagBankConfig(pixEnv).configured
+    || Boolean(options.pagbankPixCreateFn || options.pagbankCardCreateFn);
+  const pixEnabled = pagbankConfigured
+    && String(pixEnv.PAGBANK_PIX_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true";
   // Reconciliação interna (POST /internal/reconcile-payments): segredo
   // próprio, fail-closed sem ele. Com o segredo configurado as stores
   // são criadas mesmo com as flags de pagamento desligadas, para um
@@ -839,7 +847,8 @@ function createAppServer(options = {}) {
   // Cartão transparente (#58): flag própria, desligada por padrão,
   // store durável própria. Chave pública é buscada no PagBank com o
   // token do servidor e cacheada; ela é pública por desenho.
-  const cardEnabled = String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true";
+  const cardEnabled = pagbankConfigured
+    && String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true";
   let cardStore = options.cardStore || null;
   let cardStoreConfigError = null;
   if (!cardStore && (cardEnabled || reconcileConfigured)) {
@@ -1475,9 +1484,18 @@ function createAppServer(options = {}) {
     }
 
     const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+    // Rotas PagBank sem "sandbox" no caminho são as canônicas (#51 Etapa
+    // B); o prefixo antigo só é aceito como alias no próprio sandbox
+    // (revisão Gemini): em produção ele responde 404, para nenhuma rota
+    // de cobrança real viver sob um caminho "sandbox". O ambiente real
+    // vem da config, nunca do caminho.
+    if (url.pathname.startsWith("/pagbank/sandbox/") && pagbankEnvironment !== "sandbox") {
+      return sendJson(req, res, 404, { ok: false, error: "Rota não encontrada." });
+    }
+    const pathname = url.pathname.replace(/^\/pagbank\/sandbox\//, "/pagbank/");
     const clientIp = getClientIp(req);
 
-    if (req.method === "GET" && url.pathname === "/pagbank/sandbox/status") {
+    if (req.method === "GET" && pathname === "/pagbank/status") {
       const limit = pagbankStatusLimiter(clientIp, nowFn());
       if (!limit.allowed) {
         return sendJson(req, res, 429, { error: "Muitas consultas em sequência. Aguarde alguns instantes." }, {
@@ -1486,7 +1504,7 @@ function createAppServer(options = {}) {
       }
 
       // Diagnóstico sanitizado da Etapa A da issue #51: confirma que o
-      // segredo foi injetado e que a autenticação Sandbox funciona.
+      // segredo foi injetado e que a autenticação do ambiente funciona.
       // Nunca retorna o token nem cria cobrança.
       try {
         const now = nowFn();
@@ -1503,7 +1521,7 @@ function createAppServer(options = {}) {
       } catch (err) {
         pagbankStatusCache = null;
         const config = getPagBankConfig(options.pagbankEnv || process.env);
-        console.error("Erro ao verificar PagBank Sandbox:", err && err.message ? err.message : err);
+        console.error(`Erro ao verificar PagBank (${pagbankEnvironment}):`, err && err.message ? err.message : err);
         return sendJson(req, res, 502, {
           ok: false,
           pagbank: {
@@ -1511,12 +1529,12 @@ function createAppServer(options = {}) {
             environment: config.environment,
             authenticated: false,
           },
-          error: "Não foi possível verificar a autenticação PagBank Sandbox.",
+          error: "Não foi possível verificar a autenticação PagBank.",
         });
       }
     }
 
-    if (req.method === "POST" && url.pathname === "/pagbank/sandbox/webhook") {
+    if (req.method === "POST" && pathname === "/pagbank/webhook") {
       const limit = pagbankWebhookLimiter(clientIp, nowFn());
       if (!limit.allowed) {
         return sendJson(req, res, 429, { error: "Muitas notificações em sequência." }, {
@@ -1531,7 +1549,7 @@ function createAppServer(options = {}) {
       const pagbankEnv = options.pagbankEnv || process.env;
       const config = getPagBankConfig(pagbankEnv);
       if (!config.configured) {
-        return sendJson(req, res, 503, { ok: false, error: "PagBank Sandbox não configurado." });
+        return sendJson(req, res, 503, { ok: false, error: "PagBank não configurado para o ambiente atual." });
       }
       let rawBody;
       try {
@@ -1559,10 +1577,11 @@ function createAppServer(options = {}) {
           : "invalid")
         : "absent";
       if (authenticity === "invalid"
+        || (config.environment === "production" && authenticity !== "valid")
         || (authenticity === "absent" && !(summary.id && summary.id.startsWith("ORDE_")))) {
         console.warn(
-          "Webhook PagBank Sandbox recusado:",
-          JSON.stringify({ authenticity, notification: summary })
+          `Webhook PagBank (${config.environment}) recusado:`,
+          JSON.stringify({ environment: config.environment, authenticity, notification: summary })
         );
         return sendJson(req, res, 401, { ok: false, error: "Autenticidade inválida." });
       }
@@ -1576,7 +1595,7 @@ function createAppServer(options = {}) {
         if (now - seenAt > PAGBANK_WEBHOOK_DEDUPE_TTL_MS) pagbankWebhookSeen.delete(key);
       }
       if (authenticity === "valid" && pagbankWebhookSeen.has(dedupeKey)) {
-        console.log("Webhook PagBank Sandbox duplicado ignorado:", JSON.stringify(summary));
+        console.log(`Webhook PagBank (${config.environment}) duplicado ignorado:`, JSON.stringify({ environment: config.environment, notification: summary }));
         return sendJson(req, res, 200, { ok: true, duplicate: true, id: summary.id });
       }
 
@@ -1586,25 +1605,25 @@ function createAppServer(options = {}) {
           verified = summarizePagBankWebhook(await pagbankWebhookOrderFn(summary.id));
         } catch (err) {
           console.error(
-            "Erro ao reconfirmar pedido do webhook PagBank Sandbox:",
+            `Erro ao reconfirmar pedido do webhook PagBank (${config.environment}):`,
             err && err.message ? err.message : err
           );
           void alerter.report("pagbank_webhook_failed", { component: "reconfirm" });
           return sendJson(req, res, 502, {
             ok: false,
-            error: "Não foi possível reconfirmar o pedido na API PagBank Sandbox.",
+            error: "Não foi possível reconfirmar o pedido na API PagBank.",
           });
         }
       }
       if (authenticity === "absent" && (!verified || verified.id !== summary.id)) {
         console.warn(
-          "Webhook PagBank Sandbox sem assinatura não confirmado na API:",
-          JSON.stringify({ authenticity, notification: summary })
+          `Webhook PagBank (${config.environment}) sem assinatura não confirmado na API:`,
+          JSON.stringify({ environment: config.environment, authenticity, notification: summary })
         );
         return sendJson(req, res, 401, { ok: false, error: "Autenticidade inválida." });
       }
       if (pagbankWebhookSeen.has(dedupeKey)) {
-        console.log("Webhook PagBank Sandbox duplicado ignorado:", JSON.stringify(summary));
+        console.log(`Webhook PagBank (${config.environment}) duplicado ignorado:`, JSON.stringify({ environment: config.environment, notification: summary }));
         return sendJson(req, res, 200, { ok: true, duplicate: true, id: summary.id });
       }
       pagbankWebhookSeen.set(dedupeKey, now);
@@ -1649,8 +1668,8 @@ function createAppServer(options = {}) {
         }
       }
       console.log(
-        "Webhook PagBank Sandbox processado:",
-        JSON.stringify({ authenticity, notification: summary, verified })
+        `Webhook PagBank (${config.environment}) processado:`,
+        JSON.stringify({ environment: config.environment, authenticity, notification: summary, verified })
       );
       return sendJson(req, res, 200, {
         ok: true,
@@ -1660,7 +1679,7 @@ function createAppServer(options = {}) {
       });
     }
 
-    if (req.method === "POST" && url.pathname === "/pagbank/sandbox/pix/orders") {
+    if (req.method === "POST" && pathname === "/pagbank/pix/orders") {
       const limit = pixCreateLimiter(clientIp, nowFn());
       if (!limit.allowed) {
         return sendJson(req, res, 429, { ok: false, error: "Muitas tentativas em sequência. Aguarde alguns instantes." }, {
@@ -1776,10 +1795,11 @@ function createAppServer(options = {}) {
         });
         const sanitized = sanitizePixOrder(created);
         if (!sanitized || !sanitized.orderId || !sanitized.qrCodeText) {
-          throw new Error("Resposta Pix inválida do PagBank Sandbox.");
+          throw new Error("Resposta Pix inválida do PagBank.");
         }
         const record = {
           referenceId,
+          environment: pagbankEnvironment,
           bookingEventId,
           procId: proc.id,
           orderId: sanitized.orderId,
@@ -1810,7 +1830,7 @@ function createAppServer(options = {}) {
         });
       } catch (err) {
         // Nunca logar CPF, e-mail ou copia-e-cola; só a mensagem sanitizada.
-        console.error("Erro ao criar pedido Pix Sandbox:", err && err.message ? err.message : err);
+        console.error(`Erro ao criar pedido Pix (${pagbankEnvironment}):`, err && err.message ? err.message : err);
         if (!err.status || err.status >= 500) {
           void alerter.report("pix_create_failed", { status: err.status });
         }
@@ -1824,7 +1844,7 @@ function createAppServer(options = {}) {
       }
     }
 
-    if (req.method === "GET" && url.pathname.startsWith("/pagbank/sandbox/pix/orders/")) {
+    if (req.method === "GET" && pathname.startsWith("/pagbank/pix/orders/")) {
       const limit = pixStatusLimiter(clientIp, nowFn());
       if (!limit.allowed) {
         return sendJson(req, res, 429, { ok: false, error: "Muitas consultas em sequência. Aguarde alguns instantes." }, {
@@ -1839,7 +1859,7 @@ function createAppServer(options = {}) {
       }
       let orderId;
       try {
-        orderId = decodeURIComponent(url.pathname.slice("/pagbank/sandbox/pix/orders/".length));
+        orderId = decodeURIComponent(pathname.slice("/pagbank/pix/orders/".length));
       } catch {
         return sendJson(req, res, 400, { ok: false, error: "Identificador de pedido Pix inválido." });
       }
@@ -1873,14 +1893,14 @@ function createAppServer(options = {}) {
           order: publicPixOrder({ ...sanitized, status }),
         });
       } catch (err) {
-        console.error("Erro ao consultar pedido Pix Sandbox:", err && err.message ? err.message : err);
+        console.error(`Erro ao consultar pedido Pix (${pagbankEnvironment}):`, err && err.message ? err.message : err);
         return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do Pix." });
       }
     }
 
     // Cartão transparente (#58): chave pública para o PagBank.js
     // criptografar no navegador. Pública por desenho; token nunca sai.
-    if (req.method === "GET" && url.pathname === "/pagbank/sandbox/card/public-key") {
+    if (req.method === "GET" && pathname === "/pagbank/card/public-key") {
       const limit = cardStatusLimiter(clientIp, nowFn());
       if (!limit.allowed) {
         return sendJson(req, res, 429, { ok: false, error: "Muitas consultas em sequência. Aguarde alguns instantes." }, {
@@ -1906,7 +1926,7 @@ function createAppServer(options = {}) {
       }
     }
 
-    if (req.method === "POST" && url.pathname === "/pagbank/sandbox/card/orders") {
+    if (req.method === "POST" && pathname === "/pagbank/card/orders") {
       const limit = cardCreateLimiter(clientIp, nowFn());
       if (!limit.allowed) {
         return sendJson(req, res, 429, { ok: false, error: "Muitas tentativas em sequência. Aguarde alguns instantes." }, {
@@ -2057,10 +2077,11 @@ function createAppServer(options = {}) {
         });
         const sanitized = sanitizeCardOrder(created);
         if (!sanitized || !sanitized.orderId || !sanitized.status) {
-          throw new Error("Resposta de cartão inválida do PagBank Sandbox.");
+          throw new Error("Resposta de cartão inválida do PagBank.");
         }
         const record = {
           referenceId,
+          environment: pagbankEnvironment,
           bookingEventId,
           procId: proc.id,
           orderId: sanitized.orderId,
@@ -2092,7 +2113,7 @@ function createAppServer(options = {}) {
         });
       } catch (err) {
         // Nunca logar cartão criptografado, CPF ou e-mail.
-        console.error("Erro ao criar pedido de cartão Sandbox:", err && err.message ? err.message : err);
+        console.error(`Erro ao criar pedido de cartão (${pagbankEnvironment}):`, err && err.message ? err.message : err);
         if (!err.status || err.status >= 500) {
           void alerter.report("card_create_failed", { status: err.status });
         }
@@ -2106,7 +2127,7 @@ function createAppServer(options = {}) {
       }
     }
 
-    if (req.method === "GET" && url.pathname.startsWith("/pagbank/sandbox/card/orders/")) {
+    if (req.method === "GET" && pathname.startsWith("/pagbank/card/orders/")) {
       const limit = cardStatusLimiter(clientIp, nowFn());
       if (!limit.allowed) {
         return sendJson(req, res, 429, { ok: false, error: "Muitas consultas em sequência. Aguarde alguns instantes." }, {
@@ -2121,7 +2142,7 @@ function createAppServer(options = {}) {
       }
       let orderId;
       try {
-        orderId = decodeURIComponent(url.pathname.slice("/pagbank/sandbox/card/orders/".length));
+        orderId = decodeURIComponent(pathname.slice("/pagbank/card/orders/".length));
       } catch {
         return sendJson(req, res, 400, { ok: false, error: "Identificador de pedido de cartão inválido." });
       }
@@ -2146,7 +2167,7 @@ function createAppServer(options = {}) {
         }
         return sendJson(req, res, 200, { ok: true, order: publicCardOrder(sanitized) });
       } catch (err) {
-        console.error("Erro ao consultar pedido de cartão Sandbox:", err && err.message ? err.message : err);
+        console.error(`Erro ao consultar pedido de cartão (${pagbankEnvironment}):`, err && err.message ? err.message : err);
         return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do cartão." });
       }
     }
@@ -2156,7 +2177,7 @@ function createAppServer(options = {}) {
     // Fail-closed: sem PAYMENT_RECONCILE_SECRET responde 503 e nada é
     // varrido; segredo errado responde 401. A resposta traz só
     // contagens sanitizadas — nenhum dado de pedido ou cliente.
-    if (req.method === "POST" && url.pathname === "/internal/reconcile-payments") {
+    if (req.method === "POST" && pathname === "/internal/reconcile-payments") {
       req.resume(); // corpo (se houver) é ignorado; drena para não travar o socket
       const secret = paymentReconcileSecret();
       if (!secret) {
@@ -2181,7 +2202,7 @@ function createAppServer(options = {}) {
       }
     }
 
-    if (url.pathname === "/whatsapp/webhook" && (req.method === "GET" || req.method === "POST")) {
+    if (pathname === "/whatsapp/webhook" && (req.method === "GET" || req.method === "POST")) {
       if (req.method === "GET") {
         const limit = whatsappWebhookVerifyLimiter(clientIp, nowFn());
         if (!limit.allowed) {
@@ -2248,7 +2269,7 @@ function createAppServer(options = {}) {
       });
     }
 
-    if (req.method === "GET" && url.pathname === "/catalog") {
+    if (req.method === "GET" && pathname === "/catalog") {
       const limit = catalogLimiter(clientIp, nowFn());
       if (!limit.allowed) {
         return sendJson(req, res, 429, { error: "Muitas consultas em sequência. Aguarde alguns instantes." }, {
@@ -2261,7 +2282,7 @@ function createAppServer(options = {}) {
       });
     }
 
-    if (req.method === "GET" && url.pathname === "/freebusy") {
+    if (req.method === "GET" && pathname === "/freebusy") {
       const limit = freebusyLimiter(clientIp, nowFn());
       if (!limit.allowed) {
         return sendJson(req, res, 429, { error: "Muitas consultas em sequência. Aguarde alguns instantes." }, {
@@ -2292,7 +2313,7 @@ function createAppServer(options = {}) {
       }
     }
 
-    if (req.method === "POST" && url.pathname === "/book") {
+    if (req.method === "POST" && pathname === "/book") {
       const limit = bookLimiter(clientIp, nowFn());
       if (!limit.allowed) {
         return sendJson(req, res, 429, { error: "Muitas tentativas de agendamento. Aguarde alguns instantes." }, {

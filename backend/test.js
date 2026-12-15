@@ -815,23 +815,54 @@ test("backend aplica janela de 30 dias e antecedência mínima sem pausa fixa", 
 });
 
 const {
+  PAGBANK_PRODUCTION_BASE_URL,
   PAGBANK_SANDBOX_BASE_URL,
   createPagBankClient,
   getPagBankConfig,
   getPagBankSandboxStatus,
 } = require("./pagbank");
 
-test("PagBank: configuração é exclusiva do Sandbox e exige token", () => {
+test("PagBank: sandbox é padrão e produção exige três chaves (#51 Etapa B)", () => {
   assert.equal(getPagBankConfig({}).configured, false);
   assert.equal(getPagBankConfig({}).reason, "missing_access_token");
+  assert.equal(getPagBankConfig({}).environment, "sandbox");
+
+  // production sem flag explícita: fail-closed mesmo com token presente.
+  const disabled = getPagBankConfig({
+    PAGBANK_ENVIRONMENT: "production",
+    PAGBANK_PRODUCTION_ACCESS_TOKEN: "token-producao-de-teste",
+  });
+  assert.equal(disabled.configured, false);
+  assert.equal(disabled.baseUrl, null);
+  assert.equal(disabled.reason, "production_disabled");
+
+  // flag ligada sem token separado de produção: fail-closed.
+  const noToken = getPagBankConfig({
+    PAGBANK_ENVIRONMENT: "production",
+    PAGBANK_PRODUCTION_ENABLED: "true",
+    PAGBANK_ACCESS_TOKEN: "token-sandbox-de-teste",
+  });
+  assert.equal(noToken.configured, false);
+  assert.equal(noToken.reason, "missing_production_access_token");
+
+  // token de produção igual ao de sandbox: credencial trocada, recusa.
+  const sameToken = getPagBankConfig({
+    PAGBANK_ENVIRONMENT: "production",
+    PAGBANK_PRODUCTION_ENABLED: "true",
+    PAGBANK_ACCESS_TOKEN: "mesmo-token",
+    PAGBANK_PRODUCTION_ACCESS_TOKEN: "mesmo-token",
+  });
+  assert.equal(sameToken.configured, false);
+  assert.equal(sameToken.reason, "production_token_equals_sandbox");
 
   const production = getPagBankConfig({
     PAGBANK_ENVIRONMENT: "production",
-    PAGBANK_ACCESS_TOKEN: "token-de-teste",
+    PAGBANK_PRODUCTION_ENABLED: "true",
+    PAGBANK_ACCESS_TOKEN: "token-sandbox-de-teste",
+    PAGBANK_PRODUCTION_ACCESS_TOKEN: "token-producao-de-teste",
   });
-  assert.equal(production.configured, false);
-  assert.equal(production.baseUrl, null);
-  assert.equal(production.reason, "unsupported_environment");
+  assert.equal(production.configured, true);
+  assert.equal(production.baseUrl, PAGBANK_PRODUCTION_BASE_URL);
 
   const sandbox = getPagBankConfig({
     PAGBANK_ENVIRONMENT: "sandbox",
@@ -889,18 +920,18 @@ test("PagBank: token recusado retorna authenticated=false sem vazar credencial",
   assert.equal(JSON.stringify(status).includes("token-secreto-de-teste"), false);
 });
 
-test("PagBank: cliente rejeita URL base fora do Sandbox e pedido inválido", async () => {
+test("PagBank: cliente rejeita URL base incompatível com o ambiente e pedido inválido", async () => {
   assert.throws(
     () => createPagBankClient({
       config: {
         configured: true,
-        environment: "production",
+        environment: "sandbox",
         baseUrl: "https://api.pagseguro.com",
         accessToken: "token-de-teste",
         reason: null,
       },
     }),
-    /restrito ao Sandbox/
+    /URL base não corresponde ao ambiente/
   );
 
   const client = createPagBankClient({
@@ -1083,6 +1114,95 @@ test("POST /pagbank/sandbox/webhook sem configuração retorna 503", async () =>
     });
     assert.equal(res.status, 503);
   });
+});
+
+test("POST /pagbank/webhook em produção exige assinatura válida (#51 Etapa B)", async () => {
+  const payload = { id: "ORDE_0964CDBB-5641-4309-8EC5-DECE2903BB34", reference_id: "teste", charges: [] };
+  await withServer(
+    {
+      pagbankEnv: {
+        PAGBANK_ENVIRONMENT: "production",
+        PAGBANK_PRODUCTION_ENABLED: "true",
+        PAGBANK_ACCESS_TOKEN: "token-sandbox-de-teste",
+        PAGBANK_PRODUCTION_ACCESS_TOKEN: "token-producao-de-teste",
+      },
+      pagbankWebhookOrderFn: async () => { throw new Error("não deveria reconfirmar sem assinatura"); },
+    },
+    async (baseUrl) => {
+      const res = await fetch(`${baseUrl}/pagbank/webhook`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      assert.equal(res.status, 401);
+    }
+  );
+});
+
+test("coleções Firestore de pagamento são distintas por ambiente (#51 Etapa B)", () => {
+  const { paymentCollectionName } = require("./pix-store");
+  // Sandbox mantém as coleções atuais (sem migração/quebra).
+  assert.equal(paymentCollectionName({}, "pix"), "pix_orders");
+  assert.equal(paymentCollectionName({ PAGBANK_ENVIRONMENT: "sandbox" }, "card"), "card_orders");
+  // Produção usa coleções próprias por padrão.
+  assert.equal(paymentCollectionName({ PAGBANK_ENVIRONMENT: "production" }, "pix"), "pix_orders_production");
+  assert.equal(paymentCollectionName({ PAGBANK_ENVIRONMENT: "production" }, "card"), "card_orders_production");
+  // Override explícito continua valendo.
+  assert.equal(
+    paymentCollectionName({ PAGBANK_ENVIRONMENT: "production", FIRESTORE_PIX_COLLECTION: "pix_real" }, "pix"),
+    "pix_real"
+  );
+});
+
+test("HTTP fail-closed: produção sem flag de método responde 403 e alias sandbox 404 (#51 Etapa B)", async () => {
+  await withServer(
+    {
+      pagbankEnv: {
+        PAGBANK_ENVIRONMENT: "production",
+        PAGBANK_PRODUCTION_ENABLED: "true",
+        PAGBANK_ACCESS_TOKEN: "token-sandbox-de-teste",
+        PAGBANK_PRODUCTION_ACCESS_TOKEN: "token-producao-de-teste",
+        // PAGBANK_PIX_TRANSPARENT_ENABLED / CARD ausentes = desligadas.
+      },
+    },
+    async (baseUrl) => {
+      const post = (path) => fetch(`${baseUrl}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      assert.equal((await post("/pagbank/pix/orders")).status, 403);
+      assert.equal((await post("/pagbank/card/orders")).status, 403);
+      assert.equal((await fetch(`${baseUrl}/pagbank/card/public-key`)).status, 403);
+      // Alias /pagbank/sandbox/* não existe em produção.
+      assert.equal((await post("/pagbank/sandbox/pix/orders")).status, 404);
+      assert.equal((await fetch(`${baseUrl}/pagbank/sandbox/status`)).status, 404);
+    }
+  );
+});
+
+test("HTTP fail-closed: produção sem PAGBANK_PRODUCTION_ENABLED responde 403 mesmo com flags de método (#51 Etapa B)", async () => {
+  await withServer(
+    {
+      pagbankEnv: {
+        PAGBANK_ENVIRONMENT: "production",
+        // Sem PAGBANK_PRODUCTION_ENABLED: cliente desconfigurado.
+        PAGBANK_ACCESS_TOKEN: "token-sandbox-de-teste",
+        PAGBANK_PRODUCTION_ACCESS_TOKEN: "token-producao-de-teste",
+        PAGBANK_PIX_TRANSPARENT_ENABLED: "true",
+        PAGBANK_CARD_TRANSPARENT_ENABLED: "true",
+      },
+    },
+    async (baseUrl) => {
+      const post = (path) => fetch(`${baseUrl}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      assert.equal((await post("/pagbank/pix/orders")).status, 403);
+      assert.equal((await post("/pagbank/card/orders")).status, 403);
+    }
+  );
 });
 
 test("POST /pagbank/sandbox/webhook resume notificação avulsa CHAR_ com campos na raiz", async () => {

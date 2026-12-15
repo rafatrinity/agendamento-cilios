@@ -341,12 +341,12 @@ test("Pix transparente: api cria e consulta pedido na nossa página, sem redirec
     clientTaxId: "52998224725",
   });
   assert.equal(order.qrCodeText, "pix-copia-e-cola");
-  assert.match(calls[0].url, /\/pagbank\/sandbox\/pix\/orders$/);
+  assert.match(calls[0].url, /\/pagbank\/pix\/orders$/);
   assert.equal(JSON.parse(calls[0].options.body).bookingEventId, "evento-57");
 
   const status = await fetchPixOrderStatus(order.orderId);
   assert.equal(status.orderId, order.orderId);
-  assert.match(calls[1].url, /\/pagbank\/sandbox\/pix\/orders\/ORDE_/);
+  assert.match(calls[1].url, /\/pagbank\/pix\/orders\/ORDE_/);
 
   globalThis.fetch = async () => ({
     ok: false,
@@ -479,14 +479,14 @@ test("Cartão transparente: api busca chave pública e só envia cartão criptog
     cardType: "CREDIT_CARD",
   });
   assert.equal(order.status, "PAID");
-  assert.match(calls[0].url, /\/pagbank\/sandbox\/card\/public-key$/);
-  assert.match(calls[1].url, /\/pagbank\/sandbox\/card\/orders$/);
+  assert.match(calls[0].url, /\/pagbank\/card\/public-key$/);
+  assert.match(calls[1].url, /\/pagbank\/card\/orders$/);
   const sent = JSON.parse(calls[1].options.body);
   assert.equal(sent.encryptedCard, "cartao-criptografado-teste");
   assert.doesNotMatch(JSON.stringify(sent), /cardNumber|"cvv"|securityCode/);
   const status = await fetchCardOrderStatus(order.orderId);
   assert.equal(status.orderId, order.orderId);
-  assert.match(calls[2].url, /\/pagbank\/sandbox\/card\/orders\/ORDE_/);
+  assert.match(calls[2].url, /\/pagbank\/card\/orders\/ORDE_/);
 });
 
 test("Cartão transparente: bottom sheet, PagBank.js, validação e estados sem dado bruto", async () => {

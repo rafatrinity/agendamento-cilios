@@ -2,51 +2,49 @@
 
 const crypto = require("crypto");
 
-// Cliente PagBank restrito ao Sandbox (issue #51, Etapa A).
-//
-// Regras de segurança deste módulo:
-// - A URL base é fixa no Sandbox. Não existe caminho de código para produção:
-//   qualquer PAGBANK_ENVIRONMENT diferente de "sandbox" desabilita o cliente.
-// - O token vem de PAGBANK_ACCESS_TOKEN, injetado no Cloud Run como
-//   referência ao Secret Manager (pagbank-sandbox-token). Ele nunca é
-//   incluído em respostas, erros ou logs gerados aqui.
+// Cliente PagBank (issue #51). Sandbox é o padrão; produção (Etapa B)
+// só existe atrás de três chaves simultâneas, todas desligadas por padrão:
+// PAGBANK_ENVIRONMENT=production, PAGBANK_PRODUCTION_ENABLED=true e um
+// token de produção separado em PAGBANK_PRODUCTION_ACCESS_TOKEN. Sem
+// qualquer uma delas o cliente fica desconfigurado (fail-closed) e
+// nenhuma cobrança real pode ser criada. Tokens vêm do Secret Manager
+// via Cloud Run e nunca entram em respostas, erros ou logs.
 // - Erros da API são sanitizados: só status HTTP e código do erro são
 //   propagados, sem ecoar corpo da resposta nem credenciais.
 
 const PAGBANK_SANDBOX_BASE_URL = "https://sandbox.api.pagseguro.com";
+const PAGBANK_PRODUCTION_BASE_URL = "https://api.pagseguro.com";
 const VERIFY_ORDER_ID = "ORDE_00000000-0000-0000-0000-000000000000";
 const ORDER_ID_PATTERN = /^ORDE_[0-9a-fA-F-]{36}$/;
 const DEFAULT_TIMEOUT_MS = 8_000;
 
 function getPagBankConfig(env = process.env) {
   const environment = String(env.PAGBANK_ENVIRONMENT || "sandbox").trim().toLowerCase();
-  const accessToken = String(env.PAGBANK_ACCESS_TOKEN || "").trim();
 
+  if (environment === "production") {
+    const productionEnabled = String(env.PAGBANK_PRODUCTION_ENABLED || "").trim().toLowerCase() === "true";
+    if (!productionEnabled) {
+      return { configured: false, environment, baseUrl: null, accessToken: "", reason: "production_disabled" };
+    }
+    const accessToken = String(env.PAGBANK_PRODUCTION_ACCESS_TOKEN || "").trim();
+    if (!accessToken) {
+      return { configured: false, environment, baseUrl: PAGBANK_PRODUCTION_BASE_URL, accessToken: "", reason: "missing_production_access_token" };
+    }
+    // Token de produção igual ao de sandbox indica troca de credencial:
+    // recusa em vez de cobrar com a credencial errada.
+    if (accessToken === String(env.PAGBANK_ACCESS_TOKEN || "").trim()) {
+      return { configured: false, environment, baseUrl: null, accessToken: "", reason: "production_token_equals_sandbox" };
+    }
+    return { configured: true, environment, baseUrl: PAGBANK_PRODUCTION_BASE_URL, accessToken, reason: null };
+  }
   if (environment !== "sandbox") {
-    return {
-      configured: false,
-      environment,
-      baseUrl: null,
-      accessToken: "",
-      reason: "unsupported_environment",
-    };
+    return { configured: false, environment, baseUrl: null, accessToken: "", reason: "unsupported_environment" };
   }
+  const accessToken = String(env.PAGBANK_ACCESS_TOKEN || "").trim();
   if (!accessToken) {
-    return {
-      configured: false,
-      environment,
-      baseUrl: PAGBANK_SANDBOX_BASE_URL,
-      accessToken: "",
-      reason: "missing_access_token",
-    };
+    return { configured: false, environment, baseUrl: PAGBANK_SANDBOX_BASE_URL, accessToken: "", reason: "missing_access_token" };
   }
-  return {
-    configured: true,
-    environment,
-    baseUrl: PAGBANK_SANDBOX_BASE_URL,
-    accessToken,
-    reason: null,
-  };
+  return { configured: true, environment, baseUrl: PAGBANK_SANDBOX_BASE_URL, accessToken, reason: null };
 }
 
 function publicPagBankStatus(config) {
@@ -59,7 +57,7 @@ function publicPagBankStatus(config) {
 
 class PagBankApiError extends Error {
   constructor(status, code) {
-    super(`PagBank Sandbox respondeu HTTP ${status}${code ? ` (${code})` : ""}.`);
+    super(`PagBank respondeu HTTP ${status}${code ? ` (${code})` : ""}.`);
     this.name = "PagBankApiError";
     this.status = status;
     this.code = code || null;
@@ -71,11 +69,14 @@ function createPagBankClient(options = {}) {
   const config = options.config || getPagBankConfig(options.env || process.env);
   const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : DEFAULT_TIMEOUT_MS;
 
-  if (config.baseUrl !== PAGBANK_SANDBOX_BASE_URL) {
-    throw new Error("Cliente PagBank restrito ao Sandbox: URL base inválida.");
+  const expectedBaseUrl = config.environment === "production"
+    ? PAGBANK_PRODUCTION_BASE_URL
+    : PAGBANK_SANDBOX_BASE_URL;
+  if (config.baseUrl !== expectedBaseUrl) {
+    throw new Error("Cliente PagBank: URL base não corresponde ao ambiente configurado.");
   }
   if (!config.accessToken) {
-    throw new Error("PAGBANK_ACCESS_TOKEN não configurado.");
+    throw new Error("Token PagBank do ambiente configurado não está definido.");
   }
 
   async function request(path, { method = "GET", body } = {}) {
@@ -146,7 +147,7 @@ function createPagBankClient(options = {}) {
       const publicKey = payload && typeof payload.public_key === "string"
         ? payload.public_key.trim()
         : "";
-      if (!publicKey) throw new Error("Resposta de chave pública inválida do PagBank Sandbox.");
+      if (!publicKey) throw new Error("Resposta de chave pública inválida do PagBank.");
       return publicKey;
     },
 
@@ -248,8 +249,8 @@ function createPagBankClient(options = {}) {
 }
 
 // Status público e sanitizado para diagnóstico: informa se o segredo foi
-// injetado e se a autenticação Sandbox funciona, sem expor o token.
-async function getPagBankSandboxStatus(options = {}) {
+// injetado e se a autenticação do ambiente funciona, sem expor o token.
+async function getPagBankStatus(options = {}) {
   const config = options.config || getPagBankConfig(options.env || process.env);
   const status = publicPagBankStatus(config);
   if (!config.configured) {
@@ -391,11 +392,13 @@ function sanitizeCardOrder(order) {
 module.exports = {
   sanitizeCardOrder,
   ORDER_ID_PATTERN,
+  PAGBANK_PRODUCTION_BASE_URL,
   PAGBANK_SANDBOX_BASE_URL,
   PagBankApiError,
   createPagBankClient,
   getPagBankConfig,
-  getPagBankSandboxStatus,
+  getPagBankStatus,
+  getPagBankSandboxStatus: getPagBankStatus,
   publicPagBankStatus,
   sanitizePixOrder,
   summarizePagBankWebhook,
