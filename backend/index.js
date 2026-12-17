@@ -873,10 +873,24 @@ function createAppServer(options = {}) {
     return String(reconcileEnv.PAYMENT_RECONCILE_SECRET || "");
   }
   const reconcileConfigured = Boolean(paymentReconcileSecret());
+  // Google Pay (#49, slice sandbox): FAIL-CLOSED fora de sandbox.
+  // Produção PagBank está bloqueada (403 ACCESS_DENIED, #51) e o
+  // Google Pay ainda exige aprovação própria do Google; portanto,
+  // mesmo com PAGBANK_GOOGLE_PAY_ENABLED=true, em production (ou
+  // qualquer ambiente != sandbox) o endpoint responde desabilitado e
+  // nenhuma cobrança real pode ser criada por este caminho. A
+  // condição efetiva (não a env crua) também decide inicializar as
+  // stores Pix/cartão para a checagem de pagamento duplicado: flag
+  // ligada em production não inicializa store à toa. Reconciliação
+  // continua inicializando as stores por conta própria, para pedido
+  // Pix/cartão pendente nunca ficar órfão.
+  const googlePayEnabled = pagbankConfigured
+    && pagbankEnvironment === "sandbox"
+    && String(pixEnv.PAGBANK_GOOGLE_PAY_ENABLED || "").trim().toLowerCase() === "true";
   let pixStore = options.pixStore || null;
   let pixStoreConfigError = null;
   if (!pixStore && (pixEnabled || reconcileConfigured || String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true"
-    || String(pixEnv.PAGBANK_GOOGLE_PAY_ENABLED || "").trim().toLowerCase() === "true")) {
+    || googlePayEnabled)) {
     try {
       pixStore = createConfiguredPixStore(pixEnv, { fetchImpl });
     } catch (err) {
@@ -903,8 +917,7 @@ function createAppServer(options = {}) {
     && String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true";
   let cardStore = options.cardStore || null;
   let cardStoreConfigError = null;
-  if (!cardStore && (cardEnabled || reconcileConfigured
-    || String(pixEnv.PAGBANK_GOOGLE_PAY_ENABLED || "").trim().toLowerCase() === "true")) {
+  if (!cardStore && (cardEnabled || reconcileConfigured || googlePayEnabled)) {
     try {
       cardStore = createConfiguredCardStore(pixEnv, { fetchImpl });
     } catch (err) {
@@ -927,15 +940,8 @@ function createAppServer(options = {}) {
   const cardGetFn = options.pagbankCardGetFn
     || ((orderId) => createPagBankClient({ fetchImpl, env: pixEnv }).getOrder(orderId));
   const cardInFlight = new Map();
-  // Google Pay (#49, slice sandbox): FAIL-CLOSED fora de sandbox.
-  // Produção PagBank está bloqueada (403 ACCESS_DENIED, #51) e o
-  // Google Pay ainda exige aprovação própria do Google; portanto,
-  // mesmo com PAGBANK_GOOGLE_PAY_ENABLED=true, em production (ou
-  // qualquer ambiente != sandbox) o endpoint responde desabilitado e
-  // nenhuma cobrança real pode ser criada por este caminho.
-  const googlePayEnabled = pagbankConfigured
-    && pagbankEnvironment === "sandbox"
-    && String(pixEnv.PAGBANK_GOOGLE_PAY_ENABLED || "").trim().toLowerCase() === "true";
+  // googlePayEnabled (sandbox + flag) definido acima, antes das
+  // stores Pix/cartão.
   let googlePayStore = options.googlePayStore || null;
   let googlePayStoreConfigError = null;
   if (!googlePayStore && pagbankEnvironment === "sandbox"
@@ -1058,6 +1064,19 @@ function createAppServer(options = {}) {
   // Atualiza o registro durável a partir de um estado reconfirmado na API
   // (polling ou webhook). Cobrança vencida sem pagamento vira EXPIRED e
   // nunca PAID; o agendamento não é tocado em nenhum caminho daqui.
+  // Guarda monotônica de status: webhook/polling fora de ordem nunca
+  // regride um registro (PAID não volta a WAITING/IN_ANALYSIS/
+  // DECLINED; terminal não volta a pendente). PAID tardio após
+  // EXPIRED/DECLINED continua aceito: é progressão, não regressão.
+  function isPaymentStatusRegression(currentStatus, nextStatus) {
+    const rank = (status) => {
+      if (status === "PAID") return 3;
+      if (["DECLINED", "CANCELED", "EXPIRED"].includes(status)) return 2;
+      return 1; // WAITING/IN_ANALYSIS/desconhecido
+    };
+    return rank(nextStatus) < rank(currentStatus);
+  }
+
   async function syncPixRecordStatus(record, sanitized) {
     if (!record || !sanitized) return record;
     let status = sanitized.status || record.status;
@@ -1066,6 +1085,7 @@ function createAppServer(options = {}) {
       status = "EXPIRED";
     }
     if (status === record.status) return record;
+    if (isPaymentStatusRegression(record.status, status)) return record;
     const paymentState = pixPaymentState(status);
     const updated = await pixStore.update(record.referenceId, {
       status,
@@ -1079,6 +1099,7 @@ function createAppServer(options = {}) {
     if (!record || !sanitized || !sanitized.status || sanitized.status === record.status) {
       return record;
     }
+    if (isPaymentStatusRegression(record.status, sanitized.status)) return record;
     const paymentState = cardPaymentState(sanitized.status);
     const updated = await cardStore.update(record.referenceId, {
       status: sanitized.status,
@@ -1095,6 +1116,7 @@ function createAppServer(options = {}) {
     if (!record || !sanitized || !sanitized.status || sanitized.status === record.status) {
       return record;
     }
+    if (isPaymentStatusRegression(record.status, sanitized.status)) return record;
     const paymentState = googlePayPaymentState(sanitized.status);
     const updated = await googlePayStore.update(record.referenceId, {
       status: sanitized.status,
@@ -2398,28 +2420,29 @@ function createAppServer(options = {}) {
       }
 
       const createPromise = (async () => {
-        for (let attempt = 1; attempt <= 5; attempt += 1) {
+        // Varredura única dos 5 slots: aprovado/em análise deduplica;
+        // slot livre é o primeiro sem registro. Registro sem orderId
+        // também ocupa o slot (a referência já existe na store), então
+        // sem slot livre falha fechado — nunca gera referência -6.
+        let attempt = null;
+        for (let slot = 1; slot <= 5; slot += 1) {
           const existing = await googlePayStore.getByReference(
-            googlePayReferenceId(bookingEventId, attempt)
+            googlePayReferenceId(bookingEventId, slot)
           );
-          if (!existing || !existing.orderId) break;
-          if (["PAID", "IN_ANALYSIS", "WAITING"].includes(existing.status)) {
+          if (!existing) {
+            if (attempt === null) attempt = slot;
+            continue;
+          }
+          if (existing.orderId
+            && ["PAID", "IN_ANALYSIS", "WAITING"].includes(existing.status)) {
             return { record: existing, duplicate: true };
           }
-          if (attempt === 5) {
-            const err = new Error("Limite de tentativas de Google Pay atingido.");
-            err.status = 429;
-            err.publicError = "Muitas tentativas com Google Pay. Sua reserva segue válida; pague no salão ou fale com a profissional pelo WhatsApp.";
-            throw err;
-          }
         }
-        let attempt = 1;
-        while (attempt <= 5) {
-          const existing = await googlePayStore.getByReference(
-            googlePayReferenceId(bookingEventId, attempt)
-          );
-          if (!existing) break;
-          attempt += 1;
+        if (attempt === null) {
+          const err = new Error("Limite de tentativas de Google Pay atingido.");
+          err.status = 429;
+          err.publicError = "Muitas tentativas com Google Pay. Sua reserva segue válida; pague no salão ou fale com a profissional pelo WhatsApp.";
+          throw err;
         }
         const referenceId = googlePayReferenceId(bookingEventId, attempt);
 

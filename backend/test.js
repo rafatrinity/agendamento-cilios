@@ -4287,3 +4287,99 @@ test("Google Pay: paymentIntent google_pay_advance reserva e profissional vê pe
   assert.doesNotMatch(eventDescription, /NÃO PAGO/);
   assert.match(whatsappNotes[0], /pagamento antecipado no Google Pay pendente\/aguardando confirmação/);
 });
+
+test("Google Pay: teto de 5 tentativas com registro sem orderId no slot 5 falha fechado, sem referência -6", async () => {
+  let calls = 0;
+  const options = googlePayServerOptions({
+    pagbankGooglePayCreateFn: async () => { calls += 1; },
+  });
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    await options.googlePayStore.create({
+      referenceId: googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, attempt),
+      bookingEventId: GOOGLE_PAY_PAYLOAD.bookingEventId,
+      // Slot 5 sem orderId: antes a varredura quebrava aqui e a
+      // segunda gerava a referência -6, fora do teto.
+      orderId: attempt < 5 ? GOOGLE_PAY_ORDER_ID : "",
+      status: "DECLINED",
+    });
+  }
+  await withServer(options, async (baseUrl) => {
+    const res = await postGooglePayOrder(baseUrl);
+    assert.equal(res.status, 429);
+    assert.match(res.body.error, /Muitas tentativas com Google Pay/);
+    assert.match(res.body.error, /reserva segue válida/);
+    assert.equal(calls, 0);
+    assert.equal(
+      await options.googlePayStore.getByReference(
+        googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 6)
+      ),
+      null
+    );
+  });
+});
+
+test("Pagamentos: status PAID não regride por polling fora de ordem (Pix, cartão e Google Pay)", async () => {
+  // Pix: PAID confirmado, polling atrasado devolve WAITING.
+  const pixOptions = pixServerOptions({
+    pagbankPixGetFn: async () => pixRawOrder(pixReferenceId(PIX_PAYLOAD.bookingEventId), "WAITING"),
+  });
+  await pixOptions.pixStore.create({
+    referenceId: pixReferenceId(PIX_PAYLOAD.bookingEventId),
+    bookingEventId: PIX_PAYLOAD.bookingEventId,
+    orderId: PIX_ORDER_ID,
+    status: "PAID",
+    amountCents: 12350,
+    expiresAt: new Date(FIXED_NOW + 5 * 60_000).toISOString(),
+  });
+  await withServer(pixOptions, async (baseUrl) => {
+    const res = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).order.status, "PAID");
+    assert.equal((await pixOptions.pixStore.getByOrderId(PIX_ORDER_ID)).status, "PAID");
+  });
+
+  // Cartão: PAID confirmado, polling atrasado devolve DECLINED.
+  const cardOptions = cardServerOptions({
+    pagbankCardGetFn: async () => cardRawOrder(
+      cardReferenceId(CARD_PAYLOAD.bookingEventId, 1), "DECLINED"
+    ),
+  });
+  await cardOptions.cardStore.create({
+    referenceId: cardReferenceId(CARD_PAYLOAD.bookingEventId, 1),
+    bookingEventId: CARD_PAYLOAD.bookingEventId,
+    orderId: CARD_ORDER_ID,
+    status: "PAID",
+    amountCents: 12350,
+  });
+  await withServer(cardOptions, async (baseUrl) => {
+    const res = await fetch(`${baseUrl}/pagbank/sandbox/card/orders/${CARD_ORDER_ID}`);
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).order.status, "PAID");
+    assert.equal((await cardOptions.cardStore.getByOrderId(CARD_ORDER_ID)).status, "PAID");
+  });
+
+  // Google Pay: PAID confirmado, polling atrasado devolve IN_ANALYSIS.
+  const googlePayOptions = googlePayServerOptions({
+    pagbankGooglePayGetFn: async () => googlePayRawOrder(
+      googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1), "IN_ANALYSIS"
+    ),
+  });
+  await googlePayOptions.googlePayStore.create({
+    referenceId: googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1),
+    bookingEventId: GOOGLE_PAY_PAYLOAD.bookingEventId,
+    orderId: GOOGLE_PAY_ORDER_ID,
+    status: "PAID",
+    amountCents: 12350,
+  });
+  await withServer(googlePayOptions, async (baseUrl) => {
+    const res = await fetch(
+      `${baseUrl}/pagbank/sandbox/google-pay/orders/${GOOGLE_PAY_ORDER_ID}`
+    );
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).order.status, "PAID");
+    assert.equal(
+      (await googlePayOptions.googlePayStore.getByOrderId(GOOGLE_PAY_ORDER_ID)).status,
+      "PAID"
+    );
+  });
+});

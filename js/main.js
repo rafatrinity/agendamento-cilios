@@ -1464,6 +1464,7 @@ let googlePayTimers = [];
 let googlePaySheetState = null; // { booking, apiResult, order, finished, paid, options }
 let googlePayJsPromise = null;
 let googlePayReadyPromise = null;
+let googlePayReadyState = null; // null = isReadyToPay ainda não resolveu
 
 function stopGooglePayTimers() {
   googlePayTimers.forEach((timer) => clearInterval(timer));
@@ -1534,7 +1535,8 @@ function checkGooglePayReady() {
     googlePayReadyPromise = loadGooglePayJs()
       .then((google) => getGooglePaymentsClient(google).isReadyToPay(googlePayBaseRequest()))
       .then((response) => Boolean(response?.result))
-      .catch(() => false);
+      .catch(() => false)
+      .then((ready) => { googlePayReadyState = ready; return ready; });
   }
   return googlePayReadyPromise;
 }
@@ -1596,9 +1598,16 @@ function restoreGooglePayPaymentSection() {
   openGooglePaySheet(booking, {}, saved);
 }
 
+// Valor com desconto em centavos inteiros, mesma fórmula do backend
+// (calculatePixAmountCents): o totalPrice do sheet nunca diverge
+// 1 centavo da cobrança por ponto flutuante.
+function discountedAmountCents(price) {
+  return Math.round(Number(price) * 100 * (100 - CONFIG.PIX_DISCOUNT_PERCENT) / 100);
+}
+
 function setupGooglePayPaymentSection(card, booking, apiResult, restoredOrder = null, options = {}) {
   stopGooglePayTimers();
-  const discounted = booking.proc.price * (100 - CONFIG.PIX_DISCOUNT_PERCENT) / 100;
+  const discounted = discountedAmountCents(booking.proc.price) / 100;
   const section = document.createElement("section");
   section.className = "google-pay-payment";
   section.innerHTML = `
@@ -1834,27 +1843,35 @@ function renderPixOffer(proc) {
   const pixEnabled = Boolean(CONFIG.PIX_TRANSPARENT_ENABLED && proc);
   const cardEnabled = Boolean(CONFIG.CARD_TRANSPARENT_ENABLED && proc);
   const googlePayConfigured = Boolean(isGooglePayConfigured() && proc);
-  const offerVisible = (pixEnabled || cardEnabled || googlePayConfigured) && bookingReviewStage;
+  // Google Pay só entra na oferta (card, texto e botão) depois que o
+  // isReadyToPay resolve positivo neste aparelho: sem suporte, a
+  // cliente nunca vê chamada a um método sem botão. Enquanto não
+  // resolve, Pix/cartão aparecem normalmente e o fluxo gratuito
+  // segue primário se for o único método.
+  const googlePayVisible = googlePayConfigured && googlePayReadyState === true;
+  if (googlePayConfigured && googlePayReadyState === null) {
+    checkGooglePayReady().then(() => {
+      if (bookingReviewStage) renderPixOffer(state.selectedProc);
+    });
+  }
+  const offerVisible = (pixEnabled || cardEnabled || googlePayVisible) && bookingReviewStage;
   card?.classList.toggle("hidden", !offerVisible);
   payBtn?.classList.toggle("hidden", !(offerVisible && pixEnabled));
   cardBtn?.classList.toggle("hidden", !(offerVisible && cardEnabled));
-  // Google Pay só aparece com isReadyToPay positivo neste aparelho.
-  googlePayBtn?.classList.add("hidden");
-  if (offerVisible && googlePayConfigured) {
-    checkGooglePayReady().then((ready) => {
-      if (ready && bookingReviewStage) googlePayBtn?.classList.remove("hidden");
-    });
-  }
+  googlePayBtn?.classList.toggle("hidden", !(offerVisible && googlePayVisible));
   // Hierarquia visual: com a oferta visível, pagar antecipado é o
   // botão principal e concluir vira secundário; sem oferta (flags
   // desligadas ou fora da revisão), concluir volta a ser primário.
   confirmBtn?.classList.toggle("btn-secondary", offerVisible);
   confirmBtn?.classList.toggle("btn-primary", !offerVisible);
-  if (!pixEnabled && !cardEnabled && !googlePayConfigured) return;
-  const discounted = proc.price * (100 - CONFIG.PIX_DISCOUNT_PERCENT) / 100;
+  if (!pixEnabled && !cardEnabled && !googlePayVisible) return;
+  const discounted = discountedAmountCents(proc.price) / 100;
   const savings = proc.price - discounted;
-  const methods = [pixEnabled ? "Pix" : null, cardEnabled ? "cartão" : null,
-    googlePayConfigured ? "Google Pay" : null].filter(Boolean).join(" ou ");
+  const methodNames = [pixEnabled ? "Pix" : null, cardEnabled ? "cartão" : null,
+    googlePayVisible ? "Google Pay" : null].filter(Boolean);
+  const methods = methodNames.length > 2
+    ? `${methodNames.slice(0, -1).join(", ")} ou ${methodNames[methodNames.length - 1]}`
+    : methodNames.join(" ou ");
   document.getElementById("pixOfferTitle").textContent =
     `Pague antecipado no ${methods} e economize ${formatBRL(savings)}`;
   document.getElementById("pixOfferText").textContent =

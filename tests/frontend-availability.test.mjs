@@ -746,3 +746,32 @@ test("Google Pay: botão oficial em TEST, isReadyToPay, sheet e credencial nunca
   // Escape fecha pelo mesmo caminho do botão/backdrop.
   assert.match(mainSource, /activeModalId === "googlePaySheetModal"\) closeGooglePaySheet\(\);/);
 });
+
+test("Google Pay: oferta só menciona o método após isReadyToPay e totalPrice usa centavos inteiros", async () => {
+  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  const renderBlock = mainSource.slice(
+    mainSource.indexOf("function renderPixOffer"),
+    mainSource.indexOf("function renderLastBooking")
+  );
+  // Card/texto/botão dependem do estado resolvido, não só da config.
+  assert.match(renderBlock, /const googlePayVisible = googlePayConfigured && googlePayReadyState === true;/);
+  assert.match(renderBlock, /offerVisible = \(pixEnabled \|\| cardEnabled \|\| googlePayVisible\)/);
+  assert.match(renderBlock, /googlePayVisible \? "Google Pay" : null/);
+  assert.doesNotMatch(renderBlock, /googlePayConfigured \? "Google Pay"/);
+  // Três métodos com vírgula: "Pix, cartão ou Google Pay".
+  assert.match(renderBlock, /methodNames\.slice\(0, -1\)\.join\(", "\)/);
+  // Re-render quando o isReadyToPay resolve.
+  assert.match(renderBlock, /checkGooglePayReady\(\)\.then\(\(\) => \{\s*if \(bookingReviewStage\) renderPixOffer\(state\.selectedProc\);/);
+  // totalPrice derivado de centavos inteiros (mesma fórmula do backend).
+  assert.match(mainSource, /totalPrice: discounted\.toFixed\(2\)/);
+  assert.match(mainSource, /const discounted = discountedAmountCents\(booking\.proc\.price\) \/ 100;/);
+  const helper = mainSource.match(
+    /function discountedAmountCents\(price\) \{([\s\S]*?)\n\}/
+  );
+  assert.ok(helper, "discountedAmountCents presente");
+  const discountedAmountCents = new Function("CONFIG", "price", helper[1]);
+  const config = { PIX_DISCOUNT_PERCENT: 5 };
+  assert.equal(discountedAmountCents(config, 130), 12350);
+  assert.equal(discountedAmountCents(config, 10.10), 960); // 959,5 -> 960, igual ao backend
+  assert.equal((discountedAmountCents(config, 10.10) / 100).toFixed(2), "9.60");
+});
