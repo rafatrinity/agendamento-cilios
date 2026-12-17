@@ -6,11 +6,16 @@ const {
   getPagBankConfig,
   getPagBankSandboxStatus,
   sanitizeCardOrder,
+  sanitizeGooglePayOrder,
   sanitizePixOrder,
   summarizePagBankWebhook,
   verifyPagBankWebhookAuthenticity,
 } = require("./pagbank");
-const { createConfiguredCardStore, createConfiguredPixStore } = require("./pix-store");
+const {
+  createConfiguredCardStore,
+  createConfiguredGooglePayStore,
+  createConfiguredPixStore,
+} = require("./pix-store");
 const { createAlerter, withTransientRetry } = require("./alerts");
 const { STATIC_CATALOG, catalogMap, createConfiguredCatalogService } = require("./catalog");
 const {
@@ -224,6 +229,49 @@ function publicCardOrder(record) {
   };
 }
 
+// Google Pay (issue #49, slice sandbox): mesmo desconto/janela do
+// Pix/cartão, à vista. O backend só recebe a credencial (token) que o
+// Google Pay devolve ao navegador; ela é repassada uma única vez ao
+// PagBank e nunca é persistida nem logada. Dado bruto de cartão é
+// recusado como no #58. Produção é fail-closed neste slice: o endpoint
+// só habilita em sandbox com flag própria (ver googlePayEnabled).
+function googlePayReferenceId(bookingEventId, attempt) {
+  const hash = crypto.createHash("sha256").update(String(bookingEventId)).digest("hex");
+  return `gpay49-${hash.slice(0, 28)}-${attempt}`;
+}
+
+function googlePayPaymentState(status) {
+  return cardPaymentState(status);
+}
+
+const GOOGLE_PAY_DECLINED_MESSAGE = "O pagamento com Google Pay foi recusado. "
+  + "Tente novamente ou pague no salão; seu agendamento continua reservado "
+  + "pelo valor cheio e nada foi cancelado.";
+
+function publicGooglePayOrder(record) {
+  if (!record) return null;
+  return {
+    orderId: record.orderId || null,
+    referenceId: record.referenceId || null,
+    status: record.status || null,
+    amountCents: Number.isFinite(record.amountCents) ? record.amountCents : null,
+    amountFormatted: Number.isFinite(record.amountCents)
+      ? formatBRL(record.amountCents / 100)
+      : null,
+    originalAmountCents: Number.isFinite(record.originalAmountCents)
+      ? record.originalAmountCents
+      : null,
+    discountPercent: PIX_DISCOUNT_PERCENT,
+    installments: 1,
+    methodType: record.methodType || null,
+    walletType: "GOOGLE_PAY",
+    brand: record.brand || null,
+    lastDigits: record.lastDigits || null,
+    paymentState: googlePayPaymentState(record.status),
+    message: record.status === "DECLINED" ? GOOGLE_PAY_DECLINED_MESSAGE : null,
+  };
+}
+
 const RAW_CARD_FIELDS = [
   "cardNumber", "number", "pan", "cvv", "securityCode", "security_code",
   "expMonth", "expYear", "expiry", "expiration", "card",
@@ -395,7 +443,7 @@ function validateAndResolveBooking(data, nowMs = Date.now(), catalog = PROCEDURE
     ? String(data.intakeRemoval)
     : "no";
   const intakeNotes = String(data.intakeNotes || "").trim().slice(0, 300);
-  const paymentIntent = ["pix_advance", "card_advance", "salon"].includes(String(data.paymentIntent || ""))
+  const paymentIntent = ["pix_advance", "card_advance", "google_pay_advance", "salon"].includes(String(data.paymentIntent || ""))
     ? String(data.paymentIntent)
     : "";
 
@@ -563,6 +611,8 @@ async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) 
     ? `Pagamento: reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação (5% de desconto se confirmar; se não confirmar, valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
     : booking.paymentIntent === "card_advance"
       ? `Pagamento: reserva feita; pagamento antecipado no cartão pendente/aguardando aprovação (5% de desconto se aprovar; se não aprovar, valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
+      : booking.paymentIntent === "google_pay_advance"
+        ? `Pagamento: reserva feita; pagamento antecipado no Google Pay pendente/aguardando confirmação (5% de desconto se confirmar; se não confirmar, valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
       : booking.paymentIntent === "salon"
         ? `Pagamento: no salão, valor cheio ${booking.priceFormatted}`
         : "";
@@ -807,7 +857,8 @@ function createAppServer(options = {}) {
   // como config válida.
   const pagbankEnvironment = getPagBankConfig(pixEnv).environment;
   const pagbankConfigured = getPagBankConfig(pixEnv).configured
-    || Boolean(options.pagbankPixCreateFn || options.pagbankCardCreateFn);
+    || Boolean(options.pagbankPixCreateFn || options.pagbankCardCreateFn
+      || options.pagbankGooglePayCreateFn);
   const pixEnabled = pagbankConfigured
     && String(pixEnv.PAGBANK_PIX_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true";
   // Reconciliação interna (POST /internal/reconcile-payments): segredo
@@ -824,7 +875,8 @@ function createAppServer(options = {}) {
   const reconcileConfigured = Boolean(paymentReconcileSecret());
   let pixStore = options.pixStore || null;
   let pixStoreConfigError = null;
-  if (!pixStore && (pixEnabled || reconcileConfigured || String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true")) {
+  if (!pixStore && (pixEnabled || reconcileConfigured || String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true"
+    || String(pixEnv.PAGBANK_GOOGLE_PAY_ENABLED || "").trim().toLowerCase() === "true")) {
     try {
       pixStore = createConfiguredPixStore(pixEnv, { fetchImpl });
     } catch (err) {
@@ -851,7 +903,8 @@ function createAppServer(options = {}) {
     && String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true";
   let cardStore = options.cardStore || null;
   let cardStoreConfigError = null;
-  if (!cardStore && (cardEnabled || reconcileConfigured)) {
+  if (!cardStore && (cardEnabled || reconcileConfigured
+    || String(pixEnv.PAGBANK_GOOGLE_PAY_ENABLED || "").trim().toLowerCase() === "true")) {
     try {
       cardStore = createConfiguredCardStore(pixEnv, { fetchImpl });
     } catch (err) {
@@ -874,6 +927,38 @@ function createAppServer(options = {}) {
   const cardGetFn = options.pagbankCardGetFn
     || ((orderId) => createPagBankClient({ fetchImpl, env: pixEnv }).getOrder(orderId));
   const cardInFlight = new Map();
+  // Google Pay (#49, slice sandbox): FAIL-CLOSED fora de sandbox.
+  // Produção PagBank está bloqueada (403 ACCESS_DENIED, #51) e o
+  // Google Pay ainda exige aprovação própria do Google; portanto,
+  // mesmo com PAGBANK_GOOGLE_PAY_ENABLED=true, em production (ou
+  // qualquer ambiente != sandbox) o endpoint responde desabilitado e
+  // nenhuma cobrança real pode ser criada por este caminho.
+  const googlePayEnabled = pagbankConfigured
+    && pagbankEnvironment === "sandbox"
+    && String(pixEnv.PAGBANK_GOOGLE_PAY_ENABLED || "").trim().toLowerCase() === "true";
+  let googlePayStore = options.googlePayStore || null;
+  let googlePayStoreConfigError = null;
+  if (!googlePayStore && pagbankEnvironment === "sandbox"
+    && (googlePayEnabled || reconcileConfigured)) {
+    try {
+      googlePayStore = createConfiguredGooglePayStore(pixEnv, { fetchImpl });
+    } catch (err) {
+      googlePayStoreConfigError = err;
+    }
+  }
+  const googlePayCreateLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.googlePayCreateMaxPerMin || 10),
+  });
+  const googlePayStatusLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.googlePayStatusMaxPerMin || 60),
+  });
+  const googlePayCreateFn = options.pagbankGooglePayCreateFn
+    || ((payload) => createPagBankClient({ fetchImpl, env: pixEnv }).createGooglePayOrder(payload));
+  const googlePayGetFn = options.pagbankGooglePayGetFn
+    || ((orderId) => createPagBankClient({ fetchImpl, env: pixEnv }).getOrder(orderId));
+  const googlePayInFlight = new Map();
   const reconcileLimiter = createRateLimiter({
     windowMs: 60_000,
     maxRequests: Number(options.reconcileMaxPerMin || 30),
@@ -1006,6 +1091,46 @@ function createAppServer(options = {}) {
   }
 
 
+  async function syncGooglePayRecordStatus(record, sanitized) {
+    if (!record || !sanitized || !sanitized.status || sanitized.status === record.status) {
+      return record;
+    }
+    const paymentState = googlePayPaymentState(sanitized.status);
+    const updated = await googlePayStore.update(record.referenceId, {
+      status: sanitized.status,
+      paymentState,
+      brand: sanitized.brand || record.brand || "",
+      lastDigits: sanitized.lastDigits || record.lastDigits || "",
+      updatedAt: new Date(nowFn()).toISOString(),
+    });
+    return updated || { ...record, status: sanitized.status, paymentState };
+  }
+
+  // Mesmo booking já pago por outro método nunca gera nova cobrança:
+  // confere Pix, cartão (tentativas) e Google Pay (tentativas) nas
+  // stores disponíveis. Store ausente = método nunca habilitado aqui.
+  async function findPaidOtherMethod(bookingEventId, excludeMethod) {
+    if (excludeMethod !== "pix" && pixStore) {
+      const record = await pixStore.getByReference(pixReferenceId(bookingEventId));
+      if (record && record.status === "PAID") return "Pix";
+    }
+    if (excludeMethod !== "card" && cardStore) {
+      for (let attempt = 1; attempt <= 5; attempt += 1) {
+        const record = await cardStore.getByReference(cardReferenceId(bookingEventId, attempt));
+        if (record && record.status === "PAID") return "cartão";
+      }
+    }
+    if (excludeMethod !== "google_pay" && googlePayStore) {
+      for (let attempt = 1; attempt <= 5; attempt += 1) {
+        const record = await googlePayStore.getByReference(
+          googlePayReferenceId(bookingEventId, attempt)
+        );
+        if (record && record.status === "PAID") return "Google Pay";
+      }
+    }
+    return null;
+  }
+
   // Acompanhamento de pagamento confirmado (#86): a 1ª notificação sai
   // na confirmação da reserva, antes do pagamento, dizendo apenas que o
   // pagamento antecipado está pendente/aguardando.
@@ -1057,7 +1182,8 @@ function createAppServer(options = {}) {
       dateIso,
       time,
     };
-    const methodLabel = method === "card" ? "cartão" : "Pix";
+    const methodLabel = method === "card" ? "cartão"
+      : method === "google_pay" ? "Google Pay" : "Pix";
     const amountFormatted = formatBRL((record.amountCents || 0) / 100);
     const originalFormatted = Number.isFinite(record.originalAmountCents)
       ? formatBRL(record.originalAmountCents / 100) : null;
@@ -1100,7 +1226,8 @@ function createAppServer(options = {}) {
       }));
     }
     const apiVersion = process.env.META_API_VERSION || "v27.0";
-    const methodLabel = method === "card" ? "cartão" : "Pix";
+    const methodLabel = method === "card" ? "cartão"
+      : method === "google_pay" ? "Google Pay" : "Pix";
     const procName = info.procName
       || PROCEDURES_CATALOG[record.procId]?.name
       || record.procId || "procedimento";
@@ -1262,8 +1389,8 @@ function createAppServer(options = {}) {
   const RECONCILE_PAID_FETCH_LIMIT = 500;
 
   async function expireOrphanRecord(record, method, store) {
-    const paymentState = method === "card"
-      ? cardPaymentState("EXPIRED") : pixPaymentState("EXPIRED");
+    const paymentState = method === "pix"
+      ? pixPaymentState("EXPIRED") : cardPaymentState("EXPIRED");
     const updated = await store.update(record.referenceId, {
       status: "EXPIRED",
       paymentState,
@@ -1458,14 +1585,22 @@ function createAppServer(options = {}) {
           sanitize: sanitizeCardOrder,
           sync: syncCardRecordStatus,
         });
+        const googlePay = await reconcileMethod({
+          method: "google_pay",
+          store: googlePayStore,
+          statuses: ["WAITING", "IN_ANALYSIS"],
+          getFn: googlePayGetFn,
+          sanitize: sanitizeGooglePayOrder,
+          sync: syncGooglePayRecordStatus,
+        });
         const totals = {
           checked: 0, updated: 0, paid: 0, expired: 0, errors: 0, skipped: 0,
           followUpRetried: 0,
         };
-        for (const counts of [pix, card]) {
+        for (const counts of [pix, card, googlePay]) {
           for (const key of Object.keys(totals)) totals[key] += counts[key];
         }
-        return { ...totals, pix, card };
+        return { ...totals, pix, card, googlePay };
       } finally {
         reconcileInFlight = null;
       }
@@ -1667,6 +1802,24 @@ function createAppServer(options = {}) {
           void alerter.report("pagbank_webhook_failed", { component: "card_store" });
         }
       }
+      if (googlePayStore && verifiedReference && verifiedReference.startsWith("gpay49-")) {
+        try {
+          const record = await googlePayStore.getByReference(verifiedReference);
+          if (record) {
+            const chargeStatus = verified.charges && verified.charges[0]
+              ? verified.charges[0].status
+              : null;
+            const synced = await syncGooglePayRecordStatus(record, { status: chargeStatus });
+            await followUpPaidBooking(synced, "google_pay", googlePayStore);
+          }
+        } catch (err) {
+          console.error(
+            "Erro ao atualizar registro Google Pay pelo webhook:",
+            err && err.message ? err.message : err
+          );
+          void alerter.report("pagbank_webhook_failed", { component: "google_pay_store" });
+        }
+      }
       console.log(
         `Webhook PagBank (${config.environment}) processado:`,
         JSON.stringify({ environment: config.environment, authenticity, notification: summary, verified })
@@ -1769,15 +1922,13 @@ function createAppServer(options = {}) {
           throw err;
         }
 
-        // Mesmo booking já pago via Pix nunca gera cobrança de cartão.
-        if (pixStore) {
-          const pixRecord = await pixStore.getByReference(pixReferenceId(bookingEventId));
-          if (pixRecord && pixRecord.status === "PAID") {
-            const err = new Error("Booking já pago via Pix.");
-            err.status = 409;
-            err.publicError = "Este agendamento já foi pago via Pix. Nenhuma cobrança de cartão foi feita.";
-            throw err;
-          }
+        // Mesmo booking já pago por outro método nunca gera nova cobrança.
+        const paidOtherMethod = await findPaidOtherMethod(bookingEventId, "pix");
+        if (paidOtherMethod) {
+          const err = new Error(`Booking já pago via ${paidOtherMethod}.`);
+          err.status = 409;
+          err.publicError = `Este agendamento já foi pago via ${paidOtherMethod}. Nenhuma cobrança Pix foi feita.`;
+          throw err;
         }
         const snapshotPrice = Number(booking.price) > 0 ? Number(booking.price) : proc.price;
         const amountCents = calculatePixAmountCents(snapshotPrice);
@@ -2050,15 +2201,13 @@ function createAppServer(options = {}) {
           throw err;
         }
 
-        // Mesmo booking já pago via Pix nunca gera cobrança de cartão.
-        if (pixStore) {
-          const pixRecord = await pixStore.getByReference(pixReferenceId(bookingEventId));
-          if (pixRecord && pixRecord.status === "PAID") {
-            const err = new Error("Booking já pago via Pix.");
-            err.status = 409;
-            err.publicError = "Este agendamento já foi pago via Pix. Nenhuma cobrança de cartão foi feita.";
-            throw err;
-          }
+        // Mesmo booking já pago por outro método nunca gera nova cobrança.
+        const paidOtherMethod = await findPaidOtherMethod(bookingEventId, "card");
+        if (paidOtherMethod) {
+          const err = new Error(`Booking já pago via ${paidOtherMethod}.`);
+          err.status = 409;
+          err.publicError = `Este agendamento já foi pago via ${paidOtherMethod}. Nenhuma cobrança de cartão foi feita.`;
+          throw err;
         }
         const snapshotPrice = Number(booking.price) > 0 ? Number(booking.price) : proc.price;
         const amountCents = calculatePixAmountCents(snapshotPrice);
@@ -2169,6 +2318,248 @@ function createAppServer(options = {}) {
       } catch (err) {
         console.error(`Erro ao consultar pedido de cartão (${pagbankEnvironment}):`, err && err.message ? err.message : err);
         return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do cartão." });
+      }
+    }
+
+    // Google Pay (#49, slice sandbox): fail-closed fora de sandbox —
+    // googlePayEnabled já exige environment=sandbox + flag própria;
+    // em production responde 403 mesmo com a flag ligada. A credencial
+    // do Google é repassada uma única vez e nunca persistida/logada.
+    if (req.method === "POST" && pathname === "/pagbank/google-pay/orders") {
+      const limit = googlePayCreateLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { ok: false, error: "Muitas tentativas em sequência. Aguarde alguns instantes." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      if (!googlePayEnabled) {
+        return sendJson(req, res, 403, { ok: false, error: "Pagamento com Google Pay ainda não está habilitado." });
+      }
+      if (!googlePayStore) {
+        if (googlePayStoreConfigError) {
+          console.error("Store Google Pay mal configurada:", googlePayStoreConfigError.message);
+        }
+        return sendJson(req, res, 503, { ok: false, error: "Pagamento com Google Pay indisponível no momento. Sua reserva segue válida para pagamento no salão." });
+      }
+
+      let data;
+      try {
+        data = await readJsonBody(req);
+      } catch (err) {
+        return sendJson(req, res, 400, { ok: false, error: err.message || "Payload inválido." });
+      }
+      if (!data || typeof data !== "object" || Array.isArray(data)) {
+        return sendJson(req, res, 400, { ok: false, error: "Payload inválido." });
+      }
+      // Defesa em profundidade: dado bruto de cartão nunca é aceito,
+      // logado ou repassado. Só a credencial do Google Pay.
+      if (RAW_CARD_FIELDS.some((field) => field in data)) {
+        return sendJson(req, res, 400, { ok: false, error: "Dados de cartão não devem ser enviados; use o Google Pay." });
+      }
+      const bookingEventId = typeof data.bookingEventId === "string" ? data.bookingEventId.trim() : "";
+      const procId = typeof data.procId === "string" ? data.procId.trim() : "";
+      const { procedures: googlePayCatalogProcedures } = await catalogService.getCatalog();
+      const proc = catalogMap(googlePayCatalogProcedures)[procId];
+      const clientName = String(data.clientName || "").trim();
+      const clientEmail = String(data.clientEmail || "").trim().toLowerCase();
+      const clientTaxId = String(data.clientTaxId || "").replace(/\D/g, "");
+      const credential = typeof data.credential === "string" ? data.credential.trim() : "";
+      if (!/^[A-Za-z0-9_-]{8,128}$/.test(bookingEventId)) {
+        return sendJson(req, res, 400, { ok: false, error: "Agendamento não identificado. Sua reserva segue válida para pagamento no salão." });
+      }
+      if (!proc) {
+        return sendJson(req, res, 400, { ok: false, error: "Procedimento inválido." });
+      }
+      if (clientName.length < 3 || clientName.length > 120) {
+        return sendJson(req, res, 400, { ok: false, error: "Informe seu nome completo." });
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)) {
+        return sendJson(req, res, 400, { ok: false, error: "Informe um e-mail válido para pagar com Google Pay." });
+      }
+      if (!isValidCpf(clientTaxId)) {
+        return sendJson(req, res, 400, { ok: false, error: "Informe um CPF válido para pagar com Google Pay." });
+      }
+      // Token do Google Pay: string opaca (JSON assinado/criptografado
+      // pelo Google). Só tamanho é validado; conteúdo nunca é logado.
+      if (credential.length < 20 || credential.length > 8192) {
+        return sendJson(req, res, 400, { ok: false, error: "Não foi possível confirmar o Google Pay. Tente novamente; sua reserva segue válida." });
+      }
+
+      // Uma cobrança por tentativa, como no cartão: recusa permite nova
+      // tentativa com referência nova; aprovado/em análise deduplica.
+      const inFlightKey = googlePayReferenceId(bookingEventId, "inflight");
+      if (googlePayInFlight.has(inFlightKey)) {
+        try {
+          const record = await googlePayInFlight.get(inFlightKey);
+          return sendJson(req, res, 200, { ok: true, duplicate: true, order: publicGooglePayOrder(record) });
+        } catch {
+          return sendJson(req, res, 502, { ok: false, error: "Não foi possível processar o Google Pay no momento. Sua reserva segue válida para pagamento no salão." });
+        }
+      }
+
+      const createPromise = (async () => {
+        for (let attempt = 1; attempt <= 5; attempt += 1) {
+          const existing = await googlePayStore.getByReference(
+            googlePayReferenceId(bookingEventId, attempt)
+          );
+          if (!existing || !existing.orderId) break;
+          if (["PAID", "IN_ANALYSIS", "WAITING"].includes(existing.status)) {
+            return { record: existing, duplicate: true };
+          }
+          if (attempt === 5) {
+            const err = new Error("Limite de tentativas de Google Pay atingido.");
+            err.status = 429;
+            err.publicError = "Muitas tentativas com Google Pay. Sua reserva segue válida; pague no salão ou fale com a profissional pelo WhatsApp.";
+            throw err;
+          }
+        }
+        let attempt = 1;
+        while (attempt <= 5) {
+          const existing = await googlePayStore.getByReference(
+            googlePayReferenceId(bookingEventId, attempt)
+          );
+          if (!existing) break;
+          attempt += 1;
+        }
+        const referenceId = googlePayReferenceId(bookingEventId, attempt);
+
+        const booking = await verifyPixBooking(bookingEventId);
+        if (!booking) {
+          const err = new Error("Agendamento não encontrado.");
+          err.status = 404;
+          err.publicError = "Agendamento não encontrado para pagar com Google Pay.";
+          throw err;
+        }
+        if (booking.procId !== proc.id) {
+          const err = new Error("Procedimento divergente do agendamento.");
+          err.status = 409;
+          err.publicError = "O procedimento não corresponde ao agendamento reservado.";
+          throw err;
+        }
+        const now = nowFn();
+        const windowStartMs = Number.isFinite(booking.createdAtMs) ? booking.createdAtMs : now;
+        if (now >= windowStartMs + PIX_PAYMENT_WINDOW_MS) {
+          const err = new Error("Janela de pagamento com desconto expirada.");
+          err.status = 410;
+          err.publicError = "A janela de 5 minutos para pagar com desconto expirou. Sua reserva segue válida para pagamento normal no salão.";
+          throw err;
+        }
+
+        // Mesmo booking já pago por outro método nunca gera nova cobrança.
+        const paidOtherMethod = await findPaidOtherMethod(bookingEventId, "google_pay");
+        if (paidOtherMethod) {
+          const err = new Error(`Booking já pago via ${paidOtherMethod}.`);
+          err.status = 409;
+          err.publicError = `Este agendamento já foi pago via ${paidOtherMethod}. Nenhuma cobrança de Google Pay foi feita.`;
+          throw err;
+        }
+        const snapshotPrice = Number(booking.price) > 0 ? Number(booking.price) : proc.price;
+        const amountCents = calculatePixAmountCents(snapshotPrice);
+        const notificationUrl = String(pixEnv.PAGBANK_WEBHOOK_URL || "").trim();
+        const created = await googlePayCreateFn({
+          referenceId,
+          customerName: clientName,
+          customerEmail: clientEmail,
+          customerTaxId: clientTaxId,
+          itemName: `${proc.name} - Atelier Cílios`,
+          amountCents,
+          credential,
+          notificationUrls: notificationUrl ? [notificationUrl] : undefined,
+        });
+        const sanitized = sanitizeGooglePayOrder(created);
+        if (!sanitized || !sanitized.orderId || !sanitized.status) {
+          throw new Error("Resposta de Google Pay inválida do PagBank.");
+        }
+        const record = {
+          referenceId,
+          environment: pagbankEnvironment,
+          bookingEventId,
+          procId: proc.id,
+          orderId: sanitized.orderId,
+          status: sanitized.status,
+          amountCents,
+          originalAmountCents: Math.round(snapshotPrice * 100),
+          discountPercent: PIX_DISCOUNT_PERCENT,
+          installments: 1,
+          methodType: sanitized.methodType || "CREDIT_CARD",
+          walletType: "GOOGLE_PAY",
+          brand: sanitized.brand || "",
+          lastDigits: sanitized.lastDigits || "",
+          paymentState: googlePayPaymentState(sanitized.status),
+          createdAt: new Date(now).toISOString(),
+          updatedAt: new Date(now).toISOString(),
+        };
+        const stored = await googlePayStore.create(record);
+        return { record: stored.record || record, duplicate: !stored.created };
+      })();
+      const inFlightPromise = createPromise.then((result) => result.record);
+      inFlightPromise.catch(() => {});
+      googlePayInFlight.set(inFlightKey, inFlightPromise);
+      try {
+        const { record, duplicate } = await createPromise;
+        await followUpPaidBooking(record, "google_pay", googlePayStore);
+        return sendJson(req, res, duplicate ? 200 : 201, {
+          ok: true,
+          duplicate,
+          order: publicGooglePayOrder(record),
+        });
+      } catch (err) {
+        // Nunca logar a credencial do Google Pay, CPF ou e-mail.
+        console.error(`Erro ao criar pedido Google Pay (${pagbankEnvironment}):`, err && err.message ? err.message : err);
+        if (!err.status || err.status >= 500) {
+          void alerter.report("google_pay_create_failed", { status: err.status });
+        }
+        return sendJson(req, res, err.status || 502, {
+          ok: false,
+          error: err.publicError
+            || "Não foi possível processar o Google Pay no momento. Sua reserva segue válida para pagamento no salão.",
+        });
+      } finally {
+        googlePayInFlight.delete(inFlightKey);
+      }
+    }
+
+    if (req.method === "GET" && pathname.startsWith("/pagbank/google-pay/orders/")) {
+      const limit = googlePayStatusLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { ok: false, error: "Muitas consultas em sequência. Aguarde alguns instantes." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      if (!googlePayEnabled) {
+        return sendJson(req, res, 403, { ok: false, error: "Pagamento com Google Pay ainda não está habilitado." });
+      }
+      if (!googlePayStore) {
+        return sendJson(req, res, 503, { ok: false, error: "Pagamento com Google Pay indisponível no momento." });
+      }
+      let orderId;
+      try {
+        orderId = decodeURIComponent(pathname.slice("/pagbank/google-pay/orders/".length));
+      } catch {
+        return sendJson(req, res, 400, { ok: false, error: "Identificador de pedido Google Pay inválido." });
+      }
+      if (!ORDER_ID_PATTERN.test(orderId)) {
+        return sendJson(req, res, 400, { ok: false, error: "Identificador de pedido Google Pay inválido." });
+      }
+      try {
+        // Polling sanitizado, estado sempre reconfirmado na API.
+        const sanitized = sanitizeGooglePayOrder(await googlePayGetFn(orderId));
+        if (!sanitized || sanitized.orderId !== orderId) {
+          return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do Google Pay." });
+        }
+        let record = sanitized.referenceId
+          ? await googlePayStore.getByReference(sanitized.referenceId)
+          : null;
+        if (!record) record = await googlePayStore.getByOrderId(orderId);
+        if (record) {
+          record = await syncGooglePayRecordStatus(record, sanitized);
+          await followUpPaidBooking(record, "google_pay", googlePayStore);
+          return sendJson(req, res, 200, { ok: true, order: publicGooglePayOrder(record) });
+        }
+        return sendJson(req, res, 200, { ok: true, order: publicGooglePayOrder(sanitized) });
+      } catch (err) {
+        console.error(`Erro ao consultar pedido Google Pay (${pagbankEnvironment}):`, err && err.message ? err.message : err);
+        return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do Google Pay." });
       }
     }
 
@@ -2386,6 +2777,8 @@ Pagamento: ${booking.paymentIntent === "pix_advance"
                 ? `reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação com 5% de desconto; se não confirmar, valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
                 : booking.paymentIntent === "card_advance"
                   ? `reserva feita; pagamento antecipado no cartão pendente/aguardando aprovação com 5% de desconto; se não aprovar, valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
+                  : booking.paymentIntent === "google_pay_advance"
+                    ? `reserva feita; pagamento antecipado no Google Pay pendente/aguardando confirmação com 5% de desconto; se não confirmar, valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
                   : booking.paymentIntent === "salon"
                   ? `no salão, valor cheio ${booking.priceFormatted}`
                   : "não informado"}
@@ -2437,7 +2830,7 @@ Uso: preparo do atendimento. Dados sensíveis e observações são restritos à 
           // httpStatus é detalhe interno do alerta (#61), fora da API.
           notifications: notifications.map(({ httpStatus, ...item }) => item),
           paymentIntent: booking.paymentIntent || null,
-          paymentState: ["pix_advance", "card_advance"].includes(booking.paymentIntent)
+          paymentState: ["pix_advance", "card_advance", "google_pay_advance"].includes(booking.paymentIntent)
             ? "awaiting_payment" : "pay_at_salon_full_price",
           priceFormatted: booking.priceFormatted,
         };
@@ -2499,6 +2892,8 @@ module.exports = {
   pixPaymentState,
   cardReferenceId,
   cardPaymentState,
+  googlePayReferenceId,
+  googlePayPaymentState,
   createRateLimiter,
   getAllowedOrigins,
   hasBusyOverlap,

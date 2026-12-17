@@ -64,6 +64,23 @@ class PagBankApiError extends Error {
   }
 }
 
+// Único ponto que monta o payment_method do Google Pay (#49). Ver o
+// comentário em createGooglePayOrder: forma a confirmar com o PagBank
+// (wallet documentado na issue; type/installments/capture herdados do
+// cartão #58). Se a API esperar outra forma (ex.: type próprio de
+// carteira), a correção é só aqui.
+function buildGooglePayPaymentMethod(credential) {
+  return {
+    type: "CREDIT_CARD",
+    installments: 1,
+    capture: true,
+    wallet: {
+      type: "GOOGLE_PAY",
+      credential: String(credential),
+    },
+  };
+}
+
 function createPagBankClient(options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
   const config = options.config || getPagBankConfig(options.env || process.env);
@@ -200,6 +217,55 @@ function createPagBankClient(options = {}) {
             description: String(itemName),
             amount: { value: Number(amountCents), currency: "BRL" },
             payment_method: paymentMethod,
+          },
+        ],
+      };
+      if (Array.isArray(notificationUrls) && notificationUrls.length > 0) {
+        body.notification_urls = notificationUrls.map((url) => String(url));
+      }
+      return request("/orders", { method: "POST", body });
+    },
+
+    // Cobrança Google Pay (#49, slice sandbox): a credencial é o token
+    // que o Google Pay devolve ao navegador; ela só trafega nesta
+    // chamada e nunca é persistida nem logada. A montagem do
+    // payment_method fica isolada em buildGooglePayPaymentMethod
+    // (abaixo) porque a forma exata não pôde ser confirmada na
+    // referência oficial acessível neste slice: a issue #49 documenta
+    // o objeto wallet { type: "GOOGLE_PAY", credential }; o type
+    // CREDIT_CARD + installments/capture segue o padrão da cobrança
+    // de cartão (#58), já que a credencial do Google Pay é um token
+    // de cartão. Confirmar com o PagBank antes de qualquer produção.
+    async createGooglePayOrder({
+      referenceId,
+      customerName,
+      customerEmail,
+      customerTaxId,
+      itemName,
+      amountCents,
+      credential,
+      notificationUrls,
+    }) {
+      const body = {
+        reference_id: String(referenceId),
+        customer: {
+          name: String(customerName),
+          email: String(customerEmail),
+          tax_id: String(customerTaxId),
+        },
+        items: [
+          {
+            name: String(itemName),
+            quantity: 1,
+            unit_amount: Number(amountCents),
+          },
+        ],
+        charges: [
+          {
+            reference_id: String(referenceId),
+            description: String(itemName),
+            amount: { value: Number(amountCents), currency: "BRL" },
+            payment_method: buildGooglePayPaymentMethod(credential),
           },
         ],
       };
@@ -389,8 +455,20 @@ function sanitizeCardOrder(order) {
   };
 }
 
+// Sanitiza o pedido Google Pay para o frontend: status, valor, método
+// e bandeira/últimos 4 quando a API os devolve. Nunca expõe a
+// credencial da carteira, cliente, CPF ou payload bruto — mesmo que a
+// API ecoe a credencial na resposta.
+function sanitizeGooglePayOrder(order) {
+  const sanitized = sanitizeCardOrder(order);
+  if (!sanitized) return null;
+  return { ...sanitized, walletType: "GOOGLE_PAY" };
+}
+
 module.exports = {
   sanitizeCardOrder,
+  sanitizeGooglePayOrder,
+  buildGooglePayPaymentMethod,
   ORDER_ID_PATTERN,
   PAGBANK_PRODUCTION_BASE_URL,
   PAGBANK_SANDBOX_BASE_URL,

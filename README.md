@@ -100,6 +100,9 @@ em `js/data.js` (`CONFIG`):
 | `MIN_BOOKING_LEAD_MINUTES` | Antecedência mínima em minutos (60) |
 | `PIX_TRANSPARENT_ENABLED` | Pix transparente na página (#57); `false` por padrão |
 | `CARD_TRANSPARENT_ENABLED` | Cartão transparente na página (#58); `false` por padrão |
+| `GOOGLE_PAY_ENABLED` | Google Pay na página (#49, slice sandbox); `false` por padrão e fail-closed sem os parâmetros abaixo |
+| `GOOGLE_PAY_MERCHANT_ID` / `GOOGLE_PAY_MERCHANT_NAME` | Merchant do Google Pay & Wallet Console; ID vazio por padrão (obrigatório para exibir o botão) |
+| `GOOGLE_PAY_GATEWAY` / `GOOGLE_PAY_GATEWAY_MERCHANT_ID` | Parâmetros `PAYMENT_GATEWAY` do PagBank doméstico; vazios por padrão até confirmação oficial (não usar PagSeguro International) |
 
 ## Variáveis de ambiente do backend
 
@@ -132,6 +135,9 @@ só na configuração do serviço.
 | `PAGBANK_ACCESS_TOKEN` | Token PagBank Sandbox (Secret Manager no Cloud Run) | sem padrão |
 | `PAGBANK_PIX_TRANSPARENT_ENABLED` | Habilita os endpoints de Pix transparente (#57) | `false` |
 | `PAGBANK_CARD_TRANSPARENT_ENABLED` | Habilita os endpoints de cartão transparente (#58) | `false` |
+| `PAGBANK_GOOGLE_PAY_ENABLED` | Habilita os endpoints Google Pay (#49) **somente em sandbox**; em produção responde 403 mesmo ligada | `false` |
+| `GOOGLE_PAY_PAYMENT_STORE` | Persistência durável dos pedidos Google Pay; use `firestore` (sem ela, vale `PIX_PAYMENT_STORE`) | sem padrão (Google Pay retorna 503) |
+| `FIRESTORE_GOOGLE_PAY_COLLECTION` | Coleção dos pedidos Google Pay | `google_pay_orders` |
 | `CARD_PAYMENT_STORE` | Persistência durável dos pedidos de cartão; use `firestore` (sem ela, vale `PIX_PAYMENT_STORE`) | sem padrão (cartão retorna 503) |
 | `FIRESTORE_CARD_COLLECTION` | Coleção dos pedidos de cartão | `card_orders` |
 | `PAGBANK_WEBHOOK_URL` | URL pública do webhook enviada como `notification_urls` no pedido Pix | sem padrão |
@@ -188,6 +194,33 @@ primeiro, flags desligadas por padrão nos dois lados
 (`CARD_TRANSPARENT_ENABLED` e `PAGBANK_CARD_TRANSPARENT_ENABLED`);
 produção só após a Etapa B da #51, com chave pública e token próprios.
 
+### Google Pay (issue #49, slice sandbox)
+
+Mesmo fluxo do Pix/cartão: pagar antecipado com Google Pay confirma a
+reserva, abre o bottom sheet com o **botão oficial do Google Pay**
+(`pay.js`) e aplica os mesmos 5% de desconto à vista na janela de 5
+minutos. Neste slice o ambiente do Google Pay é **sempre `TEST`** e o
+backend é **fail-closed fora de sandbox**: `PAGBANK_GOOGLE_PAY_ENABLED`
+só habilita com `PAGBANK_ENVIRONMENT=sandbox`; em produção os
+endpoints respondem 403 mesmo com a flag ligada. O botão só aparece
+com flag do frontend ligada, configuração completa
+(`GOOGLE_PAY_MERCHANT_ID`, `GOOGLE_PAY_GATEWAY` e
+`GOOGLE_PAY_GATEWAY_MERCHANT_ID` em `js/data.js`, vazios por padrão) e
+`isReadyToPay` positivo. A credencial que o Google devolve vai uma
+única vez ao backend e ao PagBank (objeto `wallet`
+`{type: "GOOGLE_PAY", credential}` na API de Pedidos); nunca é
+persistida nem logada, e dado bruto de cartão é recusado. Estados:
+aprovado (`PAID`), recusado com nova tentativa (referência nova por
+tentativa, teto de 5) e `IN_ANALYSIS`/`WAITING` aguardando webhook
+reconfirmado/polling/reconciliação. Não pagar nunca cancela: continua
+pelo valor cheio para conversa no WhatsApp. Pendências antes de
+qualquer produção: confirmar com o PagBank doméstico os parâmetros
+`gateway`/`gatewayMerchantId` e a forma exata do `payment_method`
+(não usar PagSeguro International, produto diferente), aprovação do
+site no Google Pay & Wallet Console e liberação da API de Pedidos em
+produção (#51). Apple Pay e Pix por biometria continuam fora deste
+slice, na #49.
+
 ### Notificação à profissional por WhatsApp
 
 Após criar o evento, o backend envia o template `notificacao_profissional`
@@ -201,7 +234,7 @@ cliente, procedimento, data, horário, telefone da cliente só com dígitos
 formulário. Sem `META_ACCESS_TOKEN`/`META_PHONE_NUMBER_ID`, o agendamento
 continua sendo registrado e cada destinatário retorna `not_configured` em
 `notifications` (números mascarados na resposta). Quando o pagamento
-antecipado (Pix ou cartão) é confirmado (`PAID` reconfirmado na API,
+antecipado (Pix, cartão ou Google Pay) é confirmado (`PAID` reconfirmado na API,
 via webhook ou polling), o evento do Calendar é atualizado para
 **PAGO com desconto** (`paymentState: paid_discount`) e os mesmos
 destinatários recebem uma mensagem de acompanhamento "Pagamento

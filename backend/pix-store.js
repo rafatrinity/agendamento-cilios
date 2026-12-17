@@ -249,6 +249,10 @@ function paymentCollectionName(env = process.env, kind = "pix") {
     return String(env.FIRESTORE_CARD_COLLECTION || "").trim()
       || (production ? "card_orders_production" : "card_orders");
   }
+  if (kind === "google_pay") {
+    return String(env.FIRESTORE_GOOGLE_PAY_COLLECTION || "").trim()
+      || (production ? "google_pay_orders_production" : "google_pay_orders");
+  }
   return String(env.FIRESTORE_PIX_COLLECTION || "").trim()
     || (production ? "pix_orders_production" : "pix_orders");
 }
@@ -286,9 +290,27 @@ function createConfiguredCardStore(env = process.env, options = {}) {
   });
 }
 
+// Store do Google Pay (#49, slice sandbox): mesma mecânica durável,
+// coleção própria. O registro guarda só dados sanitizados (referência,
+// agendamento, valores, status, bandeira/últimos 4 quando a API
+// devolve). A credencial do Google Pay, CPF e e-mail nunca são
+// persistidos.
+function createConfiguredGooglePayStore(env = process.env, options = {}) {
+  const mode = String(env.GOOGLE_PAY_PAYMENT_STORE || env.PIX_PAYMENT_STORE || "").trim().toLowerCase();
+  if (mode !== "firestore") return null;
+  return createFirestorePixStore({
+    projectId: env.FIRESTORE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT,
+    collection: paymentCollectionName(env, "google_pay"),
+    fetchImpl: options.fetchImpl,
+    tokenFn: options.tokenFn,
+    timeoutMs: options.timeoutMs,
+  });
+}
+
 module.exports = {
   paymentCollectionName,
   createConfiguredCardStore,
+  createConfiguredGooglePayStore,
   createConfiguredPixStore,
   createFirestorePixStore,
   createMemoryPixStore,
