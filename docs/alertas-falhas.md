@@ -7,8 +7,8 @@
 | Notificação WhatsApp à profissional após criar evento | Meta fora do ar, token expirado, template recusado | **Sim** — evento existia, ninguém era avisado | Retry curto em falha transitória + alerta `whatsapp_notification_failed` |
 | Criação de evento no Calendar (`POST /book`) | API do Google 5xx/403 | Não — cliente via erro | Alerta `calendar_create_failed` (conflito 409/412 não alerta) |
 | Consulta freeBusy | API do Google 5xx/403 | Não — site mostrava erro | Retry curto (leitura idempotente) + alerta `calendar_freebusy_failed` |
-| Webhook PagBank (reconfirmar pedido / atualizar registro Pix) | API PagBank fora, Firestore fora | Parcial — Pix pago podia não refletir | Alerta `pagbank_webhook_failed`; reentrega do PagBank + reconfirmação na API já são o retry natural |
-| Criação de cobrança Pix | PagBank 5xx | Não — cliente via mensagem e reserva seguia válida | Alerta `pix_create_failed` só em erro de servidor |
+| Webhook Mercado Pago (reconfirmar pedido / atualizar registro Pix) | API Mercado Pago fora, Firestore fora | Parcial — Pix pago podia não refletir | Alerta `mercadopago_webhook_failed`; reentrega do Mercado Pago + reconfirmação na API já são o retry natural |
+| Criação de cobrança Pix | Mercado Pago 5xx | Não — cliente via mensagem e reserva seguia válida | Alerta `mercadopago_pix_create_failed` só em erro de servidor |
 | Erro interno no `/book` | bug/exceção | Não | Alerta `booking_internal_error` |
 | Catálogo dinâmico indisponível | Firestore fora | Degrada para fallback estático com log | Sem alerta WhatsApp (site continua vendendo); log existente basta nesta escala |
 
@@ -51,8 +51,9 @@
 - **Evento não criou**: a cliente vê erro e pode tentar de novo; o
   `requestId` impede duplicar se a primeira tentativa tiver criado.
 - **Webhook Pix falhou**: o estado é sempre reconfirmado na API do
-  PagBank na consulta de status; pagamento não se perde, no máximo
-  demora a refletir. Nunca cancelar agendamento por isso (regra #57).
+  Mercado Pago na consulta de status e na reconciliação periódica;
+  pagamento não se perde, no máximo demora a refletir. Nunca cancelar
+  agendamento por isso.
 
 ## Alerta no GCP (recomendado, passo manual)
 

@@ -1,11 +1,11 @@
 "use strict";
 
-// Persistência dos pedidos Pix transparentes (issue #57).
+// Persistência dos pedidos Pix Mercado Pago (issue #90).
 //
 // Em produção/sandbox publicado o registro precisa ser durável: a memória
 // do Cloud Run não é ledger financeiro. O backend só habilita o Pix com
-// PIX_PAYMENT_STORE=firestore com FIRESTORE_PROJECT_ID explícito, ou com
-// uma store injetada nos testes. O Cloud Run injeta automaticamente só
+// MERCADOPAGO_PIX_PAYMENT_STORE=firestore com FIRESTORE_PROJECT_ID
+// explícito, ou com uma store injetada nos testes. O Cloud Run injeta automaticamente só
 // PORT/K_SERVICE/K_REVISION/K_CONFIGURATION — GOOGLE_CLOUD_PROJECT NÃO é
 // injetada pelo runtime; ela só vale como fallback se for configurada
 // manualmente no serviço. Sem projeto, a criação da store falha de forma
@@ -99,7 +99,7 @@ function createFirestorePixStore(options = {}) {
     );
   }
   const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : DEFAULT_TIMEOUT_MS;
-  const collection = String(options.collection || "pix_orders").trim();
+  const collection = String(options.collection || "mercadopago_pix_orders").trim();
   const fetchImpl = options.fetchImpl || fetch;
   const database = String(options.database || "(default)").trim();
   const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}`
@@ -122,7 +122,7 @@ function createFirestorePixStore(options = {}) {
 
   async function request(path, { method = "GET", body } = {}) {
     const token = await accessToken();
-    // Mesmo padrão do cliente PagBank: sem timeout, uma API travada
+    // Sem timeout, uma API travada
     // prenderia a requisição até o timeout da instância.
     const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
       ? AbortSignal.timeout(timeoutMs)
@@ -236,94 +236,28 @@ function createFirestorePixStore(options = {}) {
   return store;
 }
 
-// Coleções separadas por ambiente (#51 Etapa B, revisão Gemini): o
-// padrão de produção é distinto do sandbox para um pedido de teste
-// nunca se misturar ao ledger real (nem a reconciliação de produção
-// varrer pedidos sandbox). FIRESTORE_PIX_COLLECTION /
-// FIRESTORE_CARD_COLLECTION explícitas continuam valendo como override,
-// mas em produção devem apontar para coleções próprias, nunca para as
-// do sandbox (pix_orders/card_orders).
-function paymentCollectionName(env = process.env, kind = "pix") {
-  const production = String(env.PAGBANK_ENVIRONMENT || "sandbox").trim().toLowerCase() === "production";
-  if (kind === "card") {
-    return String(env.FIRESTORE_CARD_COLLECTION || "").trim()
-      || (production ? "card_orders_production" : "card_orders");
-  }
-  if (kind === "google_pay") {
-    return String(env.FIRESTORE_GOOGLE_PAY_COLLECTION || "").trim()
-      || (production ? "google_pay_orders_production" : "google_pay_orders");
-  }
-  if (kind === "mercadopago_pix") {
-    // Ambiente próprio do Mercado Pago (#90), independente do PagBank.
-    const mpProduction = String(env.MERCADOPAGO_ENVIRONMENT || "").trim().toLowerCase() === "production";
-    return String(env.FIRESTORE_MERCADOPAGO_PIX_COLLECTION || "").trim()
-      || (mpProduction ? "mercadopago_pix_orders_production" : "mercadopago_pix_orders");
-  }
-  return String(env.FIRESTORE_PIX_COLLECTION || "").trim()
-    || (production ? "pix_orders_production" : "pix_orders");
+// Coleção separada por ambiente do Mercado Pago (#90): o padrão de
+// produção é distinto do de teste para um pedido de teste nunca se
+// misturar ao ledger real (nem a reconciliação de produção varrer
+// pedidos de teste). FIRESTORE_MERCADOPAGO_PIX_COLLECTION explícita
+// continua valendo como override.
+function paymentCollectionName(env = process.env) {
+  const production = String(env.MERCADOPAGO_ENVIRONMENT || "").trim().toLowerCase() === "production";
+  return String(env.FIRESTORE_MERCADOPAGO_PIX_COLLECTION || "").trim()
+    || (production ? "mercadopago_pix_orders_production" : "mercadopago_pix_orders");
 }
 
 // Retorna a store durável configurada ou null quando nenhuma foi
 // configurada. Memória nunca é escolhida implicitamente aqui: quem chama
-// decide (testes injetam a store de memória explicitamente).
-function createConfiguredPixStore(env = process.env, options = {}) {
-  const mode = String(env.PIX_PAYMENT_STORE || "").trim().toLowerCase();
-  if (mode !== "firestore") return null;
-  return createFirestorePixStore({
-    // FIRESTORE_PROJECT_ID explícito é o caminho suportado; o fallback
-    // para GOOGLE_CLOUD_PROJECT só ajuda se ela for setada manualmente.
-    projectId: env.FIRESTORE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT,
-    collection: paymentCollectionName(env, "pix"),
-    fetchImpl: options.fetchImpl,
-    tokenFn: options.tokenFn,
-    timeoutMs: options.timeoutMs,
-  });
-}
-
-// Store do cartão transparente (#58): mesma mecânica durável do Pix,
-// coleção própria. O registro guarda só dados sanitizados (referência,
-// agendamento, valores, status, método, bandeira/últimos 4 quando a API
-// devolve). Cartão criptografado, CPF e e-mail nunca são persistidos.
-function createConfiguredCardStore(env = process.env, options = {}) {
-  const mode = String(env.CARD_PAYMENT_STORE || env.PIX_PAYMENT_STORE || "").trim().toLowerCase();
-  if (mode !== "firestore") return null;
-  return createFirestorePixStore({
-    projectId: env.FIRESTORE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT,
-    collection: paymentCollectionName(env, "card"),
-    fetchImpl: options.fetchImpl,
-    tokenFn: options.tokenFn,
-    timeoutMs: options.timeoutMs,
-  });
-}
-
-// Store do Google Pay (#49, slice sandbox): mesma mecânica durável,
-// coleção própria. O registro guarda só dados sanitizados (referência,
-// agendamento, valores, status, bandeira/últimos 4 quando a API
-// devolve). A credencial do Google Pay, CPF e e-mail nunca são
-// persistidos.
-function createConfiguredGooglePayStore(env = process.env, options = {}) {
-  const mode = String(env.GOOGLE_PAY_PAYMENT_STORE || env.PIX_PAYMENT_STORE || "").trim().toLowerCase();
-  if (mode !== "firestore") return null;
-  return createFirestorePixStore({
-    projectId: env.FIRESTORE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT,
-    collection: paymentCollectionName(env, "google_pay"),
-    fetchImpl: options.fetchImpl,
-    tokenFn: options.tokenFn,
-    timeoutMs: options.timeoutMs,
-  });
-}
-
-// Store do Pix Mercado Pago (#90): mesma mecânica durável, coleção
-// própria por ambiente do Mercado Pago. O registro guarda só dados
-// sanitizados (referência, agendamento, valores, status, QR e
-// expiração). CPF e e-mail nunca são persistidos.
+// decide (testes injetam a store de memória explicitamente). O registro
+// guarda só dados sanitizados (referência, agendamento, valores, status,
+// QR e expiração). CPF e e-mail nunca são persistidos.
 function createConfiguredMercadoPagoPixStore(env = process.env, options = {}) {
-  const mode = String(env.MERCADOPAGO_PIX_PAYMENT_STORE || env.PIX_PAYMENT_STORE || "")
-    .trim().toLowerCase();
+  const mode = String(env.MERCADOPAGO_PIX_PAYMENT_STORE || "").trim().toLowerCase();
   if (mode !== "firestore") return null;
   return createFirestorePixStore({
     projectId: env.FIRESTORE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT,
-    collection: paymentCollectionName(env, "mercadopago_pix"),
+    collection: paymentCollectionName(env),
     fetchImpl: options.fetchImpl,
     tokenFn: options.tokenFn,
     timeoutMs: options.timeoutMs,
@@ -332,10 +266,7 @@ function createConfiguredMercadoPagoPixStore(env = process.env, options = {}) {
 
 module.exports = {
   paymentCollectionName,
-  createConfiguredCardStore,
-  createConfiguredGooglePayStore,
   createConfiguredMercadoPagoPixStore,
-  createConfiguredPixStore,
   createFirestorePixStore,
   createMemoryPixStore,
 };

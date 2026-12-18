@@ -8,11 +8,6 @@ import {
   syncToGoogleCalendarAPI,
   createPixOrder,
   fetchPixOrderStatus,
-  fetchCardPublicKey,
-  createCardOrder,
-  fetchCardOrderStatus,
-  createGooglePayOrder,
-  fetchGooglePayOrderStatus,
 } from "../js/api.js";
 import { state } from "../js/state.js";
 import { maskPhone } from "../js/ui.js";
@@ -307,15 +302,13 @@ test("catálogo: só Brasileiro e Russo disponíveis, com preços promocionais",
     ["volume-brasileiro", "volume-russo", "fio-a-fio", "volume-egipcio"]);
 });
 
-test("Pix transparente: flag booleana (janela temporária de teste sandbox) e desconto/janela configurados", () => {
-  // Padrão de produção é false; durante a janela de teste sandbox do
-  // Rafael a flag fica true na master. A trava real é a flag do backend.
-  assert.equal(typeof CONFIG.PIX_TRANSPARENT_ENABLED, "boolean");
+test("Pix Mercado Pago: flag ligada e desconto/janela configurados", () => {
+  assert.equal(CONFIG.MERCADOPAGO_PIX_ENABLED, true);
   assert.equal(CONFIG.PIX_DISCOUNT_PERCENT, 5);
   assert.equal(CONFIG.PIX_PAYMENT_WINDOW_MINUTES, 30);
 });
 
-test("Pix transparente: api cria e consulta pedido na nossa página, sem redirect", async () => {
+test("Pix Mercado Pago: api cria e consulta pedido na nossa página, sem redirect", async () => {
   const calls = [];
   globalThis.fetch = async (url, options = {}) => {
     calls.push({ url, options });
@@ -326,7 +319,7 @@ test("Pix transparente: api cria e consulta pedido na nossa página, sem redirec
         return {
           ok: true,
           order: {
-            orderId: "ORDE_11111111-2222-4333-8444-555555555555",
+            orderId: "ORDTST11111111222243338444555555555555",
             status: "WAITING",
             amountCents: 12350,
             qrCodeText: "pix-copia-e-cola",
@@ -336,19 +329,19 @@ test("Pix transparente: api cria e consulta pedido na nossa página, sem redirec
     };
   };
   const order = await createPixOrder({
-    bookingEventId: "evento-57",
+    bookingEventId: "evento-90",
     procId: "volume-brasileiro",
     clientName: "Maria Silva",
     clientEmail: "maria.teste@example.com",
     clientTaxId: "52998224725",
   });
   assert.equal(order.qrCodeText, "pix-copia-e-cola");
-  assert.match(calls[0].url, /\/pagbank\/pix\/orders$/);
-  assert.equal(JSON.parse(calls[0].options.body).bookingEventId, "evento-57");
+  assert.match(calls[0].url, /\/mercadopago\/pix\/orders$/);
+  assert.equal(JSON.parse(calls[0].options.body).bookingEventId, "evento-90");
 
   const status = await fetchPixOrderStatus(order.orderId);
   assert.equal(status.orderId, order.orderId);
-  assert.match(calls[1].url, /\/pagbank\/pix\/orders\/ORDE_/);
+  assert.match(calls[1].url, /\/mercadopago\/pix\/orders\/ORDTST/);
 
   globalThis.fetch = async () => ({
     ok: false,
@@ -358,12 +351,12 @@ test("Pix transparente: api cria e consulta pedido na nossa página, sem redirec
     },
   });
   await assert.rejects(
-    () => createPixOrder({ bookingEventId: "evento-57" }),
+    () => createPixOrder({ bookingEventId: "evento-90" }),
     /reserva segue válida/
   );
 });
 
-test("Pix redesign: dados primeiro, cartão de desconto e bottom sheet, sem cancelamento automático", async () => {
+test("Pix Mercado Pago: dados primeiro, cartão de desconto e bottom sheet, sem cancelamento automático", async () => {
   const [mainSource, styleSource, indexSource] = await Promise.all([
     readFile(new URL("../js/main.js", import.meta.url), "utf8"),
     readFile(new URL("../styles.css", import.meta.url), "utf8"),
@@ -372,7 +365,7 @@ test("Pix redesign: dados primeiro, cartão de desconto e bottom sheet, sem canc
   // Cartão de desconto na revisão (dados já preenchidos) + dois CTAs.
   assert.match(indexSource, /id="pixOfferCard"/);
   assert.match(indexSource, /id="payAdvanceBtn"[^>]*>Pagar antecipado com Pix/);
-  assert.match(mainSource, /Pague antecipado no \$\{methods\} e economize/);
+  assert.match(mainSource, /Pague antecipado no Pix e economize/);
   assert.match(mainSource, /Pagar antecipado com Pix · /);
   assert.match(mainSource, /confirmBtn\.textContent = "Concluir agendamento"/);
   assert.match(indexSource, /nada é cancelado automaticamente/);
@@ -395,7 +388,7 @@ test("Pix redesign: dados primeiro, cartão de desconto e bottom sheet, sem canc
   assert.doesNotMatch(mainSource, /horário foi liberado|liberar o horário|cancelar o agendamento automaticamente/i);
   assert.match(mainSource, /pix-copy-text/);
   assert.match(mainSource, /setInterval\(pollStatus, 5000\)/);
-  assert.doesNotMatch(mainSource, /checkout\.pagseguro|pagbank\.com\.br\/checkout/);
+  assert.doesNotMatch(mainSource, /mercadopago\.com\.br\/.*ticket/);
   assert.match(styleSource, /\.pix-copy\s*\{[^}]*min-height:\s*48px/s);
   // Escape no sheet usa o mesmo caminho do botão/backdrop (foco no
   // botão de reabrir), não o fechamento genérico de modal.
@@ -414,7 +407,7 @@ test("Pix redesign: dados primeiro, cartão de desconto e bottom sheet, sem canc
   assert.doesNotMatch(mainSource, /localStorage\.setItem\([^)]*(clientEmail|clientTaxId|pixCredentials)/);
 });
 
-test("Pix transparente: validação local de e-mail/CPF com dígito verificador e máscara", async () => {
+test("Pix Mercado Pago: validação local de e-mail/CPF com dígito verificador e máscara", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
   assert.match(mainSource, /function isValidPixEmail/);
   assert.match(mainSource, /function isValidPixCpf/);
@@ -427,7 +420,7 @@ test("Pix transparente: validação local de e-mail/CPF com dígito verificador 
   assert.match(mainSource, /replace\(\/\\D\/g, ""\)/);
 });
 
-test("Pix transparente: fallback da imagem do QR e restauração após reload sem dados sensíveis", async () => {
+test("Pix Mercado Pago: fallback da imagem do QR e restauração após reload sem dados sensíveis", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
   assert.match(mainSource, /image\.onerror = \(\) => image\.classList\.add\("hidden"\)/);
   assert.match(mainSource, /sessionStorage\.setItem\(PIX_SESSION_KEY/);
@@ -444,108 +437,15 @@ test("Pix transparente: fallback da imagem do QR e restauração após reload se
 });
 
 
-// --- Cartão transparente (issue #58) ---
-test("Cartão transparente: flag booleana (janela temporária de teste sandbox)", () => {
-  // Idem Pix: padrão false, true só na janela de teste; backend é a trava.
-  assert.equal(typeof CONFIG.CARD_TRANSPARENT_ENABLED, "boolean");
-});
-
-test("Cartão transparente: api busca chave pública e só envia cartão criptografado", async () => {
-  const calls = [];
-  globalThis.fetch = async (url, options = {}) => {
-    calls.push({ url, options });
-    if (String(url).endsWith("/public-key")) {
-      return { ok: true, status: 200, async json() { return { ok: true, publicKey: "chave-publica-teste" }; } };
-    }
-    return {
-      ok: true,
-      status: 201,
-      async json() {
-        return {
-          ok: true,
-          order: {
-            orderId: "ORDE_22222222-3333-4444-8555-666666666666",
-            status: "PAID",
-            amountCents: 12350,
-            installments: 1,
-          },
-        };
-      },
-    };
-  };
-  assert.equal(await fetchCardPublicKey(), "chave-publica-teste");
-  const order = await createCardOrder({
-    bookingEventId: "evento-58",
-    procId: "volume-brasileiro",
-    encryptedCard: "cartao-criptografado-teste",
-    cardType: "CREDIT_CARD",
-  });
-  assert.equal(order.status, "PAID");
-  assert.match(calls[0].url, /\/pagbank\/card\/public-key$/);
-  assert.match(calls[1].url, /\/pagbank\/card\/orders$/);
-  const sent = JSON.parse(calls[1].options.body);
-  assert.equal(sent.encryptedCard, "cartao-criptografado-teste");
-  assert.doesNotMatch(JSON.stringify(sent), /cardNumber|"cvv"|securityCode/);
-  const status = await fetchCardOrderStatus(order.orderId);
-  assert.equal(status.orderId, order.orderId);
-  assert.match(calls[2].url, /\/pagbank\/card\/orders\/ORDE_/);
-});
-
-test("Cartão transparente: bottom sheet, PagBank.js, validação e estados sem dado bruto", async () => {
-  const [mainSource, styleSource, indexSource] = await Promise.all([
-    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
-    readFile(new URL("../styles.css", import.meta.url), "utf8"),
-    readFile(new URL("../index.html", import.meta.url), "utf8"),
-  ]);
-  assert.match(indexSource, /id="payCardBtn"[^>]*>Pagar antecipado com cartão/);
-  assert.match(indexSource, /id="cardSheetModal"[^>]*role="dialog" aria-modal="true"/);
-  assert.match(mainSource, /Pagar antecipado com cartão · /);
-  assert.match(mainSource, /handleBookingSubmit\(event, "card"\)/);
-  assert.match(mainSource, /"card_advance"/);
-  assert.match(mainSource, /openCardSheet\(booking, apiResult, null/);
-  assert.match(mainSource, /Fechar o sheet não cancela agendamento nem pagamento/);
-  assert.match(styleSource, /#cardSheetModal \.pix-sheet-card \{[^}]*animation: detailsSheetRise/s);
-  // Criptografia no navegador via PagBank.js com chave pública.
-  assert.match(mainSource, /assets\.pagseguro\.com\.br\/checkout-sdk-js\/rc\/dist\/browser\/pagseguro\.min\.js/);
-  assert.match(mainSource, /pagbank\.encryptCard\(\{/);
-  assert.match(mainSource, /fetchCardPublicKey\(\)/);
-  assert.match(mainSource, /encryptedCard: encrypted\.encryptedCard/);
-  // Validação local: Luhn, validade, CVV, máscaras; campos limpos após uso.
-  assert.match(mainSource, /function isValidCardNumber/);
-  assert.match(mainSource, /function parseCardExpiry/);
-  assert.match(mainSource, /maskCardNumber/);
-  assert.match(mainSource, /clearSensitiveFields\(\)/);
-  assert.match(mainSource, /autocomplete="cc-number"/);
-  assert.match(mainSource, /autocomplete="cc-csc"/);
-  // Estados: aprovado, recusado com nova tentativa, IN_ANALYSIS aguardando.
-  assert.match(mainSource, /Pagamento com cartão confirmado com desconto/);
-  assert.match(mainSource, /Tentar outro cartão/);
-  assert.match(mainSource, /Pagamento em análise pelo banco emissor/);
-  // Reload IN_ANALYSIS->DECLINED: sem eventId/campos, botão não reaparece.
-  assert.match(mainSource, /payBtn\.classList\.toggle\("hidden", paid \|\| !apiResult\?\.eventId\)/);
-  assert.match(mainSource, /continua reservado pelo valor cheio/);
-  // Nada de cartão persistido; sessão só guarda estado IN_ANALYSIS.
-  assert.doesNotMatch(mainSource, /(localStorage|sessionStorage)\.setItem\([^)]*(cardNumber|cvv|encryptedCard)/i);
-  const saveBlock = mainSource.slice(
-    mainSource.indexOf("function saveCardSession"),
-    mainSource.indexOf("function clearCardSession")
-  );
-  assert.doesNotMatch(saveBlock, /encrypted|clientTaxId|clientEmail|cpf/i);
-  // Escape fecha pelo mesmo caminho do botão/backdrop.
-  assert.match(mainSource, /activeModalId === "cardSheetModal"\) closeCardSheet\(\);/);
-});
-
-test("pagamento confirmado mostra sucesso animado no sheet (Pix e cartão)", async () => {
+test("pagamento confirmado mostra sucesso animado no sheet Pix", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
   const styleSource = await readFile(new URL("../styles.css", import.meta.url), "utf8");
   // Polling detecta PAID e o finish pago exibe o painel de sucesso,
   // escondendo QR/campos: estado final inequívoco, não só texto pequeno.
   assert.match(mainSource, /function showPaymentSuccess/);
   assert.match(mainSource, /title: "Pix recebido com sucesso"/);
-  assert.match(mainSource, /title: "Pagamento aprovado"/);
   assert.match(mainSource, /section\.querySelector\("\.pix-qr"\)\?\.classList\.add\("hidden"\)/);
   assert.match(mainSource, /amountFormatted: order\?\.amountFormatted/);
-  assert.match(mainSource, /amountFormatted: currentOrder\?\.amountFormatted/);
   // Círculo/check verdes subindo, sem animação para quem reduz movimento.
   assert.match(styleSource, /\.payment-success \{[^}]*animation: paymentSuccessRise/s);
   assert.match(styleSource, /@keyframes paymentSuccessRise/);
@@ -578,7 +478,7 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
     mainSource.indexOf("function restorePixPaymentSection"),
     mainSource.indexOf("function setupPixPaymentSection")
   );
-  assert.match(restoreBlock, /fetchPixOrderStatus\(saved\.orderId, saved\.provider\)/);
+  assert.match(restoreBlock, /fetchPixOrderStatus\(saved\.orderId\)/);
   assert.match(restoreBlock, /updated\.status === "PAID"/);
   assert.match(restoreBlock, /showPaymentSuccess\(card, \{/);
   assert.match(restoreBlock, /title: "Pix recebido com sucesso"/);
@@ -618,8 +518,6 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
   assert.match(restoreBlock, /\["DECLINED", "CANCELED"\]\.includes\(updated\.status\)/);
   assert.match(pollBlock, /savePixSession\(order, booking\);[\s\S]*showOrderQr\(order\)/);
 
-  // Cartão: mesmo cuidado mínimo ao restaurar IN_ANALYSIS.
-  assert.match(mainSource, /Consultando o status do pagamento com cartão…/);
 });
 
 // --- Catálogo dinâmico (issue #67) ---
@@ -660,125 +558,6 @@ test("frontend fetchCatalog retorna null em falha e mantém o estático", async 
   assert.equal(remote[0].price, 120);
 });
 
-// --- Google Pay (issue #49, slice sandbox) ---
-test("Google Pay: flag desligada, gateway pagbank confirmado e IDs vazios (fail-closed)", () => {
-  assert.equal(CONFIG.GOOGLE_PAY_ENABLED, false);
-  assert.equal(CONFIG.GOOGLE_PAY_MERCHANT_ID, "");
-  // Gateway doméstico confirmado na tabela oficial da Google Pay API;
-  // sozinho ele não habilita nada: flag desligada e IDs vazios mantêm
-  // o botão oculto (fail-closed).
-  assert.equal(CONFIG.GOOGLE_PAY_GATEWAY, "pagbank");
-  assert.equal(CONFIG.GOOGLE_PAY_GATEWAY_MERCHANT_ID, "");
-});
-
-test("Google Pay: api cria e consulta pedido na nossa página, sem redirect", async () => {
-  const calls = [];
-  globalThis.fetch = async (url, options = {}) => {
-    calls.push({ url, options });
-    return {
-      ok: true,
-      status: 201,
-      async json() {
-        return {
-          ok: true,
-          order: {
-            orderId: "ORDE_33333333-4444-4555-8666-777777777777",
-            status: "PAID",
-            amountCents: 12350,
-            walletType: "GOOGLE_PAY",
-          },
-        };
-      },
-    };
-  };
-  const order = await createGooglePayOrder({
-    bookingEventId: "evento-49",
-    procId: "volume-brasileiro",
-    credential: "credencial-google-pay-teste",
-  });
-  assert.equal(order.status, "PAID");
-  assert.match(calls[0].url, /\/pagbank\/google-pay\/orders$/);
-  const sent = JSON.parse(calls[0].options.body);
-  assert.equal(sent.credential, "credencial-google-pay-teste");
-  assert.doesNotMatch(JSON.stringify(sent), /cardNumber|"cvv"|securityCode/);
-  const status = await fetchGooglePayOrderStatus(order.orderId);
-  assert.equal(status.orderId, order.orderId);
-  assert.match(calls[1].url, /\/pagbank\/google-pay\/orders\/ORDE_/);
-});
-
-test("Google Pay: botão oficial em TEST, isReadyToPay, sheet e credencial nunca persistida", async () => {
-  const [mainSource, styleSource, indexSource] = await Promise.all([
-    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
-    readFile(new URL("../styles.css", import.meta.url), "utf8"),
-    readFile(new URL("../index.html", import.meta.url), "utf8"),
-  ]);
-  assert.match(indexSource, /id="payGooglePayBtn"[^>]*>Pagar antecipado com Google Pay/);
-  assert.match(indexSource, /id="googlePaySheetModal"[^>]*role="dialog" aria-modal="true"/);
-  assert.match(mainSource, /Pagar antecipado com Google Pay · /);
-  assert.match(mainSource, /handleBookingSubmit\(event, "google_pay"\)/);
-  assert.match(mainSource, /"google_pay_advance"/);
-  assert.match(mainSource, /openGooglePaySheet\(booking, apiResult, null/);
-  assert.match(mainSource, /Fechar o sheet não cancela agendamento nem pagamento/);
-  assert.match(styleSource, /#googlePaySheetModal \.pix-sheet-card \{[^}]*animation: detailsSheetRise/s);
-  // Ambiente TEST neste slice; nunca PRODUCTION hardcoded.
-  assert.match(mainSource, /const GOOGLE_PAY_ENVIRONMENT = "TEST";/);
-  assert.doesNotMatch(mainSource, /environment:\s*"PRODUCTION"/);
-  // pay.js oficial, botão oficial e isReadyToPay antes de exibir.
-  assert.match(mainSource, /https:\/\/pay\.google\.com\/gp\/p\/js\/pay\.js/);
-  assert.match(mainSource, /isReadyToPay\(googlePayBaseRequest\(\)\)/);
-  assert.match(mainSource, /\.createButton\(\{/);
-  assert.match(mainSource, /loadPaymentData\(\{/);
-  assert.match(mainSource, /tokenizationSpecification: \{/);
-  assert.match(mainSource, /type: "PAYMENT_GATEWAY"/);
-  // Configuração completa é obrigatória; parâmetros vêm do CONFIG.
-  assert.match(mainSource, /function isGooglePayConfigured\(\)/);
-  assert.match(mainSource, /CONFIG\.GOOGLE_PAY_GATEWAY_MERCHANT_ID/);
-  assert.doesNotMatch(mainSource, /pagsegurointernational/i);
-  // Estados: aprovado, recusado, em análise; sucesso animado.
-  assert.match(mainSource, /title: "Google Pay aprovado"/);
-  assert.match(mainSource, /Pagamento com Google Pay confirmado com desconto/);
-  assert.match(mainSource, /continua reservado pelo valor cheio/);
-  // Credencial nunca persistida/logada; sessão só guarda estado pendente.
-  assert.doesNotMatch(mainSource, /(localStorage|sessionStorage)\.setItem\([^)]*credential/i);
-  assert.doesNotMatch(mainSource, /console\.(log|error|warn)\([^)]*credential/);
-  const saveBlock = mainSource.slice(
-    mainSource.indexOf("function saveGooglePaySession"),
-    mainSource.indexOf("function clearGooglePaySession")
-  );
-  assert.doesNotMatch(saveBlock, /credential|clientTaxId|clientEmail|cpf/i);
-  // Escape fecha pelo mesmo caminho do botão/backdrop.
-  assert.match(mainSource, /activeModalId === "googlePaySheetModal"\) closeGooglePaySheet\(\);/);
-});
-
-test("Google Pay: oferta só menciona o método após isReadyToPay e totalPrice usa centavos inteiros", async () => {
-  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
-  const renderBlock = mainSource.slice(
-    mainSource.indexOf("function renderPixOffer"),
-    mainSource.indexOf("function renderLastBooking")
-  );
-  // Card/texto/botão dependem do estado resolvido, não só da config.
-  assert.match(renderBlock, /const googlePayVisible = googlePayConfigured && googlePayReadyState === true;/);
-  assert.match(renderBlock, /offerVisible = \(pixEnabled \|\| cardEnabled \|\| googlePayVisible\)/);
-  assert.match(renderBlock, /googlePayVisible \? "Google Pay" : null/);
-  assert.doesNotMatch(renderBlock, /googlePayConfigured \? "Google Pay"/);
-  // Três métodos com vírgula: "Pix, cartão ou Google Pay".
-  assert.match(renderBlock, /methodNames\.slice\(0, -1\)\.join\(", "\)/);
-  // Re-render quando o isReadyToPay resolve.
-  assert.match(renderBlock, /checkGooglePayReady\(\)\.then\(\(\) => \{\s*if \(bookingReviewStage\) renderPixOffer\(state\.selectedProc\);/);
-  // totalPrice derivado de centavos inteiros (mesma fórmula do backend).
-  assert.match(mainSource, /totalPrice: discounted\.toFixed\(2\)/);
-  assert.match(mainSource, /const discounted = discountedAmountCents\(booking\.proc\.price\) \/ 100;/);
-  const helper = mainSource.match(
-    /function discountedAmountCents\(price\) \{([\s\S]*?)\n\}/
-  );
-  assert.ok(helper, "discountedAmountCents presente");
-  const discountedAmountCents = new Function("CONFIG", "price", helper[1]);
-  const config = { PIX_DISCOUNT_PERCENT: 5 };
-  assert.equal(discountedAmountCents(config, 130), 12350);
-  assert.equal(discountedAmountCents(config, 10.10), 960); // 959,5 -> 960, igual ao backend
-  assert.equal((discountedAmountCents(config, 10.10) / 100).toFixed(2), "9.60");
-});
-
 // --- Pix Mercado Pago (issue #90) ---
 test("Mercado Pago: flag ligada no site", () => {
   assert.equal(CONFIG.MERCADOPAGO_PIX_ENABLED, true);
@@ -810,22 +589,18 @@ test("Mercado Pago: api cria e consulta Pix nas rotas próprias, sem redirect", 
     procId: "volume-brasileiro",
     clientName: "Maria Silva",
     clientEmail: "maria.teste@example.com",
-  }, "mercadopago");
+  });
   assert.equal(order.provider, "mercadopago");
   assert.match(calls[0].url, /\/mercadopago\/pix\/orders$/);
-  const status = await fetchPixOrderStatus(order.orderId, "mercadopago");
+  const status = await fetchPixOrderStatus(order.orderId);
   assert.equal(status.orderId, order.orderId);
   assert.match(calls[1].url, /\/mercadopago\/pix\/orders\/ORDTST/);
-  // Padrão continua PagBank.
-  await createPixOrder({ bookingEventId: "evento-57" });
-  assert.match(calls[2].url, /\/pagbank\/pix\/orders$/);
 });
 
-test("Mercado Pago: um único fluxo Pix, prioridade ao Mercado Pago e sessão com provedor", async () => {
+test("Mercado Pago: único fluxo Pix e paymentIntent próprio", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
-  assert.match(mainSource, /function pixProvider\(\)/);
-  assert.match(mainSource, /if \(CONFIG\.MERCADOPAGO_PIX_ENABLED\) return "mercadopago";/);
+  assert.match(mainSource, /function isPixEnabled\(\)/);
+  assert.match(mainSource, /CONFIG\.MERCADOPAGO_PIX_ENABLED/);
   assert.match(mainSource, /"mercadopago_pix_advance"/);
-  assert.match(mainSource, /provider: order\.provider \|\| pixProvider\(\)/);
   assert.doesNotMatch(mainSource, /mercadopago\.com\.br\/.*ticket/);
 });

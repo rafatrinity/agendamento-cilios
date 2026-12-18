@@ -90,18 +90,17 @@ export async function syncToGoogleCalendarAPI(booking) {
 }
 
 
-// Pix transparente (#57 PagBank / #90 Mercado Pago): o frontend só
-// recebe QR Code, copia-e-cola, valor, expiração e status sanitizado.
-// Token de nenhum provedor vem ao navegador e nenhum meio
-// redireciona para fora da página.
-export async function createPixOrder(payload, provider = "pagbank") {
+// Pix transparente Mercado Pago (#90): o frontend só recebe QR Code,
+// copia-e-cola, valor, expiração e status sanitizado. Token do
+// provedor nunca vem ao navegador e nada redireciona para fora.
+export async function createPixOrder(payload) {
   if (!CONFIG.FREEBUSY_API_URL) {
     throw new Error("Serviço de pagamento indisponível no momento.");
   }
   const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
   let res;
   try {
-    res = await fetch(`${base}/${provider === "mercadopago" ? "mercadopago" : "pagbank"}/pix/orders`, {
+    res = await fetch(`${base}/mercadopago/pix/orders`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -116,125 +115,20 @@ export async function createPixOrder(payload, provider = "pagbank") {
   return data.order;
 }
 
-export async function fetchPixOrderStatus(orderId, provider = "pagbank") {
+export async function fetchPixOrderStatus(orderId) {
   if (!CONFIG.FREEBUSY_API_URL) {
     throw new Error("Serviço de pagamento indisponível no momento.");
   }
   const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
   let res;
   try {
-    res = await fetch(`${base}/${provider === "mercadopago" ? "mercadopago" : "pagbank"}/pix/orders/${encodeURIComponent(orderId)}`);
+    res = await fetch(`${base}/mercadopago/pix/orders/${encodeURIComponent(orderId)}`);
   } catch {
     throw new Error("Não foi possível consultar o status do pagamento Pix.");
   }
   const data = await res.json().catch(() => null);
   if (!res.ok || !data?.ok || !data?.order) {
     throw new Error(data?.error || "Não foi possível consultar o status do Pix.");
-  }
-  return data.order;
-}
-
-// Cartão transparente (#58): o navegador busca a chave pública, o
-// PagBank.js criptografa o cartão localmente e só o texto criptografado
-// vai ao backend. Número/validade/CVV nunca são enviados nem salvos.
-export async function fetchCardPublicKey() {
-  if (!CONFIG.FREEBUSY_API_URL) {
-    throw new Error("Serviço de pagamento indisponível no momento.");
-  }
-  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
-  let res;
-  try {
-    res = await fetch(`${base}/pagbank/card/public-key`);
-  } catch {
-    throw new Error("Não foi possível conectar ao serviço de pagamento. Sua reserva segue válida.");
-  }
-  const data = await res.json().catch(() => null);
-  if (!res.ok || !data?.ok || !data?.publicKey) {
-    throw new Error(data?.error || "Pagamento com cartão indisponível no momento.");
-  }
-  return data.publicKey;
-}
-
-export async function createCardOrder(payload) {
-  if (!CONFIG.FREEBUSY_API_URL) {
-    throw new Error("Serviço de pagamento indisponível no momento.");
-  }
-  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
-  let res;
-  try {
-    res = await fetch(`${base}/pagbank/card/orders`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-  } catch {
-    throw new Error("Não foi possível conectar ao serviço de pagamento. Sua reserva segue válida.");
-  }
-  const data = await res.json().catch(() => null);
-  if (!res.ok || !data?.ok || !data?.order) {
-    throw new Error(data?.error || "Não foi possível processar o cartão no momento.");
-  }
-  return data.order;
-}
-
-export async function fetchCardOrderStatus(orderId) {
-  if (!CONFIG.FREEBUSY_API_URL) {
-    throw new Error("Serviço de pagamento indisponível no momento.");
-  }
-  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
-  let res;
-  try {
-    res = await fetch(`${base}/pagbank/card/orders/${encodeURIComponent(orderId)}`);
-  } catch {
-    throw new Error("Não foi possível consultar o status do cartão.");
-  }
-  const data = await res.json().catch(() => null);
-  if (!res.ok || !data?.ok || !data?.order) {
-    throw new Error(data?.error || "Não foi possível consultar o status do cartão.");
-  }
-  return data.order;
-}
-
-// Google Pay (#49, slice sandbox): o navegador obtém a credencial do
-// Google Pay e a envia uma única vez ao backend, que a repassa ao
-// PagBank. A credencial nunca é salva (nem local/sessionStorage) nem
-// logada aqui; a resposta é só o pedido sanitizado.
-export async function createGooglePayOrder(payload) {
-  if (!CONFIG.FREEBUSY_API_URL) {
-    throw new Error("Serviço de pagamento indisponível no momento.");
-  }
-  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
-  let res;
-  try {
-    res = await fetch(`${base}/pagbank/google-pay/orders`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-  } catch {
-    throw new Error("Não foi possível conectar ao serviço de pagamento. Sua reserva segue válida.");
-  }
-  const data = await res.json().catch(() => null);
-  if (!res.ok || !data?.ok || !data?.order) {
-    throw new Error(data?.error || "Não foi possível processar o Google Pay no momento.");
-  }
-  return data.order;
-}
-
-export async function fetchGooglePayOrderStatus(orderId) {
-  if (!CONFIG.FREEBUSY_API_URL) {
-    throw new Error("Serviço de pagamento indisponível no momento.");
-  }
-  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
-  let res;
-  try {
-    res = await fetch(`${base}/pagbank/google-pay/orders/${encodeURIComponent(orderId)}`);
-  } catch {
-    throw new Error("Não foi possível consultar o status do Google Pay.");
-  }
-  const data = await res.json().catch(() => null);
-  if (!res.ok || !data?.ok || !data?.order) {
-    throw new Error(data?.error || "Não foi possível consultar o status do Google Pay.");
   }
   return data.order;
 }

@@ -4,33 +4,10 @@ export const CONFIG = {
   STUDIO_NAME: "Atelier Cílios",
   STUDIO_ADDRESS: "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ",
   FREEBUSY_API_URL: "https://agendamento-cilios-freebusy-72i374rkrq-rj.a.run.app",
-  // Pix transparente (#57): desligado por padrão. Só ligar junto com
-  // PAGBANK_PIX_TRANSPARENT_ENABLED=true e store durável no backend.
-  PIX_TRANSPARENT_ENABLED: false,
-  // Pix Mercado Pago (#90): ligado no site. Alternativa ao Pix
-  // PagBank enquanto a produção dele está bloqueada (#51). Só funciona
-  // junto com MERCADOPAGO_PIX_ENABLED=true, ambiente/token e store
-  // durável no backend. Se os dois Pix estiverem ligados, o Mercado
-  // Pago tem prioridade na oferta (um único botão Pix).
+  // Pix Mercado Pago (#90): ligado no site, único meio de pagamento
+  // antecipado. Só funciona junto com MERCADOPAGO_PIX_ENABLED=true,
+  // ambiente/token e store durável no backend.
   MERCADOPAGO_PIX_ENABLED: true,
-  // Cartão transparente (#58): desligado por padrão. Só ligar junto com
-  // PAGBANK_CARD_TRANSPARENT_ENABLED=true e store durável no backend.
-  // À vista até a decisão de parcelamento (#43/#50).
-  CARD_TRANSPARENT_ENABLED: false,
-  // Google Pay (#49, slice sandbox): desligado por padrão e fail-closed
-  // sem configuração completa. O gateway "pagbank" foi confirmado na
-  // tabela oficial de gateways da Google Pay API (PagBank doméstico,
-  // distinto de "pagsegurointernational", produto diferente).
-  // merchantId e gatewayMerchantId continuam obrigatórios e VAZIOS
-  // até confirmação do PagBank e aprovação no Google Pay & Wallet
-  // Console — não inventar valores. Neste slice o ambiente do Google
-  // Pay é sempre TEST (ver GOOGLE_PAY_ENVIRONMENT em js/main.js);
-  // produção depende da liberação PagBank (#51) + aprovação do Google.
-  GOOGLE_PAY_ENABLED: false,
-  GOOGLE_PAY_MERCHANT_ID: "",
-  GOOGLE_PAY_MERCHANT_NAME: "Atelier Cílios",
-  GOOGLE_PAY_GATEWAY: "pagbank",
-  GOOGLE_PAY_GATEWAY_MERCHANT_ID: "",
   PIX_DISCOUNT_PERCENT: 5,
   PIX_PAYMENT_WINDOW_MINUTES: 30,
   BOOKING_WINDOW_DAYS: 30,
