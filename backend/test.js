@@ -3389,7 +3389,7 @@ test("Cartão MP: flag desligada responde 403 e não cobra", async () => {
   });
 });
 
-test("Cartão MP: aprovação cobra 5% off do servidor, sem token/CPF persistidos", async () => {
+test("Cartão MP: aprovação cobra preço cheio do servidor (5% só no Pix), sem token/CPF persistidos", async () => {
   let seen = null;
   const options = cardServerOptions({
     mercadopagoCardCreateFn: async (payload) => {
@@ -3401,13 +3401,17 @@ test("Cartão MP: aprovação cobra 5% off do servidor, sem token/CPF persistido
     const { status, body } = await postCardOrder(baseUrl);
     assert.equal(status, 201);
     assert.equal(body.order.status, "PAID");
-    assert.equal(body.order.amountCents, 12350);
+    assert.equal(body.order.amountCents, 13000);
+    assert.equal(body.order.discountPercent, 0);
+    assert.equal(body.order.paymentState, "paid");
     assert.equal(body.order.brand, "visa");
     assert.equal(JSON.stringify(body).includes("token"), false);
-    assert.equal(seen.amountCents, 12350);
+    assert.equal(seen.amountCents, 13000);
     assert.equal(seen.referenceId, cardReferenceId(CARD_PAYLOAD.bookingEventId, 1));
     const stored = await options.mercadopagoCardStore.getByReference(seen.referenceId);
     assert.equal(stored.status, "PAID");
+    assert.equal(stored.discountPercent, 0);
+    assert.equal(stored.paymentState, "paid");
     assert.equal(JSON.stringify(stored).includes("52998224725"), false);
     assert.equal(JSON.stringify(stored).includes("token-cartao"), false);
     assert.equal(JSON.stringify(stored).includes("maria.teste"), false);

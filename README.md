@@ -241,8 +241,8 @@ SDK): número, validade e CVV nunca chegam ao nosso backend, que
 recebe só o token de uso único e cria a order com
 `payment_method {id: bandeira, type: credit_card|debit_card, token,
 installments: 1}` — à vista até decisão de parcelamento (#43/#50).
-Mesmas regras do Pix: 5% de desconto calculado no servidor, janela
-de 30 minutos, reserva confirmada ao clicar em pagar antecipado,
+Preço cheio calculado no servidor (**o desconto de 5% vale só no
+Pix**), janela de 30 minutos, reserva confirmada ao clicar em pagar antecipado,
 nunca cancela automaticamente, anti-dupla-cobrança com o Pix, teto
 de 5 tentativas após recusa (referência nova por tentativa),
 confirmação por webhook reconfirmado na API + polling + reconciliação
