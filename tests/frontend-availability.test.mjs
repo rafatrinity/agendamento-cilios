@@ -670,3 +670,21 @@ test("Cartão Mercado Pago: Brick tokeniza no navegador, 1x, sem dado bruto", as
   assert.match(mainSource, /Fechar o sheet não cancela agendamento nem pagamento/);
   assert.doesNotMatch(mainSource, /cardNumber|securityCode|expirationDate/);
 });
+
+test("Cartão Mercado Pago: reabertura restaura IN_ANALYSIS/PAID sem Brick novo", async () => {
+  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  assert.match(mainSource, /setupCardPaymentSection\(content, booking, apiResult, options, restoredOrder\)/);
+  assert.match(mainSource, /restoredOrder\?\.orderId[\s\S]*?não é preciso pagar de novo/);
+  assert.match(mainSource, /saved\.bookingEventId === apiResult\?\.eventId/);
+});
+
+test("Cartão Mercado Pago: restauração pós-refresh faz polling com teto", async () => {
+  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  const restoreBlock = mainSource.slice(
+    mainSource.indexOf("function restoreCardPaymentSection()"),
+    mainSource.indexOf("// Valor com desconto em centavos")
+  );
+  assert.match(restoreBlock, /setInterval\(\(\) => \{[\s\S]*?attempts > 120/);
+  assert.match(restoreBlock, /applyStatus\(updated\)/);
+  assert.match(mainSource, /CARD_POLL_MAX_ATTEMPTS = 120/);
+});

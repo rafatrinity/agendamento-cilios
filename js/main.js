@@ -781,8 +781,10 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
   const statusEl = section.querySelector(".pix-status");
   const generateBtn = section.querySelector(".pix-generate");
   const qrBox = section.querySelector(".pix-qr");
-  let order = null;
+  let order = restoredOrder;
   let finished = false;
+  let pollAttempts = 0;
+  const CARD_POLL_MAX_ATTEMPTS = 120; // 5s x 120 = teto de 10 min
 
   const finish = (message, paid = false, { keepSession = false } = {}) => {
     finished = true;
@@ -1097,10 +1099,11 @@ function loadMercadoPagoSdk() {
 }
 
 const CARD_SESSION_KEY = "atelier_card_pending";
-function saveCardSession(order, booking) {
+function saveCardSession(order, booking, apiResult = null) {
   try {
     sessionStorage.setItem(CARD_SESSION_KEY, JSON.stringify({
       orderId: order.orderId,
+      bookingEventId: apiResult?.eventId || order.bookingEventId || "",
       status: order.status,
       amountFormatted: order.amountFormatted || "",
       expiresAt: order.expiresAt || "",
@@ -1133,7 +1136,7 @@ async function unmountCardBrick() {
   }
 }
 
-function setupCardPaymentSection(content, booking, apiResult, options = {}) {
+function setupCardPaymentSection(content, booking, apiResult, options = {}, restoredOrder = null) {
   stopCardTimers();
   const discounted = discountedAmountCents(booking.proc.price) / 100;
   const section = document.createElement("div");
@@ -1155,8 +1158,10 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}) {
   content.appendChild(section);
   const statusEl = section.querySelector(".card-status");
   const retryBtn = section.querySelector(".card-retry");
-  let order = null;
+  let order = restoredOrder;
   let finished = false;
+  let pollAttempts = 0;
+  const CARD_POLL_MAX_ATTEMPTS = 120; // 5s x 120 = teto de 10 min
 
   const finishPaid = () => {
     finished = true;
@@ -1173,8 +1178,22 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}) {
       amountFormatted: order?.amountFormatted || formatBRL(discounted),
       procName: booking.proc.name,
     });
-    if (cardSheetState) { cardSheetState.finished = true; cardSheetState.paid = true; }
+    if (cardSheetState) { cardSheetState.finished = true; cardSheetState.paid = true; cardSheetState.order = order; }
     updateCardReopenNote(true);
+  };
+
+  const startCardPolling = () => {
+    cardTimers.push(setInterval(() => {
+      pollAttempts += 1;
+      if (pollAttempts > CARD_POLL_MAX_ATTEMPTS) {
+        stopCardTimers();
+        if (!finished) {
+          statusEl.textContent = "Pagamento ainda em análise pelo Mercado Pago. Seu horário segue reservado e a profissional será avisada na confirmação; não é preciso pagar de novo.";
+        }
+        return;
+      }
+      void pollStatus();
+    }, 5000));
   };
 
   const pollStatus = async () => {
@@ -1182,15 +1201,17 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}) {
     try {
       const updated = await fetchCardOrderStatus(order.orderId);
       order = { ...order, ...updated };
+      if (cardSheetState) cardSheetState.order = order;
       if (updated.status === "PAID") finishPaid();
       else if (["DECLINED", "CANCELED", "EXPIRED"].includes(updated.status)) {
         finished = true;
+        if (cardSheetState) cardSheetState.finished = true;
         clearCardSession();
         stopCardTimers();
         statusEl.textContent = "O pagamento no cartão não foi concluído. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.";
         updateCardReopenNote(false);
       } else {
-        saveCardSession(order, booking);
+        saveCardSession(order, booking, apiResult);
         statusEl.textContent = "Pagamento em análise pelo Mercado Pago. Avisaremos a profissional assim que confirmar; seu horário segue reservado.";
       }
     } catch {
@@ -1241,11 +1262,11 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}) {
                 retryBtn.classList.remove("hidden");
                 statusEl.textContent = "Cartão recusado. Tente outro cartão ou pague no salão pelo valor cheio — seu agendamento continua reservado.";
               } else {
-                saveCardSession(order, booking);
+                saveCardSession(order, booking, apiResult);
                 void unmountCardBrick();
                 section.querySelector("#cardBrickContainer")?.classList.add("hidden");
                 statusEl.textContent = "Pagamento em análise pelo Mercado Pago. Seu horário segue reservado e a profissional será avisada na confirmação.";
-                cardTimers.push(setInterval(pollStatus, 5000));
+                startCardPolling();
               }
             }).catch((error) => {
               statusEl.textContent = (error.message || "Não foi possível processar o cartão.")
@@ -1268,15 +1289,40 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}) {
     section.querySelector("#cardBrickContainer")?.classList.remove("hidden");
     void renderBrick();
   });
-  void renderBrick();
+  // Reabertura com pedido existente (IN_ANALYSIS/PAID): restaura o
+  // estado atual em vez de montar Brick novo e pedir o cartão de
+  // novo — redigitar criaria risco de cobrança duplicada.
+  if (restoredOrder?.orderId
+    && !["DECLINED", "CANCELED", "EXPIRED"].includes(restoredOrder.status)) {
+    section.querySelector("#cardBrickContainer")?.classList.add("hidden");
+    if (restoredOrder.status === "PAID") {
+      finishPaid();
+    } else {
+      statusEl.textContent = "Pagamento em análise pelo Mercado Pago. Seu horário segue reservado e a profissional será avisada na confirmação; não é preciso pagar de novo.";
+      void pollStatus();
+      startCardPolling();
+    }
+  } else {
+    void renderBrick();
+  }
 }
 
 function openCardSheet(booking, apiResult, options = {}) {
   const content = document.getElementById("cardSheetContent");
   if (!content) return;
   content.innerHTML = "";
-  cardSheetState = { booking, apiResult, order: null, finished: false, paid: false, options };
-  setupCardPaymentSection(content, booking, apiResult, options);
+  const previousOrder = cardSheetState?.apiResult?.eventId === apiResult?.eventId
+    ? cardSheetState.order
+    : null;
+  const saved = loadCardSession();
+  const restoredOrder = previousOrder
+    || (saved?.bookingEventId && saved.bookingEventId === apiResult?.eventId ? saved : null);
+  cardSheetState = {
+    booking, apiResult, order: restoredOrder,
+    finished: restoredOrder?.status === "PAID",
+    paid: restoredOrder?.status === "PAID", options,
+  };
+  setupCardPaymentSection(content, booking, apiResult, options, restoredOrder);
   showModal("cardSheetModal");
 }
 
@@ -1330,25 +1376,60 @@ function restoreCardPaymentSection() {
     <p class="booking-notification-status">Verificando o status do pagamento no cartão…</p>
   `;
   card.querySelector(".card-restored-proc").textContent = saved.procName || "Seu agendamento";
-  fetchCardOrderStatus(saved.orderId).then((updated) => {
+  let attempts = 0;
+  const applyStatus = (updated) => {
     const statusText = card.querySelector(".booking-notification-status");
     if (updated.status === "PAID") {
       clearCardSession();
       if (statusText) statusText.textContent = "Seu horário está reservado e o pagamento no cartão com desconto já foi confirmado.";
-      showPaymentSuccess(card, {
-        title: "Pagamento no cartão confirmado",
-        amountFormatted: updated.amountFormatted || saved.amountFormatted || "",
-        procName: saved.procName,
-      });
-    } else if (["DECLINED", "CANCELED", "EXPIRED"].includes(updated.status)) {
+      if (!card.querySelector(".payment-success")) {
+        showPaymentSuccess(card, {
+          title: "Pagamento no cartão confirmado",
+          amountFormatted: updated.amountFormatted || saved.amountFormatted || "",
+          procName: saved.procName,
+        });
+      }
+      return true;
+    }
+    if (["DECLINED", "CANCELED", "EXPIRED"].includes(updated.status)) {
       clearCardSession();
       if (statusText) statusText.textContent = "O pagamento no cartão não foi concluído. Seu horário continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.";
-    } else if (statusText) {
-      statusText.textContent = "Pagamento no cartão em análise. Seu horário segue reservado e a profissional será avisada na confirmação.";
+      return true;
     }
-  }).catch(() => {
-    const statusText = card.querySelector(".booking-notification-status");
-    if (statusText) statusText.textContent = "Não foi possível verificar o cartão agora. Seu agendamento continua reservado.";
+    saveCardSession(
+      { ...saved, ...updated },
+      { proc: { name: saved.procName, price: saved.procPrice } },
+      { eventId: saved.bookingEventId || "" }
+    );
+    if (statusText) {
+      statusText.textContent = attempts >= 120
+        ? "Pagamento no cartão ainda em análise. Seu horário segue reservado e a profissional será avisada na confirmação; não é preciso pagar de novo."
+        : "Pagamento no cartão em análise. Seu horário segue reservado e a profissional será avisada na confirmação.";
+    }
+    return false;
+  };
+  const check = () => fetchCardOrderStatus(saved.orderId)
+    .then((updated) => applyStatus(updated))
+    .catch(() => {
+      const statusText = card.querySelector(".booking-notification-status");
+      if (statusText && attempts === 0) {
+        statusText.textContent = "Não foi possível verificar o cartão agora. Seu agendamento continua reservado.";
+      }
+      return false;
+    });
+  void check().then((terminal) => {
+    if (terminal) return;
+    // IN_ANALYSIS pós-refresh: polling até sair do estado, teto de
+    // 10 minutos (5s x 120); webhook/reconciliação seguem decidindo.
+    const timer = setInterval(() => {
+      attempts += 1;
+      if (attempts > 120) {
+        clearInterval(timer);
+        return;
+      }
+      void check().then((done) => { if (done) clearInterval(timer); });
+    }, 5000);
+    cardTimers.push(timer);
   });
 }
 
