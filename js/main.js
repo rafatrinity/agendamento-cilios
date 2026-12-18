@@ -509,6 +509,18 @@ function closeBookingModal() {
 // manual da profissional na agenda. Sem redirecionamento.
 let pixTimers = [];
 let pixSheetState = null; // { booking, apiResult, order, finished }
+
+// Pix (#57 PagBank / #90 Mercado Pago): um único botão/fluxo Pix na
+// página. Com os dois ligados, o Mercado Pago tem prioridade; a
+// anti-dupla-cobrança do backend cobre os dois provedores.
+function pixProvider() {
+  if (CONFIG.MERCADOPAGO_PIX_ENABLED) return "mercadopago";
+  if (CONFIG.PIX_TRANSPARENT_ENABLED) return "pagbank";
+  return null;
+}
+function isPixEnabled() {
+  return pixProvider() !== null;
+}
 let bookingSubmissionInFlight = false;
 let confirmedBookingAttemptKey = null;
 
@@ -593,6 +605,7 @@ function savePixSession(order, booking) {
       qrCodeImageUrl: order.qrCodeImageUrl || "",
       amountFormatted: order.amountFormatted || "",
       expiresAt: order.expiresAt || "",
+      provider: order.provider || pixProvider() || "pagbank",
       procName: booking.proc.name,
       procPrice: booking.proc.price,
     }));
@@ -628,7 +641,7 @@ function loadPixSession() {
 }
 
 function restorePixPaymentSection() {
-  if (!CONFIG.PIX_TRANSPARENT_ENABLED) return;
+  if (!isPixEnabled()) return;
   const saved = loadPixSession();
   if (!saved) return;
   const sectionEl = document.getElementById("meusAgendamentos");
@@ -681,7 +694,7 @@ function restorePixPaymentSection() {
   const reopenBtn = card.querySelector("#pixReopenBtn");
   if (noteText) noteText.textContent = "Verificando o status do Pix…";
   if (reopenBtn) reopenBtn.textContent = "Verificar se o Pix foi pago";
-  fetchPixOrderStatus(saved.orderId)
+  fetchPixOrderStatus(saved.orderId, saved.provider)
     .then((updated) => {
       const statusText = card.querySelector(".booking-notification-status");
       if (updated.status === "PAID") {
@@ -847,7 +860,7 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
     if (pollInFlight) return pollInFlight;
     pollInFlight = (async () => {
       try {
-        const updated = await fetchPixOrderStatus(order.orderId);
+        const updated = await fetchPixOrderStatus(order.orderId, order.provider || pixProvider());
         // Preserva QR/valor salvos se a consulta não os trouxer.
         order = {
           ...order,
@@ -950,7 +963,7 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
         clientName: booking.clientName,
         clientEmail,
         clientTaxId,
-      });
+      }, pixProvider());
       if (order.status === "PAID") {
         finish("Pagamento Pix confirmado com desconto ✓ Seu horário está reservado; a profissional confirmará pelo WhatsApp.", true);
         return;
@@ -1840,7 +1853,7 @@ function renderPixOffer(proc) {
   const cardBtn = document.getElementById("payCardBtn");
   const googlePayBtn = document.getElementById("payGooglePayBtn");
   const confirmBtn = document.getElementById("confirmBookingBtn");
-  const pixEnabled = Boolean(CONFIG.PIX_TRANSPARENT_ENABLED && proc);
+  const pixEnabled = Boolean(isPixEnabled() && proc);
   const cardEnabled = Boolean(CONFIG.CARD_TRANSPARENT_ENABLED && proc);
   const googlePayConfigured = Boolean(isGooglePayConfigured() && proc);
   // Google Pay só entra na oferta (card, texto e botão) depois que o
@@ -1936,7 +1949,7 @@ function renderLastBooking(booking, gcalUrl, apiResult, options = {}) {
   // Flag desligada (padrão) = fluxo atual, sem oferta nem sheet de Pix.
   // Com Pix: a reserva já foi confirmada pelo clique em pagar antecipado;
   // aqui fica só o aviso com botão para reabrir o sheet.
-  if (CONFIG.PIX_TRANSPARENT_ENABLED && options.pixIntent && apiResult?.eventId) {
+  if (isPixEnabled() && options.pixIntent && apiResult?.eventId) {
     addPixReopenNote(card, booking, apiResult);
   } else if (!options.pixIntent) {
     stopPixTimers();
@@ -2053,7 +2066,7 @@ async function handleBookingSubmit(event, intent = "salon") {
   errorEl.classList.add("hidden");
   const day = UPCOMING_DAYS[state.selectedDateIdx];
   let pixCredentials = null;
-  const advanceIntent = (intent === "pix" && CONFIG.PIX_TRANSPARENT_ENABLED)
+  const advanceIntent = (intent === "pix" && isPixEnabled())
     || (intent === "card" && CONFIG.CARD_TRANSPARENT_ENABLED)
     || (intent === "google_pay" && isGooglePayConfigured());
   if (bookingReviewStage && advanceIntent) {
@@ -2104,8 +2117,8 @@ async function handleBookingSubmit(event, intent = "salon") {
     clientName,
     clientPhone,
     intake,
-    paymentIntent: intent === "pix" && CONFIG.PIX_TRANSPARENT_ENABLED
-      ? "pix_advance"
+    paymentIntent: intent === "pix" && isPixEnabled()
+      ? (pixProvider() === "mercadopago" ? "mercadopago_pix_advance" : "pix_advance")
       : intent === "card" && CONFIG.CARD_TRANSPARENT_ENABLED
         ? "card_advance"
         : intent === "google_pay" && isGooglePayConfigured()
@@ -2161,7 +2174,7 @@ async function handleBookingSubmit(event, intent = "salon") {
 
   const gcalUrl = buildGoogleCalendarLink(booking);
   closeBookingModal();
-  const pixIntent = intent === "pix" && CONFIG.PIX_TRANSPARENT_ENABLED && Boolean(apiResult?.eventId);
+  const pixIntent = intent === "pix" && isPixEnabled() && Boolean(apiResult?.eventId);
   const cardIntent = intent === "card" && CONFIG.CARD_TRANSPARENT_ENABLED && Boolean(apiResult?.eventId);
   const googlePayIntent = intent === "google_pay" && isGooglePayConfigured() && Boolean(apiResult?.eventId);
   renderLastBooking(booking, gcalUrl, apiResult, { pixIntent, cardIntent, googlePayIntent });
@@ -2422,7 +2435,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("bookingForm").addEventListener("submit", (event) => {
     const fromPixField = ["pixOfferEmail", "pixOfferTaxId"].includes(document.activeElement?.id);
-    const advanceMethod = CONFIG.PIX_TRANSPARENT_ENABLED ? "pix"
+    const advanceMethod = isPixEnabled() ? "pix"
       : CONFIG.CARD_TRANSPARENT_ENABLED ? "card"
         : isGooglePayConfigured() ? "google_pay" : "salon";
     handleBookingSubmit(event, fromPixField && bookingReviewStage ? advanceMethod : "salon");

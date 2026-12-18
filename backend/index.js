@@ -14,8 +14,17 @@ const {
 const {
   createConfiguredCardStore,
   createConfiguredGooglePayStore,
+  createConfiguredMercadoPagoPixStore,
   createConfiguredPixStore,
 } = require("./pix-store");
+const {
+  MERCADOPAGO_ORDER_ID_PATTERN,
+  createMercadoPagoClient,
+  getMercadoPagoConfig,
+  sanitizeMercadoPagoPixOrder,
+  summarizeMercadoPagoWebhook,
+  verifyMercadoPagoWebhookSignature,
+} = require("./mercadopago");
 const { createAlerter, withTransientRetry } = require("./alerts");
 const { STATIC_CATALOG, catalogMap, createConfiguredCatalogService } = require("./catalog");
 const {
@@ -272,6 +281,20 @@ function publicGooglePayOrder(record) {
   };
 }
 
+// Pix Mercado Pago (issue #90): mesmo desconto/janela/regras do Pix
+// PagBank (#57), outro provedor. Referência própria (mp90-) para os
+// ledgers nunca se misturarem e para a anti-dupla-cobrança enxergar
+// os dois Pix como métodos distintos.
+function mercadoPagoPixReferenceId(bookingEventId) {
+  const hash = crypto.createHash("sha256").update(String(bookingEventId)).digest("hex");
+  return `mp90-${hash.slice(0, 32)}`;
+}
+
+function publicMercadoPagoPixOrder(record) {
+  if (!record) return null;
+  return { ...publicPixOrder(record), provider: "mercadopago" };
+}
+
 const RAW_CARD_FIELDS = [
   "cardNumber", "number", "pan", "cvv", "securityCode", "security_code",
   "expMonth", "expYear", "expiry", "expiration", "card",
@@ -443,7 +466,7 @@ function validateAndResolveBooking(data, nowMs = Date.now(), catalog = PROCEDURE
     ? String(data.intakeRemoval)
     : "no";
   const intakeNotes = String(data.intakeNotes || "").trim().slice(0, 300);
-  const paymentIntent = ["pix_advance", "card_advance", "google_pay_advance", "salon"].includes(String(data.paymentIntent || ""))
+  const paymentIntent = ["pix_advance", "mercadopago_pix_advance", "card_advance", "google_pay_advance", "salon"].includes(String(data.paymentIntent || ""))
     ? String(data.paymentIntent)
     : "";
 
@@ -607,7 +630,7 @@ async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) 
   // "NÃO PAGO" como fato final, pois o pagamento ainda pode cair. A 2ª
   // mensagem sai quando virar PAID (followUpPaidBooking), com o nome da
   // cliente e o Calendar atualizado como pago.
-  const paymentNote = booking.paymentIntent === "pix_advance"
+  const paymentNote = ["pix_advance", "mercadopago_pix_advance"].includes(booking.paymentIntent)
     ? `Pagamento: reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação (5% de desconto se confirmar; se não confirmar, valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
     : booking.paymentIntent === "card_advance"
       ? `Pagamento: reserva feita; pagamento antecipado no cartão pendente/aguardando aprovação (5% de desconto se aprovar; se não aprovar, valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
@@ -890,7 +913,8 @@ function createAppServer(options = {}) {
   let pixStore = options.pixStore || null;
   let pixStoreConfigError = null;
   if (!pixStore && (pixEnabled || reconcileConfigured || String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true"
-    || googlePayEnabled)) {
+    || googlePayEnabled
+    || String((options.mercadopagoEnv || process.env).MERCADOPAGO_PIX_ENABLED || "").trim().toLowerCase() === "true")) {
     try {
       pixStore = createConfiguredPixStore(pixEnv, { fetchImpl });
     } catch (err) {
@@ -917,7 +941,8 @@ function createAppServer(options = {}) {
     && String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true";
   let cardStore = options.cardStore || null;
   let cardStoreConfigError = null;
-  if (!cardStore && (cardEnabled || reconcileConfigured || googlePayEnabled)) {
+  if (!cardStore && (cardEnabled || reconcileConfigured || googlePayEnabled
+    || String((options.mercadopagoEnv || process.env).MERCADOPAGO_PIX_ENABLED || "").trim().toLowerCase() === "true")) {
     try {
       cardStore = createConfiguredCardStore(pixEnv, { fetchImpl });
     } catch (err) {
@@ -965,6 +990,42 @@ function createAppServer(options = {}) {
   const googlePayGetFn = options.pagbankGooglePayGetFn
     || ((orderId) => createPagBankClient({ fetchImpl, env: pixEnv }).getOrder(orderId));
   const googlePayInFlight = new Map();
+  // Pix Mercado Pago (#90): FAIL-CLOSED. Só habilita com flag própria
+  // + ambiente explícito (test/production) + token do ambiente;
+  // produção exige ainda MERCADOPAGO_PRODUCTION_ENABLED=true e token
+  // separado (ver getMercadoPagoConfig). Funções injetadas em teste
+  // contam como config válida, como nos demais métodos.
+  const mpEnv = options.mercadopagoEnv || process.env;
+  const mercadoPagoConfig = getMercadoPagoConfig(mpEnv);
+  const mercadoPagoPixEnabled = (mercadoPagoConfig.configured
+    || Boolean(options.mercadopagoPixCreateFn))
+    && String(mpEnv.MERCADOPAGO_PIX_ENABLED || "").trim().toLowerCase() === "true";
+  let mercadoPagoPixStore = options.mercadopagoPixStore || null;
+  let mercadoPagoPixStoreConfigError = null;
+  if (!mercadoPagoPixStore && (mercadoPagoPixEnabled || reconcileConfigured)) {
+    try {
+      mercadoPagoPixStore = createConfiguredMercadoPagoPixStore(mpEnv, { fetchImpl });
+    } catch (err) {
+      mercadoPagoPixStoreConfigError = err;
+    }
+  }
+  const mercadoPagoPixCreateLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.mercadopagoPixCreateMaxPerMin || 10),
+  });
+  const mercadoPagoPixStatusLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.mercadopagoPixStatusMaxPerMin || 60),
+  });
+  const mercadoPagoWebhookLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.mercadopagoWebhookMaxPerMin || 60),
+  });
+  const mercadoPagoPixCreateFn = options.mercadopagoPixCreateFn
+    || ((payload) => createMercadoPagoClient({ fetchImpl, env: mpEnv }).createPixOrder(payload));
+  const mercadoPagoPixGetFn = options.mercadopagoPixGetFn
+    || ((orderId) => createMercadoPagoClient({ fetchImpl, env: mpEnv }).getOrder(orderId));
+  const mercadoPagoPixInFlight = new Map();
   const reconcileLimiter = createRateLimiter({
     windowMs: 60_000,
     maxRequests: Number(options.reconcileMaxPerMin || 30),
@@ -1095,6 +1156,26 @@ function createAppServer(options = {}) {
     return updated || { ...record, status, paymentState };
   }
 
+  // Mesmo sync do Pix PagBank, na store do Mercado Pago (#90):
+  // expiração local pela janela, guarda monotônica, nunca cancela.
+  async function syncMercadoPagoPixRecordStatus(record, sanitized) {
+    if (!record || !sanitized) return record;
+    let status = sanitized.status || record.status;
+    const expiresAtMs = Date.parse(record.expiresAt || sanitized.expiresAt || "");
+    if (status !== "PAID" && Number.isFinite(expiresAtMs) && nowFn() > expiresAtMs) {
+      status = "EXPIRED";
+    }
+    if (status === record.status) return record;
+    if (isPaymentStatusRegression(record.status, status)) return record;
+    const paymentState = pixPaymentState(status);
+    const updated = await mercadoPagoPixStore.update(record.referenceId, {
+      status,
+      paymentState,
+      updatedAt: new Date(nowFn()).toISOString(),
+    });
+    return updated || { ...record, status, paymentState };
+  }
+
   async function syncCardRecordStatus(record, sanitized) {
     if (!record || !sanitized || !sanitized.status || sanitized.status === record.status) {
       return record;
@@ -1134,6 +1215,12 @@ function createAppServer(options = {}) {
   async function findPaidOtherMethod(bookingEventId, excludeMethod) {
     if (excludeMethod !== "pix" && pixStore) {
       const record = await pixStore.getByReference(pixReferenceId(bookingEventId));
+      if (record && record.status === "PAID") return "Pix";
+    }
+    if (excludeMethod !== "mercadopago_pix" && mercadoPagoPixStore) {
+      const record = await mercadoPagoPixStore.getByReference(
+        mercadoPagoPixReferenceId(bookingEventId)
+      );
       if (record && record.status === "PAID") return "Pix";
     }
     if (excludeMethod !== "card" && cardStore) {
@@ -1411,7 +1498,7 @@ function createAppServer(options = {}) {
   const RECONCILE_PAID_FETCH_LIMIT = 500;
 
   async function expireOrphanRecord(record, method, store) {
-    const paymentState = method === "pix"
+    const paymentState = ["pix", "mercadopago_pix"].includes(method)
       ? pixPaymentState("EXPIRED") : cardPaymentState("EXPIRED");
     const updated = await store.update(record.referenceId, {
       status: "EXPIRED",
@@ -1422,7 +1509,7 @@ function createAppServer(options = {}) {
     return updated || { ...record, status: "EXPIRED", paymentState };
   }
 
-  async function reconcileMethod({ method, store, statuses, getFn, sanitize, sync }) {
+  async function reconcileMethod({ method, store, statuses, getFn, sanitize, sync, orderIdPattern = ORDER_ID_PATTERN }) {
     const counts = {
       checked: 0, updated: 0, paid: 0, expired: 0, errors: 0, skipped: 0,
       followUpRetried: 0,
@@ -1459,7 +1546,7 @@ function createAppServer(options = {}) {
         const createdAtMs = Date.parse(record?.createdAt || "");
         const isOrphanAge = Number.isFinite(createdAtMs)
           && now - createdAtMs > reconcileWindowMs;
-        if (!record?.referenceId || !ORDER_ID_PATTERN.test(record.orderId || "")
+        if (!record?.referenceId || !orderIdPattern.test(record.orderId || "")
           || !Number.isFinite(createdAtMs)
           || createdAtMs - now > 60 * 60_000) {
           // Registro que nunca poderá ser reconfirmado (sem referência/
@@ -1607,6 +1694,15 @@ function createAppServer(options = {}) {
           sanitize: sanitizeCardOrder,
           sync: syncCardRecordStatus,
         });
+        const mercadoPagoPix = await reconcileMethod({
+          method: "mercadopago_pix",
+          store: mercadoPagoPixStore,
+          statuses: ["WAITING"],
+          getFn: mercadoPagoPixGetFn,
+          sanitize: sanitizeMercadoPagoPixOrder,
+          sync: syncMercadoPagoPixRecordStatus,
+          orderIdPattern: MERCADOPAGO_ORDER_ID_PATTERN,
+        });
         const googlePay = await reconcileMethod({
           method: "google_pay",
           store: googlePayStore,
@@ -1619,10 +1715,10 @@ function createAppServer(options = {}) {
           checked: 0, updated: 0, paid: 0, expired: 0, errors: 0, skipped: 0,
           followUpRetried: 0,
         };
-        for (const counts of [pix, card, googlePay]) {
+        for (const counts of [pix, mercadoPagoPix, card, googlePay]) {
           for (const key of Object.keys(totals)) totals[key] += counts[key];
         }
-        return { ...totals, pix, card, googlePay };
+        return { ...totals, pix, mercadoPagoPix, card, googlePay };
       } finally {
         reconcileInFlight = null;
       }
@@ -2068,6 +2164,261 @@ function createAppServer(options = {}) {
       } catch (err) {
         console.error(`Erro ao consultar pedido Pix (${pagbankEnvironment}):`, err && err.message ? err.message : err);
         return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do Pix." });
+      }
+    }
+
+    // Pix Mercado Pago (#90): mesmas regras do Pix PagBank (#57) —
+    // dados primeiro, reserva confirmada/bloqueada, 5% de desconto,
+    // janela de 5 minutos, nunca cancela automaticamente. O backend
+    // só envia e-mail da pagadora ao Mercado Pago; CPF não é exigido
+    // pela Orders API neste fluxo e nunca é persistido/logado.
+    if (req.method === "POST" && pathname === "/mercadopago/pix/orders") {
+      const limit = mercadoPagoPixCreateLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { ok: false, error: "Muitas tentativas em sequência. Aguarde alguns instantes." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      if (!mercadoPagoPixEnabled) {
+        return sendJson(req, res, 403, { ok: false, error: "Pagamento Pix ainda não está habilitado." });
+      }
+      if (!mercadoPagoPixStore) {
+        if (mercadoPagoPixStoreConfigError) {
+          console.error("Store Pix Mercado Pago mal configurada:", mercadoPagoPixStoreConfigError.message);
+        }
+        return sendJson(req, res, 503, { ok: false, error: "Pagamento Pix indisponível no momento. Sua reserva segue válida para pagamento no salão." });
+      }
+      let data;
+      try {
+        data = await readJsonBody(req);
+      } catch (err) {
+        return sendJson(req, res, 400, { ok: false, error: err.message || "Payload inválido." });
+      }
+      const bookingEventId = typeof data.bookingEventId === "string" ? data.bookingEventId.trim() : "";
+      const procId = typeof data.procId === "string" ? data.procId.trim() : "";
+      const { procedures: mpCatalogProcedures } = await catalogService.getCatalog();
+      const proc = catalogMap(mpCatalogProcedures)[procId];
+      const clientName = String(data.clientName || "").trim();
+      const clientEmail = String(data.clientEmail || "").trim().toLowerCase();
+      if (!/^[A-Za-z0-9_-]{8,128}$/.test(bookingEventId)) {
+        return sendJson(req, res, 400, { ok: false, error: "Agendamento não identificado. Sua reserva segue válida para pagamento no salão." });
+      }
+      if (!proc) {
+        return sendJson(req, res, 400, { ok: false, error: "Procedimento inválido." });
+      }
+      if (clientName.length < 3 || clientName.length > 120) {
+        return sendJson(req, res, 400, { ok: false, error: "Informe seu nome completo." });
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)) {
+        return sendJson(req, res, 400, { ok: false, error: "Informe um e-mail válido para gerar o Pix." });
+      }
+      const referenceId = mercadoPagoPixReferenceId(bookingEventId);
+      if (mercadoPagoPixInFlight.has(referenceId)) {
+        try {
+          const record = await mercadoPagoPixInFlight.get(referenceId);
+          return sendJson(req, res, 200, { ok: true, duplicate: true, order: publicMercadoPagoPixOrder(record) });
+        } catch {
+          return sendJson(req, res, 502, { ok: false, error: "Não foi possível gerar a cobrança Pix no momento. Sua reserva segue válida para pagamento no salão." });
+        }
+      }
+      const createPromise = (async () => {
+        const existing = await mercadoPagoPixStore.getByReference(referenceId);
+        if (existing && existing.orderId) {
+          const synced = await syncMercadoPagoPixRecordStatus(existing, { status: existing.status });
+          return { record: synced, duplicate: true };
+        }
+        const booking = await verifyPixBooking(bookingEventId);
+        if (!booking) {
+          const err = new Error("Agendamento não encontrado.");
+          err.status = 404;
+          err.publicError = "Agendamento não encontrado para gerar o Pix.";
+          throw err;
+        }
+        if (booking.procId !== proc.id) {
+          const err = new Error("Procedimento divergente do agendamento.");
+          err.status = 409;
+          err.publicError = "O procedimento não corresponde ao agendamento reservado.";
+          throw err;
+        }
+        const now = nowFn();
+        const windowStartMs = Number.isFinite(booking.createdAtMs) ? booking.createdAtMs : now;
+        const expiresAtMs = windowStartMs + PIX_PAYMENT_WINDOW_MS;
+        if (now >= expiresAtMs) {
+          const err = new Error("Janela de pagamento com desconto expirada.");
+          err.status = 410;
+          err.publicError = "A janela de 5 minutos para pagar com desconto expirou. Sua reserva segue válida para pagamento normal no salão.";
+          throw err;
+        }
+        const paidOtherMethod = await findPaidOtherMethod(bookingEventId, "mercadopago_pix");
+        if (paidOtherMethod) {
+          const err = new Error(`Booking já pago via ${paidOtherMethod}.`);
+          err.status = 409;
+          err.publicError = `Este agendamento já foi pago via ${paidOtherMethod}. Nenhuma cobrança Pix foi feita.`;
+          throw err;
+        }
+        const snapshotPrice = Number(booking.price) > 0 ? Number(booking.price) : proc.price;
+        const amountCents = calculatePixAmountCents(snapshotPrice);
+        const expiresAt = new Date(expiresAtMs).toISOString();
+        const created = await mercadoPagoPixCreateFn({
+          referenceId,
+          customerEmail: clientEmail,
+          itemName: `${proc.name} - Atelier Cílios`,
+          amountCents,
+          expiresAt,
+        });
+        const sanitized = sanitizeMercadoPagoPixOrder(created);
+        if (!sanitized || !sanitized.orderId || !sanitized.qrCodeText) {
+          throw new Error("Resposta Pix inválida do Mercado Pago.");
+        }
+        const record = {
+          referenceId,
+          environment: mercadoPagoConfig.environment || "test",
+          bookingEventId,
+          procId: proc.id,
+          orderId: sanitized.orderId,
+          status: sanitized.status || "WAITING",
+          amountCents,
+          originalAmountCents: Math.round(snapshotPrice * 100),
+          discountPercent: PIX_DISCOUNT_PERCENT,
+          paymentState: pixPaymentState(sanitized.status || "WAITING"),
+          qrCodeText: sanitized.qrCodeText,
+          qrCodeImageUrl: sanitized.qrCodeImageUrl || "",
+          expiresAt,
+          createdAt: new Date(now).toISOString(),
+          updatedAt: new Date(now).toISOString(),
+        };
+        const stored = await mercadoPagoPixStore.create(record);
+        return { record: stored.record || record, duplicate: !stored.created };
+      })();
+      const inFlightPromise = createPromise.then((result) => result.record);
+      inFlightPromise.catch(() => {});
+      mercadoPagoPixInFlight.set(referenceId, inFlightPromise);
+      try {
+        const { record, duplicate } = await createPromise;
+        await followUpPaidBooking(record, "mercadopago_pix", mercadoPagoPixStore);
+        return sendJson(req, res, duplicate ? 200 : 201, {
+          ok: true,
+          duplicate,
+          order: publicMercadoPagoPixOrder(record),
+        });
+      } catch (err) {
+        console.error("Erro ao criar pedido Pix Mercado Pago:", err && err.message ? err.message : err);
+        if (!err.status || err.status >= 500) {
+          void alerter.report("mercadopago_pix_create_failed", { status: err.status });
+        }
+        return sendJson(req, res, err.status || 502, {
+          ok: false,
+          error: err.publicError
+            || "Não foi possível gerar a cobrança Pix no momento. Sua reserva segue válida para pagamento no salão.",
+        });
+      } finally {
+        mercadoPagoPixInFlight.delete(referenceId);
+      }
+    }
+
+    if (req.method === "GET" && pathname.startsWith("/mercadopago/pix/orders/")) {
+      const limit = mercadoPagoPixStatusLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { ok: false, error: "Muitas consultas em sequência. Aguarde alguns instantes." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      if (!mercadoPagoPixEnabled) {
+        return sendJson(req, res, 403, { ok: false, error: "Pagamento Pix ainda não está habilitado." });
+      }
+      if (!mercadoPagoPixStore) {
+        return sendJson(req, res, 503, { ok: false, error: "Pagamento Pix indisponível no momento." });
+      }
+      let orderId;
+      try {
+        orderId = decodeURIComponent(pathname.slice("/mercadopago/pix/orders/".length));
+      } catch {
+        return sendJson(req, res, 400, { ok: false, error: "Identificador de pedido Pix inválido." });
+      }
+      if (!MERCADOPAGO_ORDER_ID_PATTERN.test(orderId)) {
+        return sendJson(req, res, 400, { ok: false, error: "Identificador de pedido Pix inválido." });
+      }
+      try {
+        const sanitized = sanitizeMercadoPagoPixOrder(await mercadoPagoPixGetFn(orderId));
+        if (!sanitized || sanitized.orderId !== orderId) {
+          return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do Pix." });
+        }
+        let record = sanitized.referenceId
+          ? await mercadoPagoPixStore.getByReference(sanitized.referenceId)
+          : null;
+        if (!record) record = await mercadoPagoPixStore.getByOrderId(orderId);
+        if (record) {
+          record = await syncMercadoPagoPixRecordStatus(record, sanitized);
+          await followUpPaidBooking(record, "mercadopago_pix", mercadoPagoPixStore);
+          return sendJson(req, res, 200, { ok: true, order: publicMercadoPagoPixOrder(record) });
+        }
+        return sendJson(req, res, 200, {
+          ok: true,
+          order: publicMercadoPagoPixOrder(sanitized),
+        });
+      } catch (err) {
+        console.error("Erro ao consultar pedido Pix Mercado Pago:", err && err.message ? err.message : err);
+        return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do Pix." });
+      }
+    }
+
+    // Webhook Mercado Pago (#90): assinatura x-signature validada
+    // quando MERCADOPAGO_WEBHOOK_SECRET está configurado (inválida =
+    // 401). Sem segredo, nada do payload é confiável: só o id da
+    // order é usado, a order precisa existir na nossa store e o
+    // estado é sempre reconfirmado na API. Reentrega é idempotente
+    // (sync monotônico + dedupe durável do follow-up).
+    if (req.method === "POST" && pathname === "/mercadopago/webhook") {
+      const limit = mercadoPagoWebhookLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { ok: false, error: "Muitas notificações em sequência." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      let payload;
+      try {
+        payload = JSON.parse((await readRawBody(req)) || "{}");
+      } catch {
+        return sendJson(req, res, 400, { ok: false, error: "Payload inválido." });
+      }
+      const queryDataId = url.searchParams.get("data.id") || url.searchParams.get("data_id");
+      const summary = summarizeMercadoPagoWebhook(payload, queryDataId);
+      const webhookSecret = String(mpEnv.MERCADOPAGO_WEBHOOK_SECRET || "").trim();
+      if (webhookSecret) {
+        const valid = verifyMercadoPagoWebhookSignature({
+          dataId: summary.dataId,
+          requestId: req.headers["x-request-id"],
+          signatureHeader: req.headers["x-signature"],
+        }, { env: mpEnv });
+        if (!valid) {
+          return sendJson(req, res, 401, { ok: false, error: "Assinatura inválida." });
+        }
+      }
+      if (!mercadoPagoPixStore || !summary.dataId
+        || !MERCADOPAGO_ORDER_ID_PATTERN.test(summary.dataId)) {
+        return sendJson(req, res, 200, { ok: true, ignored: true });
+      }
+      try {
+        const record = await mercadoPagoPixStore.getByOrderId(summary.dataId);
+        if (!record) return sendJson(req, res, 200, { ok: true, ignored: true });
+        const sanitized = sanitizeMercadoPagoPixOrder(
+          await mercadoPagoPixGetFn(summary.dataId)
+        );
+        if (!sanitized || sanitized.orderId !== summary.dataId
+          || (sanitized.referenceId && sanitized.referenceId !== record.referenceId)) {
+          return sendJson(req, res, 200, { ok: true, ignored: true });
+        }
+        const synced = await syncMercadoPagoPixRecordStatus(record, sanitized);
+        await followUpPaidBooking(synced, "mercadopago_pix", mercadoPagoPixStore);
+        return sendJson(req, res, 200, {
+          ok: true,
+          id: summary.dataId,
+          status: synced.status,
+        });
+      } catch (err) {
+        console.error("Erro ao processar webhook Mercado Pago:", err && err.message ? err.message : err);
+        void alerter.report("mercadopago_webhook_failed", { component: "mercadopago_pix" });
+        return sendJson(req, res, 502, { ok: false, error: "Falha ao reconfirmar a notificação." });
       }
     }
 
@@ -2917,6 +3268,7 @@ module.exports = {
   cardPaymentState,
   googlePayReferenceId,
   googlePayPaymentState,
+  mercadoPagoPixReferenceId,
   createRateLimiter,
   getAllowedOrigins,
   hasBusyOverlap,

@@ -253,6 +253,12 @@ function paymentCollectionName(env = process.env, kind = "pix") {
     return String(env.FIRESTORE_GOOGLE_PAY_COLLECTION || "").trim()
       || (production ? "google_pay_orders_production" : "google_pay_orders");
   }
+  if (kind === "mercadopago_pix") {
+    // Ambiente próprio do Mercado Pago (#90), independente do PagBank.
+    const mpProduction = String(env.MERCADOPAGO_ENVIRONMENT || "").trim().toLowerCase() === "production";
+    return String(env.FIRESTORE_MERCADOPAGO_PIX_COLLECTION || "").trim()
+      || (mpProduction ? "mercadopago_pix_orders_production" : "mercadopago_pix_orders");
+  }
   return String(env.FIRESTORE_PIX_COLLECTION || "").trim()
     || (production ? "pix_orders_production" : "pix_orders");
 }
@@ -307,10 +313,28 @@ function createConfiguredGooglePayStore(env = process.env, options = {}) {
   });
 }
 
+// Store do Pix Mercado Pago (#90): mesma mecânica durável, coleção
+// própria por ambiente do Mercado Pago. O registro guarda só dados
+// sanitizados (referência, agendamento, valores, status, QR e
+// expiração). CPF e e-mail nunca são persistidos.
+function createConfiguredMercadoPagoPixStore(env = process.env, options = {}) {
+  const mode = String(env.MERCADOPAGO_PIX_PAYMENT_STORE || env.PIX_PAYMENT_STORE || "")
+    .trim().toLowerCase();
+  if (mode !== "firestore") return null;
+  return createFirestorePixStore({
+    projectId: env.FIRESTORE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT,
+    collection: paymentCollectionName(env, "mercadopago_pix"),
+    fetchImpl: options.fetchImpl,
+    tokenFn: options.tokenFn,
+    timeoutMs: options.timeoutMs,
+  });
+}
+
 module.exports = {
   paymentCollectionName,
   createConfiguredCardStore,
   createConfiguredGooglePayStore,
+  createConfiguredMercadoPagoPixStore,
   createConfiguredPixStore,
   createFirestorePixStore,
   createMemoryPixStore,

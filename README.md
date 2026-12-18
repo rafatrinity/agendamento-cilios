@@ -98,7 +98,8 @@ em `js/data.js` (`CONFIG`):
 | `STUDIO_NAME`, `STUDIO_ADDRESS` | Nome e endereço exibidos na página |
 | `BOOKING_WINDOW_DAYS` | Janela máxima de agendamento em dias corridos (30) |
 | `MIN_BOOKING_LEAD_MINUTES` | Antecedência mínima em minutos (60) |
-| `PIX_TRANSPARENT_ENABLED` | Pix transparente na página (#57); `false` por padrão |
+| `PIX_TRANSPARENT_ENABLED` | Pix transparente PagBank na página (#57); `false` por padrão |
+| `MERCADOPAGO_PIX_ENABLED` | Pix transparente Mercado Pago na página (#90); `false` por padrão; com os dois Pix ligados, o Mercado Pago tem prioridade na oferta |
 | `CARD_TRANSPARENT_ENABLED` | Cartão transparente na página (#58); `false` por padrão |
 | `GOOGLE_PAY_ENABLED` | Google Pay na página (#49, slice sandbox); `false` por padrão e fail-closed sem os parâmetros abaixo |
 | `GOOGLE_PAY_MERCHANT_ID` / `GOOGLE_PAY_MERCHANT_NAME` | Merchant do Google Pay & Wallet Console; ID vazio por padrão (obrigatório para exibir o botão) |
@@ -138,6 +139,14 @@ só na configuração do serviço.
 | `PAGBANK_GOOGLE_PAY_ENABLED` | Habilita os endpoints Google Pay (#49) **somente em sandbox**; em produção responde 403 mesmo ligada | `false` |
 | `GOOGLE_PAY_PAYMENT_STORE` | Persistência durável dos pedidos Google Pay; use `firestore` (sem ela, vale `PIX_PAYMENT_STORE`) | sem padrão (Google Pay retorna 503) |
 | `FIRESTORE_GOOGLE_PAY_COLLECTION` | Coleção dos pedidos Google Pay | `google_pay_orders` |
+| `MERCADOPAGO_PIX_ENABLED` | Habilita os endpoints de Pix Mercado Pago (#90); fail-closed sem ambiente/token | `false` |
+| `MERCADOPAGO_ENVIRONMENT` | Ambiente Mercado Pago: `test` ou `production` (obrigatório e explícito) | sem padrão |
+| `MERCADOPAGO_TEST_ACCESS_TOKEN` | Access Token de teste da aplicação Checkout Transparente (Secret Manager) | sem padrão |
+| `MERCADOPAGO_PRODUCTION_ENABLED` | Habilita produção Mercado Pago, junto com token de produção separado | `false` |
+| `MERCADOPAGO_PRODUCTION_ACCESS_TOKEN` | Access Token de produção (Secret Manager; nunca igual ao de teste) | sem padrão |
+| `MERCADOPAGO_WEBHOOK_SECRET` | Segredo de assinatura dos webhooks da aplicação (valida `x-signature`); guarde no Secret Manager | sem padrão (sem ele, o webhook só reconfirma na API e nunca confia no payload) |
+| `MERCADOPAGO_PIX_PAYMENT_STORE` | Persistência durável dos pedidos Pix Mercado Pago; use `firestore` (sem ela, vale `PIX_PAYMENT_STORE`) | sem padrão (Pix retorna 503) |
+| `FIRESTORE_MERCADOPAGO_PIX_COLLECTION` | Coleção dos pedidos Pix Mercado Pago | `mercadopago_pix_orders` (teste) / `mercadopago_pix_orders_production` |
 | `CARD_PAYMENT_STORE` | Persistência durável dos pedidos de cartão; use `firestore` (sem ela, vale `PIX_PAYMENT_STORE`) | sem padrão (cartão retorna 503) |
 | `FIRESTORE_CARD_COLLECTION` | Coleção dos pedidos de cartão | `card_orders` |
 | `PAGBANK_WEBHOOK_URL` | URL pública do webhook enviada como `notification_urls` no pedido Pix | sem padrão |
@@ -172,6 +181,29 @@ primeiro, atrás de flag desligada por padrão nos dois lados
 (`PIX_TRANSPARENT_ENABLED` no frontend e
 `PAGBANK_PIX_TRANSPARENT_ENABLED` no backend); produção só após a
 Etapa B da #51 e autorização explícita.
+
+### Pix Mercado Pago (issue #90)
+
+Mesmo fluxo e regras do Pix PagBank (#57) — bottom sheet com QR e
+copia-e-cola, 5% de desconto, janela de 5 minutos, reserva confirmada
+ao clicar em pagar antecipado, nunca cancela automaticamente — via
+Checkout Transparente / API de Orders do Mercado Pago
+(`POST /v1/orders`, `payment_method {id: "pix", type:
+"bank_transfer"}`), alternativa enquanto a produção PagBank está
+bloqueada (#51). Validado em sandbox em 2026-12-18 (201,
+`action_required`/`waiting_transfer`, QR/copia-e-cola na resposta).
+Flags desligadas por padrão nos dois lados
+(`MERCADOPAGO_PIX_ENABLED` no frontend e no backend); backend
+fail-closed sem ambiente explícito (`test`/`production`) e token do
+ambiente, e produção exige ainda `MERCADOPAGO_PRODUCTION_ENABLED=true`
+com token separado. A `ticket_url` hospedada nunca é exposta: nenhum
+redirecionamento para fora da página. Confirmação por webhook com
+assinatura `x-signature` validada quando há segredo configurado,
+sempre reconfirmada na API, mais polling e reconciliação. Pendências
+antes de produção: credenciais de produção no Secret Manager, chave
+Pix cadastrada na conta, webhook público configurado na aplicação
+(evento Order) com segredo, teste real mínimo e autorização
+explícita.
 
 ### Cartão transparente (issue #58)
 
