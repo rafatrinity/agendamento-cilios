@@ -4721,4 +4721,8 @@ test("Mercado Pago: idempotency key é a própria referência, sem prefixo dupli
     "date_of_expiration" in seenBody.transactions.payments[0],
     false
   );
+  assert.equal(
+    seenBody.transactions.payments[0].expiration_time,
+    "PT30M"
+  );
 });

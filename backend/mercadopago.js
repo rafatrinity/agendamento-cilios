@@ -147,10 +147,11 @@ function createMercadoPagoClient(options = {}) {
 
     // Cobrança Pix transparente (#90). A chave de idempotência é
     // derivada da referência: retry da mesma criação nunca duplica
-    // cobrança. Sem date_of_expiration: a API de Orders não aceita
-    // o campo (400 unsupported_properties, reproduzido em sandbox
-    // em 2026-12-18); a validade do QR é a padrão do Mercado Pago
-    // e a janela de desconto é controlada localmente (expiresAt).
+    // cobrança. Validade via expiration_time (duração ISO 8601),
+    // campo da API de Orders validado em sandbox em 2026-12-18;
+    // date_of_expiration não é aceito nela (400
+    // unsupported_properties). String fixa mantém o corpo idêntico
+    // em retries, sem conflito de idempotência.
     async createPixOrder({
       referenceId,
       customerEmail,
@@ -170,6 +171,7 @@ function createMercadoPagoClient(options = {}) {
           payments: [{
             amount,
             payment_method: { id: "pix", type: "bank_transfer" },
+            expiration_time: "PT30M",
           }],
         },
       };
