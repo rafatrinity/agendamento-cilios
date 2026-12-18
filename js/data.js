@@ -62,7 +62,12 @@ export function applyHomologationConfig(config, locationLike, storage) {
   config.MERCADOPAGO_PIX_ENABLED = true;
   config.MERCADOPAGO_CARD_ENABLED = true;
   config.MERCADOPAGO_PUBLIC_KEY = pkOk ? pk : "";
-  config.MERCADOPAGO_GOOGLE_PAY_ENABLED = false;
+  // Google Pay (#101) em homologação: ambiente TEST do SDK,
+  // sem Merchant ID (só produção exige). Backend de homologação
+  // com MERCADOPAGO_GOOGLE_PAY_ENABLED=true e store própria.
+  config.MERCADOPAGO_GOOGLE_PAY_ENABLED = true;
+  config.GOOGLE_PAY_ENVIRONMENT = "TEST";
+  config.GOOGLE_PAY_MERCHANT_ID = "";
   return config;
 }
 
