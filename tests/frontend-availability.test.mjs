@@ -693,3 +693,20 @@ test("Cartão Mercado Pago: restauração pós-refresh faz polling com teto", as
   assert.match(restoreBlock, /applyStatus\(updated\)/);
   assert.match(mainSource, /CARD_POLL_MAX_ATTEMPTS = 120/);
 });
+
+test("Sucesso restaurado: Pix menciona desconto de 5%, cartão preço cheio não", async () => {
+  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  const pixRestore = mainSource.slice(
+    mainSource.indexOf("function restorePixPaymentSection()"),
+    mainSource.indexOf("function openPixSheet")
+  );
+  const cardRestore = mainSource.slice(
+    mainSource.indexOf("function restoreCardPaymentSection()"),
+    mainSource.indexOf("// Valor com desconto em centavos")
+  );
+  assert.match(pixRestore, /note: "Seu horário está reservado e pago com desconto de 5%/);
+  assert.doesNotMatch(cardRestore, /pago com desconto/);
+  assert.match(cardRestore, /note: "Seu horário está reservado e pago\./);
+  // Fallback do sucesso é neutro: desconto só via note explícito do Pix.
+  assert.doesNotMatch(mainSource, /\|\| "Seu horário está reservado e pago com desconto/);
+});

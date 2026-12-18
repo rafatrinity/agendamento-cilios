@@ -547,7 +547,7 @@ function showPaymentSuccess(section, { title, amountFormatted, procName, note })
   success.querySelector(".payment-success-detail").textContent =
     [amountFormatted, procName].filter(Boolean).join(" · ");
   success.querySelector(".payment-success-note").textContent = note
-    || "Seu horário está reservado e pago com desconto. A profissional confirmará pelo WhatsApp. 💅";
+    || "Seu horário está reservado e pago. A profissional confirmará pelo WhatsApp. 💅";
   section.prepend(success);
   return success;
 }
@@ -668,6 +668,7 @@ function restorePixPaymentSection() {
       title: "Pix recebido com sucesso",
       amountFormatted: saved.amountFormatted || "",
       procName: saved.procName,
+      note: "Seu horário está reservado e pago com desconto de 5%. A profissional confirmará pelo WhatsApp. 💅",
     });
     return;
   }
@@ -704,7 +705,7 @@ function restorePixPaymentSection() {
           title: "Pix recebido com sucesso",
           amountFormatted: updated.amountFormatted || saved.amountFormatted || "",
           procName: saved.procName,
-          note: "Seu horário está reservado e pago. A profissional confirmará pelo WhatsApp. 💅",
+          note: "Seu horário está reservado e pago com desconto de 5%. A profissional confirmará pelo WhatsApp. 💅",
         });
         return;
       }
@@ -821,6 +822,7 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
         title: "Pix recebido com sucesso",
         amountFormatted: order?.amountFormatted || formatBRL(discounted),
         procName: booking.proc.name,
+        note: "Seu horário está reservado e pago com desconto de 5%. A profissional confirmará pelo WhatsApp. 💅",
       });
     }
     if (pixSheetState) { pixSheetState.finished = true; pixSheetState.paid = paid; }
@@ -1391,6 +1393,7 @@ function restoreCardPaymentSection() {
           title: "Pagamento no cartão confirmado",
           amountFormatted: updated.amountFormatted || saved.amountFormatted || "",
           procName: saved.procName,
+          note: "Seu horário está reservado e pago. A profissional confirmará pelo WhatsApp. 💅",
         });
       }
       return true;
