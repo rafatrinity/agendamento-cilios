@@ -103,7 +103,7 @@ em `js/data.js` (`CONFIG`):
 | `CARD_TRANSPARENT_ENABLED` | Cartão transparente na página (#58); `false` por padrão |
 | `GOOGLE_PAY_ENABLED` | Google Pay na página (#49, slice sandbox); `false` por padrão e fail-closed sem os parâmetros abaixo |
 | `GOOGLE_PAY_MERCHANT_ID` / `GOOGLE_PAY_MERCHANT_NAME` | Merchant do Google Pay & Wallet Console; ID vazio por padrão (obrigatório para exibir o botão) |
-| `GOOGLE_PAY_GATEWAY` / `GOOGLE_PAY_GATEWAY_MERCHANT_ID` | Parâmetros `PAYMENT_GATEWAY` do PagBank doméstico; vazios por padrão até confirmação oficial (não usar PagSeguro International) |
+| `GOOGLE_PAY_GATEWAY` / `GOOGLE_PAY_GATEWAY_MERCHANT_ID` | Parâmetros `PAYMENT_GATEWAY` do PagBank doméstico; gateway `"pagbank"` confirmado na tabela oficial da Google Pay API, `gatewayMerchantId` vazio até confirmação do PagBank (não usar PagSeguro International) |
 
 ## Variáveis de ambiente do backend
 
@@ -236,8 +236,9 @@ backend é **fail-closed fora de sandbox**: `PAGBANK_GOOGLE_PAY_ENABLED`
 só habilita com `PAGBANK_ENVIRONMENT=sandbox`; em produção os
 endpoints respondem 403 mesmo com a flag ligada. O botão só aparece
 com flag do frontend ligada, configuração completa
-(`GOOGLE_PAY_MERCHANT_ID`, `GOOGLE_PAY_GATEWAY` e
-`GOOGLE_PAY_GATEWAY_MERCHANT_ID` em `js/data.js`, vazios por padrão) e
+(`GOOGLE_PAY_MERCHANT_ID` e `GOOGLE_PAY_GATEWAY_MERCHANT_ID` em
+`js/data.js`, vazios por padrão; `GOOGLE_PAY_GATEWAY` é `"pagbank"`,
+confirmado na tabela oficial de gateways da Google Pay API) e
 `isReadyToPay` positivo. A credencial que o Google devolve vai uma
 única vez ao backend e ao PagBank (objeto `wallet`
 `{type: "GOOGLE_PAY", credential}` na API de Pedidos); nunca é
@@ -246,9 +247,10 @@ aprovado (`PAID`), recusado com nova tentativa (referência nova por
 tentativa, teto de 5) e `IN_ANALYSIS`/`WAITING` aguardando webhook
 reconfirmado/polling/reconciliação. Não pagar nunca cancela: continua
 pelo valor cheio para conversa no WhatsApp. Pendências antes de
-qualquer produção: confirmar com o PagBank doméstico os parâmetros
-`gateway`/`gatewayMerchantId` e a forma exata do `payment_method`
-(não usar PagSeguro International, produto diferente), aprovação do
+qualquer produção: confirmar com o PagBank doméstico o
+`gatewayMerchantId` da conta e a forma exata do `payment_method`
+(o `gateway: "pagbank"` já foi confirmado na tabela oficial do
+Google; não usar PagSeguro International, produto diferente), aprovação do
 site no Google Pay & Wallet Console e liberação da API de Pedidos em
 produção (#51). Apple Pay e Pix por biometria continuam fora deste
 slice, na #49.

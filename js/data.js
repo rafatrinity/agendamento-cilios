@@ -18,17 +18,18 @@ export const CONFIG = {
   // À vista até a decisão de parcelamento (#43/#50).
   CARD_TRANSPARENT_ENABLED: false,
   // Google Pay (#49, slice sandbox): desligado por padrão e fail-closed
-  // sem configuração completa. merchantId/gateway/gatewayMerchantId
-  // são obrigatórios e ficam VAZIOS até serem confirmados com o
-  // PagBank doméstico e aprovados no Google Pay & Wallet Console —
-  // não inventar valores nem usar os do PagSeguro International
-  // (produto diferente). Neste slice o ambiente do Google Pay é
-  // sempre TEST (ver GOOGLE_PAY_ENVIRONMENT em js/main.js); produção
-  // depende da liberação PagBank (#51) + aprovação do Google.
+  // sem configuração completa. O gateway "pagbank" foi confirmado na
+  // tabela oficial de gateways da Google Pay API (PagBank doméstico,
+  // distinto de "pagsegurointernational", produto diferente).
+  // merchantId e gatewayMerchantId continuam obrigatórios e VAZIOS
+  // até confirmação do PagBank e aprovação no Google Pay & Wallet
+  // Console — não inventar valores. Neste slice o ambiente do Google
+  // Pay é sempre TEST (ver GOOGLE_PAY_ENVIRONMENT em js/main.js);
+  // produção depende da liberação PagBank (#51) + aprovação do Google.
   GOOGLE_PAY_ENABLED: false,
   GOOGLE_PAY_MERCHANT_ID: "",
   GOOGLE_PAY_MERCHANT_NAME: "Atelier Cílios",
-  GOOGLE_PAY_GATEWAY: "",
+  GOOGLE_PAY_GATEWAY: "pagbank",
   GOOGLE_PAY_GATEWAY_MERCHANT_ID: "",
   PIX_DISCOUNT_PERCENT: 5,
   PIX_PAYMENT_WINDOW_MINUTES: 30,
