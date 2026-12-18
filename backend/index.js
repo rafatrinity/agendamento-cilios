@@ -9,6 +9,7 @@ const {
   verifyMercadoPagoWebhookSignature,
 } = require("./mercadopago");
 const { createAlerter, withTransientRetry } = require("./alerts");
+const { createConfiguredMercadoPagoPixStore } = require("./pix-store");
 const { STATIC_CATALOG, catalogMap, createConfiguredCatalogService } = require("./catalog");
 const {
   createWhatsAppWebhookProcessor,
