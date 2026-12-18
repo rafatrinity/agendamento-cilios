@@ -26,8 +26,48 @@ export const CONFIG = {
   PIX_PAYMENT_WINDOW_MINUTES: 30,
   BOOKING_WINDOW_DAYS: 30,
   MIN_BOOKING_LEAD_MINUTES: 60,
-  SCOPES: "https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email"
+  SCOPES: "https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email",
+  HOMOLOGATION: false
 };
+
+// Homologação (#98): só na página homologacao.html. A config de
+// produção acima nunca muda; aqui o backend e a Public Key de TESTE
+// vêm da query (?api=https://...run.app&pk=TEST-...) e ficam na
+// sessão. Sem api/pk válidos, fail-closed: FREEBUSY_API_URL vazio
+// (nunca cai no backend de produção) e cartão sem Public Key.
+const PRODUCTION_API_URL = "https://agendamento-cilios-freebusy-72i374rkrq-rj.a.run.app";
+export function applyHomologationConfig(config, locationLike, storage) {
+  const params = new URLSearchParams(locationLike.search || "");
+  const read = (key) => params.get(key)
+    || (storage ? storage.getItem(`homologacao_${key}`) : null) || "";
+  const api = read("api").trim().replace(/\/$/, "");
+  const pk = read("pk").trim();
+  // Só o serviço de homologação: qualquer outro host run.app —
+  // incluindo o backend de produção — é recusado.
+  const apiOk = api !== PRODUCTION_API_URL
+    && /^https:\/\/agendamento-cilios-homologacao-[a-z0-9.-]+\.run\.app$/.test(api);
+  const pkOk = pk.startsWith("TEST-");
+  if (storage) {
+    if (apiOk) storage.setItem("homologacao_api", api);
+    else if (typeof storage.removeItem === "function") storage.removeItem("homologacao_api");
+    if (pkOk) storage.setItem("homologacao_pk", pk);
+    else if (typeof storage.removeItem === "function") storage.removeItem("homologacao_pk");
+  }
+  config.HOMOLOGATION = true;
+  config.FREEBUSY_API_URL = apiOk ? api : "";
+  config.MERCADOPAGO_PIX_ENABLED = true;
+  config.MERCADOPAGO_CARD_ENABLED = true;
+  config.MERCADOPAGO_PUBLIC_KEY = pkOk ? pk : "";
+  config.MERCADOPAGO_GOOGLE_PAY_ENABLED = false;
+  return config;
+}
+
+if (typeof window !== "undefined"
+  && /\/homologacao\.html$/.test(window.location.pathname)) {
+  let storage = null;
+  try { storage = window.sessionStorage; } catch { storage = null; }
+  applyHomologationConfig(CONFIG, window.location, storage);
+}
 
 export const PROCEDURES = [
   {

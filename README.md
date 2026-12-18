@@ -76,6 +76,7 @@ sempre reconfirma o pedido na API.
 | `docs/guia-comandos-whatsapp-amanda.md` | Guia de comandos WhatsApp para a Amanda (#75) |
 | `docs/alertas-falhas.md` | Mapa de alertas de falha silenciosa (#61) |
 | `docs/plano-limpeza-css.md` | Plano de limpeza dos overrides duplicados de `styles.css` |
+| `docs/homologacao.md` | Ambiente de homologação separado (#98): página, deploy e checklist sandbox |
 
 ## Execução local
 
