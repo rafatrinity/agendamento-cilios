@@ -13,11 +13,13 @@ Pix de produção e sem expor botão de teste a clientes.
   `applyHomologationConfig`: `MERCADOPAGO_CARD_ENABLED=true`, Pix
   ligado, Google Pay desligado. Backend e Public Key de teste vêm da
   query e ficam na sessão:
-  `homologacao.html?api=https://<serviço>.run.app&pk=TEST-...`
+  `homologacao.html?api=https://<serviço>.run.app&pk=APP_USR-<uuid>`
   Validação fail-closed: `api` precisa ser o host do serviço
   `agendamento-cilios-homologacao` em `run.app` (a URL de produção e
   qualquer outro serviço são recusados, e valor inválido limpa a
-  sessão) e `pk` precisa começar com `TEST-`; sem isso,
+  sessão) e `pk` precisa ser `TEST-...` ou `APP_USR-<uuid>`
+  (formato real da Public Key de teste da aplicação, confirmado no
+  painel em ambiente Teste); sem isso,
   `FREEBUSY_API_URL` fica vazio (nunca cai no backend de produção) e
   o cartão fica sem Public Key (botão não aparece).
 - **Backend:** serviço Cloud Run separado
@@ -66,7 +68,7 @@ gcloud run deploy agendamento-cilios-homologacao \
   --set-secrets=MERCADOPAGO_TEST_ACCESS_TOKEN=mercadopago-test-access-token:latest
 
 # 3. Abrir a página com a URL do serviço e a Public Key de teste
-# https://rafatrinity.github.io/agendamento-cilios/homologacao.html?api=https://<serviço>.run.app&pk=TEST-...
+# https://rafatrinity.github.io/agendamento-cilios/homologacao.html?api=https://<serviço>.run.app&pk=APP_USR-<uuid>
 ```
 
 Rollback: apagar o serviço de homologação; produção não é afetada.

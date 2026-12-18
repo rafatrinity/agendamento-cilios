@@ -32,8 +32,11 @@ export const CONFIG = {
 
 // Homologação (#98): só na página homologacao.html. A config de
 // produção acima nunca muda; aqui o backend e a Public Key de TESTE
-// vêm da query (?api=https://...run.app&pk=TEST-...) e ficam na
-// sessão. Sem api/pk válidos, fail-closed: FREEBUSY_API_URL vazio
+// vêm da query (?api=https://...run.app&pk=...) e ficam na sessão.
+// A Public Key de teste real da aplicação tem formato
+// APP_USR-<uuid> (confirmado no painel, ambiente Teste); o formato
+// TEST-... também é aceito. Qualquer outro formato é recusado.
+// Sem api/pk válidos, fail-closed: FREEBUSY_API_URL vazio
 // (nunca cai no backend de produção) e cartão sem Public Key.
 const PRODUCTION_API_URL = "https://agendamento-cilios-freebusy-72i374rkrq-rj.a.run.app";
 export function applyHomologationConfig(config, locationLike, storage) {
@@ -46,7 +49,8 @@ export function applyHomologationConfig(config, locationLike, storage) {
   // incluindo o backend de produção — é recusado.
   const apiOk = api !== PRODUCTION_API_URL
     && /^https:\/\/agendamento-cilios-homologacao-[a-z0-9.-]+\.run\.app$/.test(api);
-  const pkOk = pk.startsWith("TEST-");
+  const pkOk = /^TEST-.+$/.test(pk)
+    || /^APP_USR-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pk);
   if (storage) {
     if (apiOk) storage.setItem("homologacao_api", api);
     else if (typeof storage.removeItem === "function") storage.removeItem("homologacao_api");
