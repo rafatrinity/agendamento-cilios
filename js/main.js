@@ -1619,7 +1619,11 @@ function setupGooglePayPaymentSection(content, booking, apiResult, options = {},
         },
         customization: {
           merchantInfo: {
-            merchantId: String(CONFIG.GOOGLE_PAY_MERCHANT_ID || "").trim(),
+            // Sem Merchant ID (ambiente TEST), omite o campo:
+            // string vazia pode travar a inicialização do Brick.
+            ...(String(CONFIG.GOOGLE_PAY_MERCHANT_ID || "").trim()
+              ? { merchantId: String(CONFIG.GOOGLE_PAY_MERCHANT_ID).trim() }
+              : {}),
             merchantName: CONFIG.GOOGLE_PAY_MERCHANT_NAME || CONFIG.STUDIO_NAME,
           },
           environment: String(CONFIG.GOOGLE_PAY_ENVIRONMENT || "TEST").trim().toUpperCase(),
