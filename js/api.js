@@ -194,6 +194,50 @@ export async function fetchCardOrderStatus(orderId) {
   return data.order;
 }
 
+// Google Pay (#49, slice sandbox): o navegador obtém a credencial do
+// Google Pay e a envia uma única vez ao backend, que a repassa ao
+// PagBank. A credencial nunca é salva (nem local/sessionStorage) nem
+// logada aqui; a resposta é só o pedido sanitizado.
+export async function createGooglePayOrder(payload) {
+  if (!CONFIG.FREEBUSY_API_URL) {
+    throw new Error("Serviço de pagamento indisponível no momento.");
+  }
+  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
+  let res;
+  try {
+    res = await fetch(`${base}/pagbank/google-pay/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error("Não foi possível conectar ao serviço de pagamento. Sua reserva segue válida.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.ok || !data?.order) {
+    throw new Error(data?.error || "Não foi possível processar o Google Pay no momento.");
+  }
+  return data.order;
+}
+
+export async function fetchGooglePayOrderStatus(orderId) {
+  if (!CONFIG.FREEBUSY_API_URL) {
+    throw new Error("Serviço de pagamento indisponível no momento.");
+  }
+  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
+  let res;
+  try {
+    res = await fetch(`${base}/pagbank/google-pay/orders/${encodeURIComponent(orderId)}`);
+  } catch {
+    throw new Error("Não foi possível consultar o status do Google Pay.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.ok || !data?.order) {
+    throw new Error(data?.error || "Não foi possível consultar o status do Google Pay.");
+  }
+  return data.order;
+}
+
 // Catálogo dinâmico (#67): preço/promoção/disponibilidade vêm do backend
 // (Firestore). Falha de rede ou payload inválido retorna null e a página
 // segue com o catálogo estático embutido, sem quebrar o agendamento.

@@ -472,6 +472,7 @@
             <button id="reviewBackBtn" class="btn btn-secondary hidden" type="button">Voltar e editar</button>
             <button id="payAdvanceBtn" class="btn btn-primary hidden" type="button">Pagar antecipado com Pix</button>
             <button id="payCardBtn" class="btn btn-primary hidden" type="button">Pagar antecipado com cartão</button>
+            <button id="payGooglePayBtn" class="btn btn-primary hidden" type="button">Pagar antecipado com Google Pay</button>
             <button id="confirmBookingBtn" class="btn btn-primary" type="submit">Revisar agendamento</button>
           </div>
         </form>
@@ -517,6 +518,29 @@
       </div>
       <div class="modal-body pix-sheet-body">
         <div id="cardSheetContent"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom sheet do Google Pay (#49, slice sandbox): botão oficial
+       do Google Pay (pay.js) em ambiente TEST, só com flag ligada,
+       configuração completa e isReadyToPay positivo. A credencial do
+       Google vai uma única vez ao backend e nunca é salva. Fechar não
+       cancela agendamento nem pagamento. -->
+  <div id="googlePaySheetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="googlePaySheetTitle">
+    <div class="modal-card pix-sheet-card">
+      <div class="pix-sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <span class="modal-kicker">Pagamento antecipado</span>
+          <h3 id="googlePaySheetTitle">Google Pay com 5% de desconto</h3>
+        </div>
+        <button id="closeGooglePaySheetBtn" class="icon-close" type="button" aria-label="Fechar Google Pay (o agendamento continua reservado)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body pix-sheet-body">
+        <div id="googlePaySheetContent"></div>
       </div>
     </div>
   </div>

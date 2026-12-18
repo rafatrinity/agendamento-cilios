@@ -29,6 +29,7 @@ const ALERT_LABELS = Object.freeze({
   paid_notification_failed: "aviso de pagamento confirmado à profissional falhou",
   calendar_paid_update_failed: "atualizar evento como pago no Calendar falhou",
   card_create_failed: "criação de cobrança de cartão falhou",
+  google_pay_create_failed: "criação de cobrança Google Pay falhou",
   payment_reconcile_failed: "reconciliação de pagamento pendente falhou",
 });
 

@@ -3870,3 +3870,516 @@ test("#61: retry só em falha transitória", async () => {
   assert.equal(badRequest.status, 400);
   assert.equal(calls, 1); // 4xx não repete
 });
+
+// --- Google Pay (#49, slice sandbox) ---------------------------------------
+const { googlePayReferenceId, googlePayPaymentState, pixReferenceId: pixRef49 } = require("./index");
+const GOOGLE_PAY_ORDER_ID = "ORDE_33333333-4444-4555-8666-777777777777";
+const GOOGLE_PAY_CREDENTIAL = "credencial-google-pay-teste-nao-persistir-0123456789";
+const GOOGLE_PAY_PAYLOAD = {
+  bookingEventId: "evento-calendario-49",
+  procId: "volume-brasileiro",
+  clientName: "Maria Silva",
+  clientEmail: "maria.teste@example.com",
+  clientTaxId: "529.982.247-25",
+  credential: GOOGLE_PAY_CREDENTIAL,
+  amountCents: 1, // ignorado: valor vem do catálogo/snapshot do servidor
+};
+
+function googlePayRawOrder(referenceId, status = "PAID") {
+  return {
+    id: GOOGLE_PAY_ORDER_ID,
+    reference_id: referenceId,
+    customer: { name: "Maria Silva", email: "maria.teste@example.com", tax_id: "52998224725" },
+    charges: [{
+      id: "CHAR_google_pay_teste",
+      status,
+      amount: { value: 12350 },
+      payment_method: {
+        type: "CREDIT_CARD",
+        installments: 1,
+        wallet: { type: "GOOGLE_PAY", credential: GOOGLE_PAY_CREDENTIAL },
+        card: { brand: "visa", last_digits: "1111" },
+      },
+    }],
+  };
+}
+
+function googlePayServerOptions(overrides = {}) {
+  return {
+    pagbankEnv: {
+      PAGBANK_ENVIRONMENT: "sandbox",
+      PAGBANK_ACCESS_TOKEN: "token-de-teste",
+      PAGBANK_GOOGLE_PAY_ENABLED: "true",
+    },
+    googlePayStore: createMemoryPixStore(),
+    paidFollowUpFn: async () => {},
+    pixBookingVerifyFn: async () => ({ procId: "volume-brasileiro", createdAtMs: FIXED_NOW }),
+    pagbankGooglePayCreateFn: async (payload) => googlePayRawOrder(payload.referenceId, "PAID"),
+    pagbankGooglePayGetFn: async () => googlePayRawOrder(
+      googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1), "PAID"
+    ),
+    ...overrides,
+  };
+}
+
+async function postGooglePayOrder(baseUrl, payload = GOOGLE_PAY_PAYLOAD, path = "/pagbank/sandbox/google-pay/orders") {
+  const res = await fetch(`${baseUrl}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+test("Google Pay: flag desligada por padrão retorna 403 sem chamar o PagBank", async () => {
+  let calls = 0;
+  await withServer(
+    googlePayServerOptions({
+      pagbankEnv: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-de-teste" },
+      pagbankGooglePayCreateFn: async () => { calls += 1; },
+      pagbankGooglePayGetFn: async () => { calls += 1; },
+    }),
+    async (baseUrl) => {
+      assert.equal((await postGooglePayOrder(baseUrl)).status, 403);
+      assert.equal(
+        (await fetch(`${baseUrl}/pagbank/sandbox/google-pay/orders/${GOOGLE_PAY_ORDER_ID}`)).status,
+        403
+      );
+      assert.equal(calls, 0);
+    }
+  );
+});
+
+test("Google Pay: produção bloqueada mesmo com flag ligada (fail-closed #49/#51)", async () => {
+  let calls = 0;
+  await withServer(
+    googlePayServerOptions({
+      pagbankEnv: {
+        PAGBANK_ENVIRONMENT: "production",
+        PAGBANK_PRODUCTION_ENABLED: "true",
+        PAGBANK_ACCESS_TOKEN: "token-sandbox-teste",
+        PAGBANK_PRODUCTION_ACCESS_TOKEN: "token-producao-teste",
+        PAGBANK_GOOGLE_PAY_ENABLED: "true",
+      },
+      pagbankGooglePayCreateFn: async () => { calls += 1; },
+      pagbankGooglePayGetFn: async () => { calls += 1; },
+    }),
+    async (baseUrl) => {
+      const created = await postGooglePayOrder(baseUrl, GOOGLE_PAY_PAYLOAD, "/pagbank/google-pay/orders");
+      assert.equal(created.status, 403);
+      assert.match(created.body.error, /ainda não está habilitado/);
+      assert.equal(
+        (await fetch(`${baseUrl}/pagbank/google-pay/orders/${GOOGLE_PAY_ORDER_ID}`)).status,
+        403
+      );
+      assert.equal(calls, 0);
+    }
+  );
+});
+
+test("Google Pay: aprovação à vista com 5% do servidor, persiste sanitizado e deduplica", async () => {
+  assert.equal(googlePayPaymentState("PAID"), "paid_discount");
+  assert.equal(googlePayPaymentState("IN_ANALYSIS"), "awaiting_payment");
+  assert.equal(googlePayPaymentState("DECLINED"), "unpaid_full_price");
+  const options = googlePayServerOptions();
+  let seenPayload = null;
+  let createCalls = 0;
+  options.pagbankGooglePayCreateFn = async (payload) => {
+    createCalls += 1;
+    seenPayload = payload;
+    return googlePayRawOrder(payload.referenceId, "PAID");
+  };
+  await withServer(options, async (baseUrl) => {
+    const first = await postGooglePayOrder(baseUrl);
+    assert.equal(first.status, 201);
+    assert.equal(first.body.order.status, "PAID");
+    assert.equal(first.body.order.amountCents, 12350);
+    assert.equal(first.body.order.originalAmountCents, 13000);
+    assert.equal(first.body.order.installments, 1);
+    assert.equal(first.body.order.walletType, "GOOGLE_PAY");
+    assert.equal(first.body.order.paymentState, "paid_discount");
+    assert.equal(seenPayload.credential, GOOGLE_PAY_CREDENTIAL);
+    assert.equal(seenPayload.amountCents, 12350);
+    // Credencial/CPF/e-mail nunca na resposta nem no registro.
+    assert.doesNotMatch(
+      JSON.stringify(first.body),
+      /credencial-google-pay|52998224725|maria\.teste/
+    );
+    const stored = await options.googlePayStore.getByReference(
+      googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1)
+    );
+    assert.equal(stored.status, "PAID");
+    assert.equal(stored.environment, "sandbox");
+    assert.doesNotMatch(
+      JSON.stringify(stored),
+      /credencial-google-pay|52998224725|maria\.teste/
+    );
+    const duplicate = await postGooglePayOrder(baseUrl);
+    assert.equal(duplicate.status, 200);
+    assert.equal(duplicate.body.duplicate, true);
+    assert.equal(createCalls, 1);
+  });
+});
+
+test("Google Pay: recusa amigável permite nova tentativa; IN_ANALYSIS aguarda e deduplica", async () => {
+  let attempt = 0;
+  const options = googlePayServerOptions({
+    pagbankGooglePayCreateFn: async (payload) => {
+      attempt += 1;
+      return googlePayRawOrder(payload.referenceId, attempt === 1 ? "DECLINED" : "IN_ANALYSIS");
+    },
+  });
+  await withServer(options, async (baseUrl) => {
+    const declined = await postGooglePayOrder(baseUrl);
+    assert.equal(declined.status, 201);
+    assert.equal(declined.body.order.status, "DECLINED");
+    assert.equal(declined.body.order.paymentState, "unpaid_full_price");
+    assert.match(declined.body.order.message, /recusado/);
+    assert.match(declined.body.order.message, /continua reservado/);
+    const retry = await postGooglePayOrder(baseUrl);
+    assert.equal(retry.status, 201);
+    assert.equal(retry.body.order.status, "IN_ANALYSIS");
+    assert.equal(retry.body.order.paymentState, "awaiting_payment");
+    assert.equal(
+      retry.body.order.referenceId,
+      googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 2)
+    );
+    const duplicate = await postGooglePayOrder(baseUrl);
+    assert.equal(duplicate.status, 200);
+    assert.equal(duplicate.body.duplicate, true);
+    assert.equal(attempt, 2);
+  });
+});
+
+test("Google Pay: credencial inválida/ausente, dado bruto e janela expirada não criam cobrança", async () => {
+  let calls = 0;
+  const options = googlePayServerOptions({
+    googlePayCreateMaxPerMin: 100,
+    pagbankGooglePayCreateFn: async () => { calls += 1; },
+  });
+  await withServer(options, async (baseUrl) => {
+    for (const badPayload of [null, [], "texto", 42]) {
+      assert.equal((await postGooglePayOrder(baseUrl, badPayload)).status, 400);
+    }
+    const { credential, ...withoutCredential } = GOOGLE_PAY_PAYLOAD;
+    assert.equal((await postGooglePayOrder(baseUrl, withoutCredential)).status, 400);
+    assert.equal(
+      (await postGooglePayOrder(baseUrl, { ...GOOGLE_PAY_PAYLOAD, credential: "curta" })).status,
+      400
+    );
+    assert.equal(
+      (await postGooglePayOrder(baseUrl, { ...GOOGLE_PAY_PAYLOAD, credential: "x".repeat(8193) })).status,
+      400
+    );
+    assert.equal(
+      (await postGooglePayOrder(baseUrl, { ...GOOGLE_PAY_PAYLOAD, credential: 123 })).status,
+      400
+    );
+    const raw = await postGooglePayOrder(baseUrl, {
+      ...GOOGLE_PAY_PAYLOAD, cardNumber: "4111111111111111", cvv: "123",
+    });
+    assert.equal(raw.status, 400);
+    assert.equal(
+      (await postGooglePayOrder(baseUrl, { ...GOOGLE_PAY_PAYLOAD, clientEmail: "invalido" })).status,
+      400
+    );
+    assert.equal(
+      (await postGooglePayOrder(baseUrl, { ...GOOGLE_PAY_PAYLOAD, clientTaxId: "111.111.111-11" })).status,
+      400
+    );
+    assert.equal(calls, 0);
+  });
+  await withServer(
+    googlePayServerOptions({
+      pixBookingVerifyFn: async () => ({
+        procId: "volume-brasileiro",
+        createdAtMs: FIXED_NOW - 6 * 60_000,
+      }),
+      pagbankGooglePayCreateFn: async () => { calls += 1; },
+    }),
+    async (baseUrl) => {
+      const expired = await postGooglePayOrder(baseUrl);
+      assert.equal(expired.status, 410);
+      assert.match(expired.body.error, /reserva segue válida/);
+      assert.equal(calls, 0);
+    }
+  );
+});
+
+test("Google Pay: polling reconfirma IN_ANALYSIS para PAID e atualiza o registro", async () => {
+  const options = googlePayServerOptions({
+    pagbankGooglePayCreateFn: async (payload) => googlePayRawOrder(payload.referenceId, "IN_ANALYSIS"),
+    pagbankGooglePayGetFn: async () => googlePayRawOrder(
+      googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1), "PAID"
+    ),
+  });
+  await withServer(options, async (baseUrl) => {
+    await postGooglePayOrder(baseUrl);
+    const res = await fetch(`${baseUrl}/pagbank/sandbox/google-pay/orders/${GOOGLE_PAY_ORDER_ID}`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.order.status, "PAID");
+    assert.equal(body.order.paymentState, "paid_discount");
+    assert.doesNotMatch(JSON.stringify(body), /credencial-google-pay/);
+    const stored = await options.googlePayStore.getByOrderId(GOOGLE_PAY_ORDER_ID);
+    assert.equal(stored.status, "PAID");
+  });
+});
+
+test("Google Pay: webhook reconfirmado atualiza PAID uma vez; duplicado não repete follow-up", async () => {
+  const followUps = [];
+  const options = googlePayServerOptions({
+    pagbankGooglePayCreateFn: async (payload) => googlePayRawOrder(payload.referenceId, "IN_ANALYSIS"),
+    pagbankWebhookOrderFn: async () => googlePayRawOrder(
+      googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1), "PAID"
+    ),
+    paidFollowUpFn: async (record, method) => { followUps.push({ record, method }); },
+  });
+  await withServer(options, async (baseUrl) => {
+    await postGooglePayOrder(baseUrl);
+    const webhookPayload = {
+      id: GOOGLE_PAY_ORDER_ID,
+      reference_id: googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1),
+      charges: [{ id: "CHAR_google_pay_teste", status: "PAID" }],
+    };
+    const postWebhook = () => fetch(`${baseUrl}/pagbank/sandbox/webhook`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(webhookPayload),
+    });
+    const first = await postWebhook();
+    assert.equal(first.status, 200);
+    assert.equal((await first.json()).duplicate, false);
+    const duplicate = await postWebhook();
+    assert.equal(duplicate.status, 200);
+    assert.equal((await duplicate.json()).duplicate, true);
+    const stored = await options.googlePayStore.getByOrderId(GOOGLE_PAY_ORDER_ID);
+    assert.equal(stored.status, "PAID");
+    assert.equal(followUps.length, 1);
+    assert.equal(followUps[0].method, "google_pay");
+  });
+});
+
+test("Google Pay: booking já pago via Pix não gera cobrança; falha do provedor não vaza credencial no log", async () => {
+  let calls = 0;
+  const pixStore = createMemoryPixStore();
+  await pixStore.create({
+    referenceId: pixRef49(GOOGLE_PAY_PAYLOAD.bookingEventId),
+    bookingEventId: GOOGLE_PAY_PAYLOAD.bookingEventId,
+    orderId: "ORDE_11111111-2222-4333-8444-555555555555",
+    status: "PAID",
+  });
+  await withServer(
+    googlePayServerOptions({
+      pixStore,
+      pagbankGooglePayCreateFn: async () => { calls += 1; },
+    }),
+    async (baseUrl) => {
+      const res = await postGooglePayOrder(baseUrl);
+      assert.equal(res.status, 409);
+      assert.match(res.body.error, /já foi pago via Pix/);
+      assert.equal(calls, 0);
+    }
+  );
+
+  const logged = [];
+  const originalError = console.error;
+  console.error = (...args) => logged.push(args.map(String).join(" "));
+  try {
+    await withServer(
+      googlePayServerOptions({
+        pagbankGooglePayCreateFn: async () => { throw new Error("PagBank indisponível (mock)"); },
+      }),
+      async (baseUrl) => {
+        const res = await postGooglePayOrder(baseUrl);
+        assert.equal(res.status, 502);
+        assert.doesNotMatch(JSON.stringify(res.body), /credencial-google-pay/);
+      }
+    );
+  } finally {
+    console.error = originalError;
+  }
+  assert.doesNotMatch(logged.join("\n"), /credencial-google-pay|52998224725|maria\.teste/);
+});
+
+test("PagBank: createGooglePayOrder monta wallet GOOGLE_PAY à vista (forma isolada, a confirmar)", async () => {
+  const { createPagBankClient, buildGooglePayPaymentMethod } = require("./pagbank");
+  assert.deepEqual(buildGooglePayPaymentMethod("credencial-x"), {
+    type: "CREDIT_CARD",
+    installments: 1,
+    capture: true,
+    wallet: { type: "GOOGLE_PAY", credential: "credencial-x" },
+  });
+  let seen = null;
+  const client = createPagBankClient({
+    env: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-de-teste" },
+    fetchImpl: async (url, init) => {
+      seen = { url, body: JSON.parse(init.body) };
+      return { ok: true, status: 201, async json() { return { id: GOOGLE_PAY_ORDER_ID }; } };
+    },
+  });
+  await client.createGooglePayOrder({
+    referenceId: "gpay49-teste-1",
+    customerName: "Maria Silva",
+    customerEmail: "maria.teste@example.com",
+    customerTaxId: "52998224725",
+    itemName: "Volume Brasileiro - Atelier Cílios",
+    amountCents: 12350,
+    credential: GOOGLE_PAY_CREDENTIAL,
+    notificationUrls: ["https://example.com/pagbank/webhook"],
+  });
+  assert.match(seen.url, /sandbox\.api\.pagseguro\.com\/orders$/);
+  const charge = seen.body.charges[0];
+  assert.equal(charge.amount.value, 12350);
+  assert.equal(charge.payment_method.wallet.type, "GOOGLE_PAY");
+  assert.equal(charge.payment_method.wallet.credential, GOOGLE_PAY_CREDENTIAL);
+  assert.equal(charge.payment_method.installments, 1);
+  assert.equal(seen.body.notification_urls[0], "https://example.com/pagbank/webhook");
+});
+
+test("Google Pay: paymentIntent google_pay_advance reserva e profissional vê pendente/aguardando", async () => {
+  const validated = validateAndResolveBooking(
+    validBookingPayload({ paymentIntent: "google_pay_advance" }), FIXED_NOW);
+  assert.equal(validated.ok, true);
+  assert.equal(validated.booking.paymentIntent, "google_pay_advance");
+
+  const envKeys = ["META_ACCESS_TOKEN", "META_PHONE_NUMBER_ID", "META_PROFESSIONAL_RECIPIENTS"];
+  const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+  Object.assign(process.env, {
+    META_ACCESS_TOKEN: "token-meta-teste",
+    META_PHONE_NUMBER_ID: "1534197203101565",
+    META_PROFESSIONAL_RECIPIENTS: "5521974527006",
+  });
+  let eventDescription = "";
+  const whatsappNotes = [];
+  const fetchMock = async (url, options) => {
+    const target = String(url);
+    if (target.includes("/freeBusy")) return freeBusyResponse();
+    if (target.includes("/events")) {
+      eventDescription = JSON.parse(options.body).description;
+      return { ok: true, status: 200,
+        async json() { return { id: "evt-gpay-49", htmlLink: "https://example.com/event" }; } };
+    }
+    if (target.includes("graph.facebook.com")) {
+      const body = JSON.parse(options.body);
+      whatsappNotes.push(body.template.components[0].parameters[5].text);
+      return { ok: true, status: 200, async json() { return {}; } };
+    }
+    throw new Error(`URL inesperada: ${url}`);
+  };
+  try {
+    await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+      const res = await postBooking(
+        baseUrl, validBookingPayload({ paymentIntent: "google_pay_advance" }));
+      const body = await res.json();
+      assert.equal(res.status, 201);
+      assert.equal(body.paymentIntent, "google_pay_advance");
+      assert.equal(body.paymentState, "awaiting_payment");
+    });
+  } finally {
+    for (const key of envKeys) {
+      if (previousEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = previousEnv[key];
+    }
+  }
+  assert.match(eventDescription, /pagamento antecipado no Google Pay pendente\/aguardando confirmação/);
+  assert.match(eventDescription, /sem cancelamento automático/);
+  assert.doesNotMatch(eventDescription, /NÃO PAGO/);
+  assert.match(whatsappNotes[0], /pagamento antecipado no Google Pay pendente\/aguardando confirmação/);
+});
+
+test("Google Pay: teto de 5 tentativas com registro sem orderId no slot 5 falha fechado, sem referência -6", async () => {
+  let calls = 0;
+  const options = googlePayServerOptions({
+    pagbankGooglePayCreateFn: async () => { calls += 1; },
+  });
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    await options.googlePayStore.create({
+      referenceId: googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, attempt),
+      bookingEventId: GOOGLE_PAY_PAYLOAD.bookingEventId,
+      // Slot 5 sem orderId: antes a varredura quebrava aqui e a
+      // segunda gerava a referência -6, fora do teto.
+      orderId: attempt < 5 ? GOOGLE_PAY_ORDER_ID : "",
+      status: "DECLINED",
+    });
+  }
+  await withServer(options, async (baseUrl) => {
+    const res = await postGooglePayOrder(baseUrl);
+    assert.equal(res.status, 429);
+    assert.match(res.body.error, /Muitas tentativas com Google Pay/);
+    assert.match(res.body.error, /reserva segue válida/);
+    assert.equal(calls, 0);
+    assert.equal(
+      await options.googlePayStore.getByReference(
+        googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 6)
+      ),
+      null
+    );
+  });
+});
+
+test("Pagamentos: status PAID não regride por polling fora de ordem (Pix, cartão e Google Pay)", async () => {
+  // Pix: PAID confirmado, polling atrasado devolve WAITING.
+  const pixOptions = pixServerOptions({
+    pagbankPixGetFn: async () => pixRawOrder(pixReferenceId(PIX_PAYLOAD.bookingEventId), "WAITING"),
+  });
+  await pixOptions.pixStore.create({
+    referenceId: pixReferenceId(PIX_PAYLOAD.bookingEventId),
+    bookingEventId: PIX_PAYLOAD.bookingEventId,
+    orderId: PIX_ORDER_ID,
+    status: "PAID",
+    amountCents: 12350,
+    expiresAt: new Date(FIXED_NOW + 5 * 60_000).toISOString(),
+  });
+  await withServer(pixOptions, async (baseUrl) => {
+    const res = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).order.status, "PAID");
+    assert.equal((await pixOptions.pixStore.getByOrderId(PIX_ORDER_ID)).status, "PAID");
+  });
+
+  // Cartão: PAID confirmado, polling atrasado devolve DECLINED.
+  const cardOptions = cardServerOptions({
+    pagbankCardGetFn: async () => cardRawOrder(
+      cardReferenceId(CARD_PAYLOAD.bookingEventId, 1), "DECLINED"
+    ),
+  });
+  await cardOptions.cardStore.create({
+    referenceId: cardReferenceId(CARD_PAYLOAD.bookingEventId, 1),
+    bookingEventId: CARD_PAYLOAD.bookingEventId,
+    orderId: CARD_ORDER_ID,
+    status: "PAID",
+    amountCents: 12350,
+  });
+  await withServer(cardOptions, async (baseUrl) => {
+    const res = await fetch(`${baseUrl}/pagbank/sandbox/card/orders/${CARD_ORDER_ID}`);
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).order.status, "PAID");
+    assert.equal((await cardOptions.cardStore.getByOrderId(CARD_ORDER_ID)).status, "PAID");
+  });
+
+  // Google Pay: PAID confirmado, polling atrasado devolve IN_ANALYSIS.
+  const googlePayOptions = googlePayServerOptions({
+    pagbankGooglePayGetFn: async () => googlePayRawOrder(
+      googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1), "IN_ANALYSIS"
+    ),
+  });
+  await googlePayOptions.googlePayStore.create({
+    referenceId: googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1),
+    bookingEventId: GOOGLE_PAY_PAYLOAD.bookingEventId,
+    orderId: GOOGLE_PAY_ORDER_ID,
+    status: "PAID",
+    amountCents: 12350,
+  });
+  await withServer(googlePayOptions, async (baseUrl) => {
+    const res = await fetch(
+      `${baseUrl}/pagbank/sandbox/google-pay/orders/${GOOGLE_PAY_ORDER_ID}`
+    );
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).order.status, "PAID");
+    assert.equal(
+      (await googlePayOptions.googlePayStore.getByOrderId(GOOGLE_PAY_ORDER_ID)).status,
+      "PAID"
+    );
+  });
+});

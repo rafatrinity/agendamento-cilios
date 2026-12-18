@@ -1,7 +1,7 @@
 import { CONFIG, PROCEDURES, BASE_SLOTS, UPCOMING_DAYS, formatBRL, getSlotUnavailableReason, applyRemoteCatalog } from "./data.js";
 import { state } from "./state.js";
 import { showToast, maskPhone } from "./ui.js";
-import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, fetchCardPublicKey, createCardOrder, fetchCardOrderStatus, fetchCatalog } from "./api.js";
+import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, fetchCardPublicKey, createCardOrder, fetchCardOrderStatus, createGooglePayOrder, fetchGooglePayOrderStatus, fetchCatalog } from "./api.js";
 import { updateGoogleUI, initGoogleIdentity, connectGoogleAccount, disconnectGoogleAccount } from "./auth.js";
 
 const PROCEDURE_PRESENTATION = {
@@ -1448,26 +1448,430 @@ function updateCardReopenNote(paid = false) {
   }
 }
 
+// Google Pay (#49, slice sandbox): mesmo fluxo do Pix/cartão — clicar
+// em pagar antecipado confirma/bloqueia a reserva e abre o bottom
+// sheet. O botão é o oficial do Google Pay (pay.js) e só aparece com
+// flag ligada + configuração completa (merchantId/gateway/
+// gatewayMerchantId em js/data.js, vazios por padrão) + isReadyToPay
+// positivo. Ambiente sempre TEST neste slice: nunca PRODUCTION
+// hardcoded; produção depende da liberação PagBank (#51) e da
+// aprovação no Google Pay & Wallet Console. A credencial que o Google
+// devolve vai uma única vez ao backend e nunca é salva nem logada.
+// Recusa permite tentar de novo; IN_ANALYSIS aguarda webhook/polling.
+// Não pagar nunca cancela: continua pelo valor cheio, no WhatsApp.
+const GOOGLE_PAY_ENVIRONMENT = "TEST";
+let googlePayTimers = [];
+let googlePaySheetState = null; // { booking, apiResult, order, finished, paid, options }
+let googlePayJsPromise = null;
+let googlePayReadyPromise = null;
+let googlePayReadyState = null; // null = isReadyToPay ainda não resolveu
+
+function stopGooglePayTimers() {
+  googlePayTimers.forEach((timer) => clearInterval(timer));
+  googlePayTimers = [];
+}
+
+function isGooglePayConfigured() {
+  return Boolean(
+    CONFIG.GOOGLE_PAY_ENABLED
+    && String(CONFIG.GOOGLE_PAY_MERCHANT_ID || "").trim()
+    && String(CONFIG.GOOGLE_PAY_MERCHANT_NAME || "").trim()
+    && String(CONFIG.GOOGLE_PAY_GATEWAY || "").trim()
+    && String(CONFIG.GOOGLE_PAY_GATEWAY_MERCHANT_ID || "").trim()
+  );
+}
+
+function googlePayBaseRequest() {
+  return {
+    apiVersion: 2,
+    apiVersionMinor: 0,
+    allowedPaymentMethods: [{
+      type: "CARD",
+      parameters: {
+        allowedAuthMethods: ["PAN_ONLY", "CRYPTOGRAM_3DS"],
+        allowedCardNetworks: ["AMEX", "MASTERCARD", "VISA"],
+      },
+      tokenizationSpecification: {
+        type: "PAYMENT_GATEWAY",
+        parameters: {
+          gateway: String(CONFIG.GOOGLE_PAY_GATEWAY || "").trim(),
+          gatewayMerchantId: String(CONFIG.GOOGLE_PAY_GATEWAY_MERCHANT_ID || "").trim(),
+        },
+      },
+    }],
+  };
+}
+
+function loadGooglePayJs() {
+  if (window.google?.payments?.api?.PaymentsClient) return Promise.resolve(window.google);
+  if (!googlePayJsPromise) {
+    googlePayJsPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://pay.google.com/gp/p/js/pay.js";
+      script.async = true;
+      script.onload = () => {
+        if (window.google?.payments?.api?.PaymentsClient) resolve(window.google);
+        else reject(new Error("Google Pay indisponível."));
+      };
+      script.onerror = () => reject(new Error("Google Pay indisponível."));
+      document.head.appendChild(script);
+    }).catch((err) => {
+      googlePayJsPromise = null;
+      throw err;
+    });
+  }
+  return googlePayJsPromise;
+}
+
+function getGooglePaymentsClient(google) {
+  return new google.payments.api.PaymentsClient({ environment: GOOGLE_PAY_ENVIRONMENT });
+}
+
+// Pronto para pagar neste aparelho/navegador? Sem flag/configuração
+// nem carrega o pay.js. Resultado cacheado por página.
+function checkGooglePayReady() {
+  if (!isGooglePayConfigured()) return Promise.resolve(false);
+  if (!googlePayReadyPromise) {
+    googlePayReadyPromise = loadGooglePayJs()
+      .then((google) => getGooglePaymentsClient(google).isReadyToPay(googlePayBaseRequest()))
+      .then((response) => Boolean(response?.result))
+      .catch(() => false)
+      .then((ready) => { googlePayReadyState = ready; return ready; });
+  }
+  return googlePayReadyPromise;
+}
+
+// Restauração mínima após reload só para IN_ANALYSIS/WAITING: orderId e
+// exibição, nenhuma credencial, CPF ou e-mail.
+const GOOGLE_PAY_SESSION_KEY = "atelier_gpay49_pending";
+
+function saveGooglePaySession(order, booking) {
+  try {
+    sessionStorage.setItem(GOOGLE_PAY_SESSION_KEY, JSON.stringify({
+      orderId: order.orderId,
+      status: order.status,
+      amountFormatted: order.amountFormatted || "",
+      procName: booking.proc.name,
+      procPrice: booking.proc.price,
+      savedAt: Date.now(),
+    }));
+  } catch { /* sessionStorage bloqueada: fluxo na página segue normal */ }
+}
+
+function clearGooglePaySession() {
+  try { sessionStorage.removeItem(GOOGLE_PAY_SESSION_KEY); } catch { /* idem */ }
+}
+
+function loadGooglePaySession() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(GOOGLE_PAY_SESSION_KEY) || "null");
+    if (!saved?.orderId || !["IN_ANALYSIS", "WAITING"].includes(saved.status)
+      || Date.now() - Number(saved.savedAt || 0) > 24 * 60 * 60_000) {
+      clearGooglePaySession();
+      return null;
+    }
+    return saved;
+  } catch {
+    clearGooglePaySession();
+    return null;
+  }
+}
+
+function restoreGooglePayPaymentSection() {
+  if (!isGooglePayConfigured()) return;
+  const saved = loadGooglePaySession();
+  if (!saved) return;
+  const sectionEl = document.getElementById("meusAgendamentos");
+  const card = document.getElementById("lastBookingCard");
+  if (!sectionEl || !card || card.querySelector(".google-pay-payment")) return;
+  sectionEl.classList.remove("hidden");
+  card.innerHTML = `
+    <div class="confirmed-top">
+      <div><strong class="google-pay-restored-proc"></strong></div>
+      <span class="confirmed-badge">✓ Agendamento confirmado</span>
+    </div>
+    <p class="booking-notification-status">Seu horário está reservado e o pagamento com Google Pay está em análise. A profissional confirmará pelo WhatsApp.</p>
+  `;
+  card.querySelector(".google-pay-restored-proc").textContent = saved.procName || "Seu agendamento";
+  const booking = { proc: { name: saved.procName, price: Number(saved.procPrice) || 0 } };
+  addGooglePayReopenNote(card, booking, {}, saved);
+  openGooglePaySheet(booking, {}, saved);
+}
+
+// Valor com desconto em centavos inteiros, mesma fórmula do backend
+// (calculatePixAmountCents): o totalPrice do sheet nunca diverge
+// 1 centavo da cobrança por ponto flutuante.
+function discountedAmountCents(price) {
+  return Math.round(Number(price) * 100 * (100 - CONFIG.PIX_DISCOUNT_PERCENT) / 100);
+}
+
+function setupGooglePayPaymentSection(card, booking, apiResult, restoredOrder = null, options = {}) {
+  stopGooglePayTimers();
+  const discounted = discountedAmountCents(booking.proc.price) / 100;
+  const section = document.createElement("section");
+  section.className = "google-pay-payment";
+  section.innerHTML = `
+    <p class="pix-reserved-banner">✓ Horário reservado para você</p>
+    <p class="pix-payment-note">Pague <strong class="google-pay-amount"></strong> (em vez de
+      <s class="google-pay-original"></s>) à vista no Google Pay para garantir os
+      ${CONFIG.PIX_DISCOUNT_PERCENT}% de desconto. Se não pagar, seu agendamento
+      continua reservado pelo valor cheio e a profissional confirma pelo WhatsApp.</p>
+    <div class="pix-fields google-pay-fields">
+      <label>E-mail para o pagamento
+        <input class="google-pay-email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com">
+      </label>
+      <label>CPF para gerar a cobrança
+        <input class="google-pay-tax-id" type="text" autocomplete="off" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" aria-label="CPF para gerar a cobrança">
+      </label>
+    </div>
+    <div class="google-pay-button"></div>
+    <p class="pix-status google-pay-status" role="status" aria-live="polite"></p>
+    <p class="card-secure-note">🔒 O pagamento é confirmado no Google Pay; os dados do cartão não passam pelo nosso servidor.</p>
+  `;
+  card.appendChild(section);
+  section.querySelector(".google-pay-amount").textContent = formatBRL(discounted);
+  section.querySelector(".google-pay-original").textContent = formatBRL(booking.proc.price);
+  const statusEl = section.querySelector(".google-pay-status");
+  const buttonBox = section.querySelector(".google-pay-button");
+  const emailInput = section.querySelector(".google-pay-email");
+  const taxIdInput = section.querySelector(".google-pay-tax-id");
+  if (options.clientEmail) emailInput.value = options.clientEmail;
+  if (options.clientTaxId) taxIdInput.value = maskPixCpf(options.clientTaxId);
+  taxIdInput.addEventListener("input", () => { taxIdInput.value = maskPixCpf(taxIdInput.value); });
+
+  let currentOrder = restoredOrder;
+  let finished = false;
+  let processing = false;
+
+  function finish(message, paid = false) {
+    if (finished) return;
+    finished = true;
+    clearGooglePaySession();
+    stopGooglePayTimers();
+    statusEl.textContent = message;
+    buttonBox.classList.toggle("hidden", paid || !apiResult?.eventId);
+    if (paid) {
+      section.querySelector(".google-pay-fields")?.classList.add("hidden");
+      section.querySelector(".pix-payment-note")?.classList.add("hidden");
+      section.querySelector(".pix-reserved-banner")?.classList.add("hidden");
+      statusEl.classList.add("hidden");
+      showPaymentSuccess(section, {
+        title: "Google Pay aprovado",
+        amountFormatted: currentOrder?.amountFormatted || formatBRL(discounted),
+        procName: booking.proc.name,
+      });
+    }
+    if (googlePaySheetState) { googlePaySheetState.finished = true; googlePaySheetState.paid = paid; }
+    updateGooglePayReopenNote(paid);
+  }
+
+  async function pollStatus() {
+    if (!currentOrder?.orderId || finished) return;
+    try {
+      const updated = await fetchGooglePayOrderStatus(currentOrder.orderId);
+      currentOrder = updated;
+      if (googlePaySheetState) googlePaySheetState.order = updated;
+      if (updated.status === "PAID") {
+        finish("Pagamento com Google Pay confirmado com desconto ✓ Seu horário está reservado; a profissional confirmará pelo WhatsApp.", true);
+      } else if (["DECLINED", "CANCELED", "EXPIRED"].includes(updated.status)) {
+        finish(updated.message || "O pagamento com Google Pay não foi concluído e ficou como não pago. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.");
+      } else {
+        statusEl.textContent = "Pagamento em análise. Seu horário já está reservado; avisaremos a confirmação pelo WhatsApp.";
+      }
+    } catch {
+      // Polling é complemento de UX; webhook reconfirmado é a verdade.
+    }
+  }
+
+  function handleOrder(order) {
+    currentOrder = order;
+    if (googlePaySheetState) googlePaySheetState.order = order;
+    if (order.status === "PAID") {
+      finish("Pagamento com Google Pay confirmado com desconto ✓ Seu horário está reservado; a profissional confirmará pelo WhatsApp.", true);
+    } else if (order.status === "DECLINED") {
+      statusEl.textContent = order.message
+        || "O pagamento com Google Pay foi recusado. Tente novamente; seu agendamento continua reservado pelo valor cheio.";
+    } else {
+      // IN_ANALYSIS/WAITING: aguardando confirmação via webhook/polling.
+      saveGooglePaySession(order, booking);
+      statusEl.textContent = "Pagamento em análise. Seu horário já está reservado; avisaremos a confirmação pelo WhatsApp.";
+      buttonBox.classList.add("hidden");
+      googlePayTimers.push(setInterval(pollStatus, 5000));
+    }
+  }
+
+  async function onGooglePayButtonClicked() {
+    if (processing || finished) return;
+    const clientEmail = emailInput.value.trim();
+    const clientTaxId = taxIdInput.value.replace(/\D/g, "");
+    if (!isValidPixEmail(clientEmail)) {
+      statusEl.textContent = "Informe um e-mail válido para pagar com Google Pay. Seu agendamento já está reservado.";
+      emailInput.focus();
+      return;
+    }
+    if (!isValidPixCpf(clientTaxId)) {
+      statusEl.textContent = "Informe um CPF válido para pagar com Google Pay. Seu agendamento já está reservado.";
+      taxIdInput.focus();
+      return;
+    }
+    processing = true;
+    statusEl.textContent = "Abrindo o Google Pay…";
+    let credential = "";
+    try {
+      const google = await loadGooglePayJs();
+      const paymentData = await getGooglePaymentsClient(google).loadPaymentData({
+        ...googlePayBaseRequest(),
+        merchantInfo: {
+          merchantId: String(CONFIG.GOOGLE_PAY_MERCHANT_ID || "").trim(),
+          merchantName: String(CONFIG.GOOGLE_PAY_MERCHANT_NAME || "").trim(),
+        },
+        transactionInfo: {
+          totalPriceStatus: "FINAL",
+          totalPrice: discounted.toFixed(2),
+          currencyCode: "BRL",
+          countryCode: "BR",
+        },
+      });
+      credential = paymentData?.paymentMethodData?.tokenizationData?.token || "";
+      if (!credential) throw new Error("Não foi possível confirmar o Google Pay. Tente novamente.");
+      statusEl.textContent = "Processando pagamento com Google Pay…";
+      const order = await createGooglePayOrder({
+        bookingEventId: apiResult.eventId,
+        procId: booking.proc.id,
+        clientName: booking.clientName,
+        clientEmail,
+        clientTaxId,
+        credential,
+      });
+      credential = ""; // uso único: não guardar nem reutilizar
+      handleOrder(order);
+    } catch (error) {
+      credential = "";
+      if (error?.statusCode === "CANCELED") {
+        statusEl.textContent = "Pagamento com Google Pay cancelado. Seu agendamento continua reservado pelo valor cheio.";
+      } else {
+        statusEl.textContent = `${error.message || "Não foi possível processar o Google Pay."} Seu agendamento continua reservado pelo valor cheio.`;
+      }
+    } finally {
+      processing = false;
+    }
+  }
+
+  if (restoredOrder?.orderId && ["IN_ANALYSIS", "WAITING"].includes(restoredOrder.status)) {
+    section.querySelector(".google-pay-fields").classList.add("hidden");
+    buttonBox.classList.add("hidden");
+    statusEl.textContent = "Consultando o status do pagamento com Google Pay…";
+    googlePayTimers.push(setInterval(pollStatus, 5000));
+    pollStatus();
+    return;
+  }
+
+  // Botão oficial só com configuração completa e isReadyToPay positivo.
+  statusEl.textContent = "Verificando disponibilidade do Google Pay…";
+  checkGooglePayReady().then(async (ready) => {
+    if (finished) return;
+    if (!ready) {
+      statusEl.textContent = "Google Pay indisponível neste aparelho/navegador. Seu agendamento continua reservado; pague no salão ou fale com a profissional pelo WhatsApp.";
+      return;
+    }
+    try {
+      const google = await loadGooglePayJs();
+      const button = getGooglePaymentsClient(google).createButton({
+        onClick: onGooglePayButtonClicked,
+        buttonColor: "black",
+        buttonType: "pay",
+        buttonSizeMode: "fill",
+      });
+      buttonBox.appendChild(button);
+      statusEl.textContent = "";
+    } catch {
+      statusEl.textContent = "Google Pay indisponível no momento. Seu agendamento continua reservado pelo valor cheio.";
+    }
+  });
+}
+
+function openGooglePaySheet(booking, apiResult, restoredOrder = null, options = {}) {
+  const content = document.getElementById("googlePaySheetContent");
+  if (!content) return;
+  content.innerHTML = "";
+  googlePaySheetState = { booking, apiResult, order: restoredOrder, finished: false, paid: false, options };
+  setupGooglePayPaymentSection(content, booking, apiResult, restoredOrder, options);
+  showModal("googlePaySheetModal");
+}
+
+function closeGooglePaySheet() {
+  // Fechar o sheet não cancela agendamento nem pagamento.
+  closeActiveModal("googlePaySheetModal");
+  updateGooglePayReopenNote(Boolean(googlePaySheetState?.paid));
+  document.getElementById("googlePayReopenBtn")?.focus();
+}
+
+function addGooglePayReopenNote(card, booking, apiResult, restoredOrder = null) {
+  card.querySelector(".google-pay-reopen-note")?.remove();
+  const note = document.createElement("div");
+  note.className = "pix-reopen-note google-pay-reopen-note";
+  note.innerHTML = `
+    <p class="google-pay-reopen-text" role="status">Pagamento com Google Pay em andamento — seu horário já está reservado. Se não concluir, o agendamento continua pelo valor cheio.</p>
+    <button id="googlePayReopenBtn" class="btn btn-primary" type="button">Reabrir pagamento com Google Pay</button>`;
+  card.appendChild(note);
+  note.querySelector("#googlePayReopenBtn").addEventListener("click", () => {
+    const saved = loadGooglePaySession() || restoredOrder;
+    openGooglePaySheet(booking, apiResult, saved, { ...(googlePaySheetState?.options || {}) });
+  });
+}
+
+function updateGooglePayReopenNote(paid = false) {
+  const note = document.querySelector(".google-pay-reopen-note");
+  if (!note) return;
+  const text = note.querySelector(".google-pay-reopen-text");
+  const button = note.querySelector("#googlePayReopenBtn");
+  if (paid) {
+    text.textContent = "Pagamento com Google Pay confirmado com desconto ✓ Seu horário está reservado.";
+    button?.classList.add("hidden");
+  } else if (googlePaySheetState?.finished) {
+    text.textContent = "Google Pay não pago — seu agendamento continua reservado pelo valor cheio e a profissional confirmará pelo WhatsApp.";
+    button?.classList.add("hidden");
+  }
+}
+
 function renderPixOffer(proc) {
   const card = document.getElementById("pixOfferCard");
   const payBtn = document.getElementById("payAdvanceBtn");
   const cardBtn = document.getElementById("payCardBtn");
+  const googlePayBtn = document.getElementById("payGooglePayBtn");
   const confirmBtn = document.getElementById("confirmBookingBtn");
   const pixEnabled = Boolean(CONFIG.PIX_TRANSPARENT_ENABLED && proc);
   const cardEnabled = Boolean(CONFIG.CARD_TRANSPARENT_ENABLED && proc);
-  const offerVisible = (pixEnabled || cardEnabled) && bookingReviewStage;
+  const googlePayConfigured = Boolean(isGooglePayConfigured() && proc);
+  // Google Pay só entra na oferta (card, texto e botão) depois que o
+  // isReadyToPay resolve positivo neste aparelho: sem suporte, a
+  // cliente nunca vê chamada a um método sem botão. Enquanto não
+  // resolve, Pix/cartão aparecem normalmente e o fluxo gratuito
+  // segue primário se for o único método.
+  const googlePayVisible = googlePayConfigured && googlePayReadyState === true;
+  if (googlePayConfigured && googlePayReadyState === null) {
+    checkGooglePayReady().then(() => {
+      if (bookingReviewStage) renderPixOffer(state.selectedProc);
+    });
+  }
+  const offerVisible = (pixEnabled || cardEnabled || googlePayVisible) && bookingReviewStage;
   card?.classList.toggle("hidden", !offerVisible);
   payBtn?.classList.toggle("hidden", !(offerVisible && pixEnabled));
   cardBtn?.classList.toggle("hidden", !(offerVisible && cardEnabled));
+  googlePayBtn?.classList.toggle("hidden", !(offerVisible && googlePayVisible));
   // Hierarquia visual: com a oferta visível, pagar antecipado é o
   // botão principal e concluir vira secundário; sem oferta (flags
   // desligadas ou fora da revisão), concluir volta a ser primário.
   confirmBtn?.classList.toggle("btn-secondary", offerVisible);
   confirmBtn?.classList.toggle("btn-primary", !offerVisible);
-  if (!pixEnabled && !cardEnabled) return;
-  const discounted = proc.price * (100 - CONFIG.PIX_DISCOUNT_PERCENT) / 100;
+  if (!pixEnabled && !cardEnabled && !googlePayVisible) return;
+  const discounted = discountedAmountCents(proc.price) / 100;
   const savings = proc.price - discounted;
-  const methods = [pixEnabled ? "Pix" : null, cardEnabled ? "cartão" : null].filter(Boolean).join(" ou ");
+  const methodNames = [pixEnabled ? "Pix" : null, cardEnabled ? "cartão" : null,
+    googlePayVisible ? "Google Pay" : null].filter(Boolean);
+  const methods = methodNames.length > 2
+    ? `${methodNames.slice(0, -1).join(", ")} ou ${methodNames[methodNames.length - 1]}`
+    : methodNames.join(" ou ");
   document.getElementById("pixOfferTitle").textContent =
     `Pague antecipado no ${methods} e economize ${formatBRL(savings)}`;
   document.getElementById("pixOfferText").textContent =
@@ -1475,6 +1879,7 @@ function renderPixOffer(proc) {
     `Prefere pagar no salão? Conclua o agendamento e pague ${formatBRL(proc.price)} no atendimento.`;
   payBtn.textContent = `Pagar antecipado com Pix · ${formatBRL(discounted)}`;
   if (cardBtn) cardBtn.textContent = `Pagar antecipado com cartão · ${formatBRL(discounted)}`;
+  if (googlePayBtn) googlePayBtn.textContent = `Pagar antecipado com Google Pay · ${formatBRL(discounted)}`;
   if (bookingReviewStage) confirmBtn.textContent = "Concluir agendamento";
 }
 
@@ -1540,6 +1945,11 @@ function renderLastBooking(booking, gcalUrl, apiResult, options = {}) {
     addCardReopenNote(card, booking, apiResult);
   } else if (!options.cardIntent) {
     stopCardTimers();
+  }
+  if (isGooglePayConfigured() && options.googlePayIntent && apiResult?.eventId) {
+    addGooglePayReopenNote(card, booking, apiResult);
+  } else if (!options.googlePayIntent) {
+    stopGooglePayTimers();
   }
 }
 
@@ -1644,7 +2054,8 @@ async function handleBookingSubmit(event, intent = "salon") {
   const day = UPCOMING_DAYS[state.selectedDateIdx];
   let pixCredentials = null;
   const advanceIntent = (intent === "pix" && CONFIG.PIX_TRANSPARENT_ENABLED)
-    || (intent === "card" && CONFIG.CARD_TRANSPARENT_ENABLED);
+    || (intent === "card" && CONFIG.CARD_TRANSPARENT_ENABLED)
+    || (intent === "google_pay" && isGooglePayConfigured());
   if (bookingReviewStage && advanceIntent) {
     const pixEmail = document.getElementById("pixOfferEmail").value.trim();
     const pixTaxId = document.getElementById("pixOfferTaxId").value.replace(/\D/g, "");
@@ -1697,16 +2108,20 @@ async function handleBookingSubmit(event, intent = "salon") {
       ? "pix_advance"
       : intent === "card" && CONFIG.CARD_TRANSPARENT_ENABLED
         ? "card_advance"
-        : "salon"
+        : intent === "google_pay" && isGooglePayConfigured()
+          ? "google_pay_advance"
+          : "salon"
   };
 
   const submitBtn = document.getElementById("confirmBookingBtn");
   const payBtn = document.getElementById("payAdvanceBtn");
   const cardBtn = document.getElementById("payCardBtn");
+  const googlePayBtn = document.getElementById("payGooglePayBtn");
   bookingSubmissionInFlight = true;
   if (submitBtn) submitBtn.disabled = true;
   if (payBtn) payBtn.disabled = true;
   if (cardBtn) cardBtn.disabled = true;
+  if (googlePayBtn) googlePayBtn.disabled = true;
   let apiResult;
   try {
     apiResult = await syncToGoogleCalendarAPI(booking);
@@ -1715,6 +2130,7 @@ async function handleBookingSubmit(event, intent = "salon") {
     if (submitBtn) submitBtn.disabled = state.availabilityStatus !== "ready";
     if (payBtn) payBtn.disabled = false;
     if (cardBtn) cardBtn.disabled = false;
+    if (googlePayBtn) googlePayBtn.disabled = false;
   }
 
   if (CONFIG.FREEBUSY_API_URL && !apiResult?.ok) {
@@ -1747,7 +2163,8 @@ async function handleBookingSubmit(event, intent = "salon") {
   closeBookingModal();
   const pixIntent = intent === "pix" && CONFIG.PIX_TRANSPARENT_ENABLED && Boolean(apiResult?.eventId);
   const cardIntent = intent === "card" && CONFIG.CARD_TRANSPARENT_ENABLED && Boolean(apiResult?.eventId);
-  renderLastBooking(booking, gcalUrl, apiResult, { pixIntent, cardIntent });
+  const googlePayIntent = intent === "google_pay" && isGooglePayConfigured() && Boolean(apiResult?.eventId);
+  renderLastBooking(booking, gcalUrl, apiResult, { pixIntent, cardIntent, googlePayIntent });
   showToast("Agendamento registrado! A profissional confirmará pelo WhatsApp.");
   document.getElementById("meusAgendamentos").scrollIntoView({ behavior: "smooth" });
   if (pixIntent) {
@@ -1761,6 +2178,13 @@ async function handleBookingSubmit(event, intent = "salon") {
   if (cardIntent) {
     // Idem cartão: reserva confirmada; o sheet só coleta/criptografa.
     openCardSheet(booking, apiResult, null, {
+      clientEmail: pixCredentials?.clientEmail || "",
+      clientTaxId: pixCredentials?.clientTaxId || "",
+    });
+  }
+  if (googlePayIntent) {
+    // Idem Google Pay: reserva confirmada; o sheet só abre o botão oficial.
+    openGooglePaySheet(booking, apiResult, null, {
       clientEmail: pixCredentials?.clientEmail || "",
       clientTaxId: pixCredentials?.clientTaxId || "",
     });
@@ -1796,6 +2220,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   restorePixPaymentSection();
   restoreCardPaymentSection();
+  restoreGooglePayPaymentSection();
   updateGoogleUI();
 
   const consultWidget = document.getElementById("consultFloatingWidget");
@@ -1998,11 +2423,17 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("bookingForm").addEventListener("submit", (event) => {
     const fromPixField = ["pixOfferEmail", "pixOfferTaxId"].includes(document.activeElement?.id);
     const advanceMethod = CONFIG.PIX_TRANSPARENT_ENABLED ? "pix"
-      : CONFIG.CARD_TRANSPARENT_ENABLED ? "card" : "salon";
+      : CONFIG.CARD_TRANSPARENT_ENABLED ? "card"
+        : isGooglePayConfigured() ? "google_pay" : "salon";
     handleBookingSubmit(event, fromPixField && bookingReviewStage ? advanceMethod : "salon");
   });
   document.getElementById("payAdvanceBtn")?.addEventListener("click", (event) => handleBookingSubmit(event, "pix"));
   document.getElementById("payCardBtn")?.addEventListener("click", (event) => handleBookingSubmit(event, "card"));
+  document.getElementById("payGooglePayBtn")?.addEventListener("click", (event) => handleBookingSubmit(event, "google_pay"));
+  document.getElementById("closeGooglePaySheetBtn")?.addEventListener("click", closeGooglePaySheet);
+  document.getElementById("googlePaySheetModal")?.addEventListener("click", (event) => {
+    if (event.target.id === "googlePaySheetModal") closeGooglePaySheet();
+  });
   document.getElementById("closeCardSheetBtn")?.addEventListener("click", closeCardSheet);
   document.getElementById("cardSheetModal")?.addEventListener("click", (event) => {
     if (event.target.id === "cardSheetModal") closeCardSheet();
@@ -2024,6 +2455,7 @@ document.addEventListener("DOMContentLoaded", () => {
       // reabertura e foca #pixReopenBtn, em vez de só restaurar o foco.
       if (activeModalId === "pixSheetModal") closePixSheet();
       else if (activeModalId === "cardSheetModal") closeCardSheet();
+      else if (activeModalId === "googlePaySheetModal") closeGooglePaySheet();
       else closeActiveModal();
       return;
     }

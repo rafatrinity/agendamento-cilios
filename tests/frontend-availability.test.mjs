@@ -11,6 +11,8 @@ import {
   fetchCardPublicKey,
   createCardOrder,
   fetchCardOrderStatus,
+  createGooglePayOrder,
+  fetchGooglePayOrderStatus,
 } from "../js/api.js";
 import { state } from "../js/state.js";
 import { maskPhone } from "../js/ui.js";
@@ -656,4 +658,120 @@ test("frontend fetchCatalog retorna null em falha e mantém o estático", async 
   globalThis.fetch = async () => ({ ok: true, status: 200, async json() { return { procedures: [{ id: "volume-brasileiro", price: 120 }] }; } });
   const remote = await fetchCatalog();
   assert.equal(remote[0].price, 120);
+});
+
+// --- Google Pay (issue #49, slice sandbox) ---
+test("Google Pay: flag desligada e parâmetros vazios por padrão (fail-closed)", () => {
+  assert.equal(CONFIG.GOOGLE_PAY_ENABLED, false);
+  assert.equal(CONFIG.GOOGLE_PAY_MERCHANT_ID, "");
+  assert.equal(CONFIG.GOOGLE_PAY_GATEWAY, "");
+  assert.equal(CONFIG.GOOGLE_PAY_GATEWAY_MERCHANT_ID, "");
+});
+
+test("Google Pay: api cria e consulta pedido na nossa página, sem redirect", async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    return {
+      ok: true,
+      status: 201,
+      async json() {
+        return {
+          ok: true,
+          order: {
+            orderId: "ORDE_33333333-4444-4555-8666-777777777777",
+            status: "PAID",
+            amountCents: 12350,
+            walletType: "GOOGLE_PAY",
+          },
+        };
+      },
+    };
+  };
+  const order = await createGooglePayOrder({
+    bookingEventId: "evento-49",
+    procId: "volume-brasileiro",
+    credential: "credencial-google-pay-teste",
+  });
+  assert.equal(order.status, "PAID");
+  assert.match(calls[0].url, /\/pagbank\/google-pay\/orders$/);
+  const sent = JSON.parse(calls[0].options.body);
+  assert.equal(sent.credential, "credencial-google-pay-teste");
+  assert.doesNotMatch(JSON.stringify(sent), /cardNumber|"cvv"|securityCode/);
+  const status = await fetchGooglePayOrderStatus(order.orderId);
+  assert.equal(status.orderId, order.orderId);
+  assert.match(calls[1].url, /\/pagbank\/google-pay\/orders\/ORDE_/);
+});
+
+test("Google Pay: botão oficial em TEST, isReadyToPay, sheet e credencial nunca persistida", async () => {
+  const [mainSource, styleSource, indexSource] = await Promise.all([
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../styles.css", import.meta.url), "utf8"),
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+  ]);
+  assert.match(indexSource, /id="payGooglePayBtn"[^>]*>Pagar antecipado com Google Pay/);
+  assert.match(indexSource, /id="googlePaySheetModal"[^>]*role="dialog" aria-modal="true"/);
+  assert.match(mainSource, /Pagar antecipado com Google Pay · /);
+  assert.match(mainSource, /handleBookingSubmit\(event, "google_pay"\)/);
+  assert.match(mainSource, /"google_pay_advance"/);
+  assert.match(mainSource, /openGooglePaySheet\(booking, apiResult, null/);
+  assert.match(mainSource, /Fechar o sheet não cancela agendamento nem pagamento/);
+  assert.match(styleSource, /#googlePaySheetModal \.pix-sheet-card \{[^}]*animation: detailsSheetRise/s);
+  // Ambiente TEST neste slice; nunca PRODUCTION hardcoded.
+  assert.match(mainSource, /const GOOGLE_PAY_ENVIRONMENT = "TEST";/);
+  assert.doesNotMatch(mainSource, /environment:\s*"PRODUCTION"/);
+  // pay.js oficial, botão oficial e isReadyToPay antes de exibir.
+  assert.match(mainSource, /https:\/\/pay\.google\.com\/gp\/p\/js\/pay\.js/);
+  assert.match(mainSource, /isReadyToPay\(googlePayBaseRequest\(\)\)/);
+  assert.match(mainSource, /\.createButton\(\{/);
+  assert.match(mainSource, /loadPaymentData\(\{/);
+  assert.match(mainSource, /tokenizationSpecification: \{/);
+  assert.match(mainSource, /type: "PAYMENT_GATEWAY"/);
+  // Configuração completa é obrigatória; parâmetros vêm do CONFIG.
+  assert.match(mainSource, /function isGooglePayConfigured\(\)/);
+  assert.match(mainSource, /CONFIG\.GOOGLE_PAY_GATEWAY_MERCHANT_ID/);
+  assert.doesNotMatch(mainSource, /pagsegurointernational/i);
+  // Estados: aprovado, recusado, em análise; sucesso animado.
+  assert.match(mainSource, /title: "Google Pay aprovado"/);
+  assert.match(mainSource, /Pagamento com Google Pay confirmado com desconto/);
+  assert.match(mainSource, /continua reservado pelo valor cheio/);
+  // Credencial nunca persistida/logada; sessão só guarda estado pendente.
+  assert.doesNotMatch(mainSource, /(localStorage|sessionStorage)\.setItem\([^)]*credential/i);
+  assert.doesNotMatch(mainSource, /console\.(log|error|warn)\([^)]*credential/);
+  const saveBlock = mainSource.slice(
+    mainSource.indexOf("function saveGooglePaySession"),
+    mainSource.indexOf("function clearGooglePaySession")
+  );
+  assert.doesNotMatch(saveBlock, /credential|clientTaxId|clientEmail|cpf/i);
+  // Escape fecha pelo mesmo caminho do botão/backdrop.
+  assert.match(mainSource, /activeModalId === "googlePaySheetModal"\) closeGooglePaySheet\(\);/);
+});
+
+test("Google Pay: oferta só menciona o método após isReadyToPay e totalPrice usa centavos inteiros", async () => {
+  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  const renderBlock = mainSource.slice(
+    mainSource.indexOf("function renderPixOffer"),
+    mainSource.indexOf("function renderLastBooking")
+  );
+  // Card/texto/botão dependem do estado resolvido, não só da config.
+  assert.match(renderBlock, /const googlePayVisible = googlePayConfigured && googlePayReadyState === true;/);
+  assert.match(renderBlock, /offerVisible = \(pixEnabled \|\| cardEnabled \|\| googlePayVisible\)/);
+  assert.match(renderBlock, /googlePayVisible \? "Google Pay" : null/);
+  assert.doesNotMatch(renderBlock, /googlePayConfigured \? "Google Pay"/);
+  // Três métodos com vírgula: "Pix, cartão ou Google Pay".
+  assert.match(renderBlock, /methodNames\.slice\(0, -1\)\.join\(", "\)/);
+  // Re-render quando o isReadyToPay resolve.
+  assert.match(renderBlock, /checkGooglePayReady\(\)\.then\(\(\) => \{\s*if \(bookingReviewStage\) renderPixOffer\(state\.selectedProc\);/);
+  // totalPrice derivado de centavos inteiros (mesma fórmula do backend).
+  assert.match(mainSource, /totalPrice: discounted\.toFixed\(2\)/);
+  assert.match(mainSource, /const discounted = discountedAmountCents\(booking\.proc\.price\) \/ 100;/);
+  const helper = mainSource.match(
+    /function discountedAmountCents\(price\) \{([\s\S]*?)\n\}/
+  );
+  assert.ok(helper, "discountedAmountCents presente");
+  const discountedAmountCents = new Function("CONFIG", "price", helper[1]);
+  const config = { PIX_DISCOUNT_PERCENT: 5 };
+  assert.equal(discountedAmountCents(config, 130), 12350);
+  assert.equal(discountedAmountCents(config, 10.10), 960); // 959,5 -> 960, igual ao backend
+  assert.equal((discountedAmountCents(config, 10.10) / 100).toFixed(2), "9.60");
 });

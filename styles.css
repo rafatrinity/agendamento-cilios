@@ -3417,3 +3417,28 @@ img {
 @media (prefers-reduced-motion: reduce) {
   #cardSheetModal .pix-sheet-card { animation: none; }
 }
+
+/* Google Pay (#49, slice sandbox): mesmo bottom sheet/identidade. */
+#googlePaySheetModal { align-items: flex-end; justify-content: stretch; padding: 0; }
+#googlePaySheetModal .pix-sheet-card {
+  width: 100%;
+  max-width: 560px;
+  max-height: min(92dvh, 920px);
+  margin: 0 auto;
+  border: 0;
+  border-radius: 26px 26px 0 0;
+  animation: detailsSheetRise 320ms cubic-bezier(.2,.75,.25,1) both;
+  box-shadow: 0 -16px 55px rgba(18,13,11,.18);
+}
+#googlePaySheetModal .pix-sheet-body {
+  padding-bottom: max(26px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+.google-pay-payment { display: grid; gap: 14px; }
+.google-pay-button { min-height: 52px; display: grid; }
+.google-pay-button button { width: 100%; min-height: 52px; }
+#payGooglePayBtn { min-height: 52px; }
+#googlePayReopenBtn { min-height: 48px; }
+@media (prefers-reduced-motion: reduce) {
+  #googlePaySheetModal .pix-sheet-card { animation: none; }
+}
