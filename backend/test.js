@@ -3885,3 +3885,17 @@ test("Google Pay MP: cliente monta payload Orders 1x com idempotency da tentativ
     "mercadopago_google_pay_orders_production"
   );
 });
+
+test("homologação (#98): booking bloqueado sem Calendar de teste", () => {
+  const { homologationBookingBlocked } = require("./index");
+  assert.equal(homologationBookingBlocked({}), false);
+  assert.equal(homologationBookingBlocked({ APP_ENVIRONMENT: "homologacao" }), true);
+  assert.equal(homologationBookingBlocked({
+    APP_ENVIRONMENT: "homologacao",
+    CALENDAR_ID: "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com",
+  }), true);
+  assert.equal(homologationBookingBlocked({
+    APP_ENVIRONMENT: "homologacao",
+    CALENDAR_ID: "calendario-teste@group.calendar.google.com",
+  }), false);
+});

@@ -774,3 +774,31 @@ test("Sucesso restaurado: Pix menciona desconto de 5%, cartão preço cheio não
   // Fallback do sucesso é neutro: desconto só via note explícito do Pix.
   assert.doesNotMatch(mainSource, /\|\| "Seu horário está reservado e pago com desconto/);
 });
+
+// --- Homologação (#98) ---
+test("homologação: config de teste só com api run.app e Public Key TEST-", async () => {
+  const { applyHomologationConfig } = await import("../js/data.js");
+  const base = () => ({ ...CONFIG });
+  const ok = applyHomologationConfig(base(),
+    { search: "?api=https://agendamento-cilios-homologacao-abc-rj.a.run.app&pk=TEST-123" }, null);
+  assert.equal(ok.HOMOLOGATION, true);
+  assert.equal(ok.MERCADOPAGO_CARD_ENABLED, true);
+  assert.equal(ok.MERCADOPAGO_PUBLIC_KEY, "TEST-123");
+  assert.match(ok.FREEBUSY_API_URL, /run\.app$/);
+  const bad = applyHomologationConfig(base(),
+    { search: "?api=https://evil.example.com&pk=APP_USR-prod" }, null);
+  assert.equal(bad.FREEBUSY_API_URL, "");
+  assert.equal(bad.MERCADOPAGO_PUBLIC_KEY, "");
+  assert.equal(CONFIG.MERCADOPAGO_CARD_ENABLED, false);
+  assert.equal(CONFIG.HOMOLOGATION, false);
+});
+
+test("homologação: página gerada tem banner, noindex e está em sincronia", async () => {
+  const { buildHomologationHtml } = await import("../scripts/build-homologacao.mjs");
+  const index = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const page = await readFile(new URL("../homologacao.html", import.meta.url), "utf8");
+  assert.equal(page, buildHomologationHtml(index));
+  assert.match(page, /HOMOLOGAÇÃO — pagamentos de teste/);
+  assert.match(page, /noindex, nofollow/);
+  assert.doesNotMatch(page, /rel="canonical"/);
+});

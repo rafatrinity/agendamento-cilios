@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#faf7f4" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="description" content="Homologação Atelier Cílios — ambiente de testes, pagamentos simulados." />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+                        <title>HOMOLOGAÇÃO — Atelier Cílios (testes)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <div role="alert" style="position:sticky;top:0;z-index:9999;background:#7c2d12;color:#fff;text-align:center;padding:10px 16px;font:600 14px/1.4 system-ui,sans-serif">HOMOLOGAÇÃO — pagamentos de teste, nenhum valor real é cobrado</div>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="#inicio" class="brand" aria-label="Atelier Cílios — início">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12c2.4-3.1 5.4-4.7 9-4.7s6.6 1.6 9 4.7c-2.4 3.1-5.4 4.7-9 4.7S5.4 15.1 3 12Z"/>
+            <path d="M8.2 9.2 7 6.8M11 8V5.5M13.8 8.4l1.1-2.3M16.5 9.3l1.8-1.8"/>
+            <circle cx="12" cy="12" r="2.1"/>
+          </svg>
+        </span>
+        <span class="brand-copy">
+          <strong class="brand-name">Atelier Cílios</strong>
+          <span class="brand-sub">Lash Design &amp; Estética</span>
+        </span>
+      </a>
+
+      <nav class="nav-links" aria-label="Navegação principal">
+        <a href="#catalogo">Procedimentos</a>
+        <a href="#avaliacoes">Experiência</a>
+        <a href="#estudio">Localização</a>
+      </nav>
+
+      <div class="topbar-status">
+        <button id="headerGoogleBtn" class="btn btn-google-sm" type="button">
+          <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+            <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
+            <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/>
+            <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 21.4 7.4 24 12 24z"/>
+          </svg>
+          <span id="headerGoogleLabel">Entrar</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="inicio">
+    <section class="hero">
+      <div class="container hero-inner">
+        <div class="hero-copy">
+          <div class="social-proof">
+            <span class="social-stars" aria-label="Avaliação 4,9 de 5">★★★★★</span>
+            <strong>4,9</strong>
+            <span class="proof-divider" aria-hidden="true"></span>
+            <span>+180 clientes</span>
+            <span class="proof-divider" aria-hidden="true"></span>
+            <span class="open-status"><i aria-hidden="true"></i> Seg a sáb, 09h–19h</span>
+          </div>
+
+          <span class="eyebrow">Lash design com hora marcada</span>
+          <h1>Realce o seu olhar com <em>leveza e naturalidade.</em></h1>
+          <p class="hero-description">
+            Mapeamento pensado para o formato dos seus olhos, técnicas que valorizam sua beleza e uma reserva online simples — no seu ritmo.
+          </p>
+
+          <div class="hero-guarantees" aria-label="Diferenciais do atendimento">
+            <span>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg>
+              Retenção média de 20 a 30 dias
+            </span>
+            <span>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg>
+              Aplicação cuidadosa
+            </span>
+            <span>
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg>
+              Pagamento no estúdio
+            </span>
+          </div>
+
+          <a class="btn btn-primary hero-cta" href="#catalogo">
+            Descobrir procedimentos
+            <span aria-hidden="true">↓</span>
+          </a>
+          <p class="hero-note">Escolha sua técnica. Encontre o melhor horário. Pronto.</p>
+        </div>
+
+        <div class="hero-visual">
+          <div class="hero-image-frame">
+            <picture>
+              <source type="image/webp" srcset="images/volume-brasileiro-400.webp 400w, images/volume-brasileiro-800.webp 800w, images/volume-brasileiro-1152.webp 1152w" sizes="(max-width: 768px) 92vw, 540px" />
+              <img src="images/volume-brasileiro.jpg" width="1152" height="864" alt="Detalhe de extensão de cílios com acabamento delicado" fetchpriority="high" />
+            </picture>
+            <div class="hero-image-shade" aria-hidden="true"></div>
+            <div class="image-caption">
+              <span>Beleza nos detalhes</span>
+              <strong>Um olhar que é só seu.</strong>
+            </div>
+          </div>
+          <div class="floating-booking-card">
+            <span class="floating-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3.5" y="5" width="17" height="15" rx="2.5"/>
+                <path d="M7.5 3.5v3M16.5 3.5v3M3.5 9h17M8 13h3M8 16h6"/>
+              </svg>
+            </span>
+            <span class="floating-copy">
+              <strong>Atendimento com hora marcada</strong>
+              <small>Escolha uma técnica e reserve seu horário.</small>
+            </span>
+            <a href="#catalogo" aria-label="Ir para os procedimentos">Agendar <span aria-hidden="true">↓</span></a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="catalogo" class="catalog-section">
+      <div class="container">
+        <div class="section-head catalog-head">
+          <div>
+            <span class="section-kicker">Menu de técnicas</span>
+            <h2>Escolha seu procedimento</h2>
+            <p>Do efeito mais natural ao volume marcante, encontre o estilo que combina com você.</p>
+          </div>
+          
+        </div>
+
+        <div class="catalog-toolbar">
+          <div class="filter-tabs" role="tablist" aria-label="Filtrar procedimentos">
+            <button class="filter-btn active" type="button" data-filter="all" role="tab" aria-selected="true">Todos</button>
+            <button class="filter-btn" type="button" data-filter="natural" role="tab" aria-selected="false">Efeito Natural</button>
+            <button class="filter-btn" type="button" data-filter="volume" role="tab" aria-selected="false">Volume &amp; Destaque</button>
+          </div>
+          <span class="catalog-note">Valores e duração por procedimento</span>
+        </div>
+
+        <div id="procedureGrid" class="procedure-grid"></div>
+      </div>
+    </section>
+
+    <section id="meusAgendamentos" class="bookings-section hidden">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <span class="section-kicker">Tudo organizado</span>
+            <h2>Seu agendamento</h2>
+            <p>Confira os detalhes do seu horário reservado.</p>
+          </div>
+        </div>
+        <div id="lastBookingCard" class="confirmed-banner"></div>
+      </div>
+    </section>
+
+    <section id="avaliacoes" class="experience-section">
+      <div class="container experience-inner">
+        <div class="experience-copy">
+          <span class="section-kicker">A experiência Atelier</span>
+          <h2>Seu momento de cuidado começa <em>na escolha.</em></h2>
+          <p>
+            Cada detalhe foi pensado para que você escolha com tranquilidade, entenda as opções e chegue ao atendimento sabendo o que esperar.
+          </p>
+          <div class="rating-summary">
+            <div class="rating-stars" aria-hidden="true">★★★★★</div>
+            <strong>4,9 <small>/ 5</small></strong>
+            <span>Avaliação média informada no Google</span>
+          </div>
+        </div>
+
+        <div class="experience-points">
+          <article class="experience-point">
+            <span class="experience-number">01</span>
+            <div>
+              <h3>Escolha com intenção</h3>
+              <p>Compare técnicas, efeitos, duração e valores antes de decidir.</p>
+            </div>
+          </article>
+          <article class="experience-point">
+            <span class="experience-number">02</span>
+            <div>
+              <h3>Horário reservado</h3>
+              <p>Consulte a disponibilidade real e escolha o melhor momento para você.</p>
+            </div>
+          </article>
+          <article class="experience-point">
+            <span class="experience-number">03</span>
+            <div>
+              <h3>Atendimento individual</h3>
+              <p>Um procedimento escolhido para valorizar o seu olhar e seu estilo.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer id="estudio" class="footer">
+    <div class="container footer-main">
+      <div class="footer-brand">
+        <a href="#inicio" class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12c2.4-3.1 5.4-4.7 9-4.7s6.6 1.6 9 4.7c-2.4 3.1-5.4 4.7-9 4.7S5.4 15.1 3 12Z"/>
+              <circle cx="12" cy="12" r="2.1"/>
+            </svg>
+          </span>
+          <span class="brand-copy">
+            <strong class="brand-name">Atelier Cílios</strong>
+            <span class="brand-sub">Lash Design &amp; Estética</span>
+          </span>
+        </a>
+        <p>Beleza nos detalhes. Cuidado em cada atendimento.</p>
+      </div>
+      <div class="footer-detail">
+        <span>Onde estamos</span>
+        <a href="https://www.google.com/maps/search/?api=1&query=RG%20Mall%20-%20Engenho%20do%20Mato%2C%20Regi%C3%A3o%20Oce%C3%A2nica%2C%20Niter%C3%B3i%20-%20RJ" target="_blank" rel="noopener noreferrer"><strong>RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ</strong></a>
+      </div>
+      <div class="footer-detail">
+        <span>Horário de atendimento</span>
+        <strong>Segunda a sábado · 09h às 19h</strong>
+      </div>
+      <div class="footer-detail">
+        <span>Navegue</span>
+        <a href="#catalogo">Procedimentos</a>
+        <a href="#avaliacoes">Experiência</a>
+      </div>
+    </div>
+    <div class="container footer-bottom">
+      <span>© <span id="currentYear">2026</span> Atelier Cílios</span>
+      <span>Atendimento personalizado com hora marcada</span>
+    </div>
+  </footer>
+
+  <!-- Modal de detalhes do procedimento -->
+  <div id="procedureDetailsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailsTitle">
+    <div class="modal-card details-modal-card">
+      <div class="modal-header">
+        <div>
+          <span id="detailsBadge" class="modal-kicker">Detalhes do procedimento</span>
+          <h3 id="detailsTitle">Procedimento</h3>
+        </div>
+        <button id="closeDetailsModalBtn" class="icon-close" type="button" aria-label="Fechar detalhes">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body details-modal-body">
+        <p id="detailsDescription" class="details-description"></p>
+        <div class="details-price-duration" aria-label="Valor e duração do procedimento">
+          <div><span>Valor</span><strong id="detailsPrice"></strong></div>
+          <div><span>Duração</span><strong id="detailsDuration"></strong></div>
+        </div>
+        <div class="details-info-grid">
+          <div><span>Indicado para</span><strong id="detailsIndication"></strong></div>
+          <div><span>Durabilidade média</span><strong id="detailsRetention"></strong></div>
+          <div class="details-info-wide"><span>Manutenção</span><strong id="detailsMaintenance"></strong></div>
+        </div>
+        <div class="details-modal-actions">
+          <button id="detailsBookBtn" class="btn btn-primary" type="button">Escolher este procedimento</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Agendamento — IDs e fluxos existentes preservados -->
+  <div id="bookingModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <span class="modal-kicker">Agendar procedimento</span>
+          <h3 id="modalTitle">Procedimento</h3>
+        </div>
+        <button id="closeModalBtn" class="icon-close" type="button" aria-label="Fechar janela">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="selected-summary">
+          <picture><source id="modalThumbWebp" type="image/webp" srcset="" /><img id="modalThumb" src="" alt="" width="74" height="57" /></picture>
+          <div class="selected-info">
+            <strong id="modalProcName"></strong>
+            <span id="modalProcMeta"></span>
+          </div>
+          <div id="modalProcPrice" class="selected-price"></div>
+        </div>
+
+        <div id="bookingDateStep" class="step-box">
+          <div class="step-title">
+            <span class="step-num">1</span>
+            <div>
+              <strong>Escolha o dia e horário</strong>
+              <p>Selecione uma data e um dos horários disponíveis.</p>
+            </div>
+          </div>
+          <fieldset id="intakeRemovalField" class="intake-fieldset">
+            <legend>Há extensão atual para remover? <span>(se aplicável)</span></legend>
+            <div class="intake-options" role="radiogroup" aria-label="Remover extensão atual">
+              <label><input type="radio" name="intakeRemoval" value="no" checked /> Não</label>
+              <label><input type="radio" name="intakeRemoval" value="yes" /> Sim</label>
+            </div>
+            <p class="intake-help">A seleção é informativa. Só altera duração ou valor quando houver uma regra definida no catálogo.</p>
+          </fieldset>
+          <p id="bookingSelectionNotice" class="booking-selection-notice hidden" role="status" aria-live="polite"></p>
+          <div class="calendar-toolbar">
+            <button id="calendarPrevBtn" class="calendar-nav-btn" type="button" aria-label="Ver datas anteriores">‹</button>
+            <span id="calendarRange" class="calendar-range"></span>
+            <button id="calendarNextBtn" class="calendar-nav-btn" type="button" aria-label="Ver datas seguintes">›</button>
+          </div>
+          <div id="dateStrip" class="date-strip" aria-label="Selecionar data nos próximos 30 dias"></div>
+          <button id="nextAvailableBtn" class="btn btn-details next-available-btn" type="button">Próximo horário disponível</button>
+          <p id="nextAvailableStatus" class="next-available-status" role="status" aria-live="polite"></p>
+          <div id="slotGrid" class="slot-grid" aria-label="Selecionar horário"></div>
+        </div>
+
+        <form id="bookingForm" class="step-box" novalidate>
+          <div id="bookingContactStepTitle" class="step-title">
+            <span class="step-num">2</span>
+            <div>
+              <strong>Seus dados</strong>
+              <p>Informe seu nome e WhatsApp para que a profissional confirme seu agendamento.</p>
+            </div>
+          </div>
+
+          <div id="bookingContactFields">
+          <div id="googleDisconnectedBox" class="google-inline-row">
+            <button id="modalGoogleBtn" class="btn btn-google-sm" type="button">
+              <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+                <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
+                <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/>
+                <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 21.4 7.4 24 12 24z"/>
+              </svg>
+              <span>Entrar</span>
+            </button>
+          </div>
+
+          <div id="googleConnectedBox" class="google-connected-card hidden">
+            <div class="connected-user">
+              <div id="userAvatar" class="avatar-circle">C</div>
+              <div>
+                <strong id="connectedUserName">Cliente Conectada</strong>
+                <span id="connectedUserEmail">cliente@gmail.com</span>
+              </div>
+            </div>
+            <button id="disconnectGoogleBtn" class="btn-link" type="button">Sair</button>
+          </div>
+
+          <div class="form-row">
+            <div class="field">
+              <label for="clientName">Nome completo *</label>
+              <input id="clientName" type="text" placeholder="Ex.: Mariana Silva" required autocomplete="name" aria-describedby="clientNameError" />
+              <p id="clientNameError" class="field-error hidden"></p>
+            </div>
+            <div class="field">
+              <label for="clientPhone">Telefone / WhatsApp *</label>
+              <input id="clientPhone" type="tel" placeholder="(21) 99999-9999" required autocomplete="tel" maxlength="19" aria-describedby="clientPhoneError" />
+              <p id="clientPhoneError" class="field-error hidden"></p>
+            </div>
+          </div>
+
+          <fieldset class="intake-fieldset">
+            <legend>Há sensibilidade ou alergia conhecida a produtos usados no procedimento?</legend>
+            <p class="intake-help">A resposta é usada apenas pela profissional para preparar o atendimento. Não informe nomes de produtos ou histórico médico aqui.</p>
+            <div class="intake-options" role="radiogroup" aria-label="Sensibilidade ou alergia conhecida">
+              <label><input type="radio" name="intakeSensitivity" value="no" /> Não</label>
+              <label><input type="radio" name="intakeSensitivity" value="yes" /> Sim</label>
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label for="intakeNotes">Observações opcionais para a profissional</label>
+            <textarea id="intakeNotes" maxlength="300" rows="3" placeholder="Ex.: prefiro efeito discreto ou tenho dificuldade com barulho."></textarea>
+            <p class="intake-help">Não envie histórico médico, dados excessivos ou informações que não sejam necessárias ao atendimento.</p>
+          </div>
+
+          <div class="confirmed-checklist">
+            <strong>Cuidados antes do atendimento</strong>
+            <ul>
+              <li>Venha sem rímel, delineador ou maquiagem na região dos olhos.</li>
+              <li>Evite cremes, demaquilantes ou produtos oleosos nos olhos no dia.</li>
+              <li>Tolerância máxima de atraso de 10 minutos para não comprometer o atendimento.</li>
+            </ul>
+          </div>
+          </div>
+          <div id="formError" class="form-error hidden" role="alert"></div>
+          <section id="bookingReviewPanel" class="booking-review-panel hidden" aria-live="polite" aria-labelledby="bookingReviewTitle">
+            <div class="step-title"><span class="step-num">3</span><div><strong id="bookingReviewTitle">Revise seu agendamento</strong><p>Confira os dados antes de confirmar a reserva.</p></div></div>
+            <div id="bookingReviewSummary" class="booking-review-summary"></div>
+            <div id="pixOfferCard" class="pix-offer hidden">
+              <span class="pix-offer-badge">5% de desconto</span>
+              <h4 id="pixOfferTitle">Pague antecipado no Pix e economize</h4>
+              <p id="pixOfferText" class="pix-offer-text"></p>
+              <p class="pix-offer-note">Ao clicar em pagar antecipado, seu horário já fica reservado e o pagamento abre aqui na página. Se não pagar, o agendamento continua pelo valor cheio e a profissional confirma com você pelo WhatsApp — nada é cancelado automaticamente.</p>
+              <div class="pix-fields">
+                <label>E-mail para o pagamento
+                  <input id="pixOfferEmail" class="pix-email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com">
+                </label>
+                <label>CPF para gerar a cobrança
+                  <input id="pixOfferTaxId" class="pix-tax-id" type="text" autocomplete="off" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" aria-label="CPF para gerar a cobrança">
+                </label>
+              </div>
+              <p id="pixOfferError" class="field-error hidden" role="alert"></p>
+            </div>
+          </section>
+          <div id="bookingModalActions" class="modal-actions">
+            <button id="cancelModalBtn" class="btn btn-secondary" type="button">Cancelar</button>
+            <button id="reviewBackBtn" class="btn btn-secondary hidden" type="button">Voltar e editar</button>
+            <button id="payAdvanceBtn" class="btn btn-primary hidden" type="button">Pagar antecipado com Pix</button>
+            <button id="payCardBtn" class="btn btn-secondary hidden" type="button">Pagar antecipado no cartão</button>
+            <button id="payGooglePayBtn" class="btn btn-secondary hidden" type="button">Pagar antecipado com Google Pay</button>
+            <button id="confirmBookingBtn" class="btn btn-primary" type="submit">Revisar agendamento</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom sheet do Pix Mercado Pago (#90): sobe como a página de detalhes. Fechar
+       não cancela agendamento nem Pix; nenhum cancelamento é automático. -->
+  <div id="pixSheetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pixSheetTitle">
+    <div class="modal-card pix-sheet-card">
+      <div class="pix-sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <span class="modal-kicker">Pagamento antecipado</span>
+          <h3 id="pixSheetTitle">Pix com 5% de desconto</h3>
+        </div>
+        <button id="closePixSheetBtn" class="icon-close" type="button" aria-label="Fechar Pix (o agendamento continua reservado)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body pix-sheet-body">
+        <div id="pixSheetContent"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom sheet do cartão Mercado Pago (#100): Brick oficial tokeniza
+       no navegador; fechar não cancela agendamento nem pagamento. -->
+  <div id="cardSheetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cardSheetTitle">
+    <div class="modal-card pix-sheet-card">
+      <div class="pix-sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <span class="modal-kicker">Pagamento antecipado</span>
+          <h3 id="cardSheetTitle">Pagar antecipado no cartão</h3>
+        </div>
+        <button id="closeCardSheetBtn" class="icon-close" type="button" aria-label="Fechar cartão (o agendamento continua reservado)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body pix-sheet-body">
+        <div id="cardSheetContent"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom sheet do Google Pay via Mercado Pago (#101): o SDK do
+       Mercado Pago exibe o botão oficial e gera o token; fechar não
+       cancela agendamento nem pagamento. -->
+  <div id="googlePaySheetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="googlePaySheetTitle">
+    <div class="modal-card pix-sheet-card">
+      <div class="pix-sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <span class="modal-kicker">Pagamento antecipado</span>
+          <h3 id="googlePaySheetTitle">Pagar com Google Pay</h3>
+        </div>
+        <button id="closeGooglePaySheetBtn" class="icon-close" type="button" aria-label="Fechar Google Pay (o agendamento continua reservado)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body pix-sheet-body">
+        <div id="googlePaySheetContent"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="consultFloatingWidget" class="consult-floating-widget">
+    <section id="consultPanel" class="consult-panel consult-chat-panel hidden" role="dialog" aria-label="Consultoria de estilo" aria-modal="false">
+      <div class="consult-chat-top">
+        <span class="consult-chat-avatar" aria-hidden="true">✦</span>
+        <div class="consult-panel-heading">
+          <div>
+            <strong>Vamos encontrar seu estilo?</strong>
+            <p>Oi! Que efeito você gostaria de ver no seu olhar?</p>
+          </div>
+        </div>
+        <button id="consultCloseBtn" class="consult-chat-close" type="button" aria-label="Fechar consultoria">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="consult-chat-message">Me conta qual estilo combina mais com você:</div>
+      <div class="consult-options">
+        <button type="button" data-recommend="fio-a-fio" disabled aria-disabled="true">
+          <span class="consult-option-number">01</span>
+          <span><strong>Bem natural</strong><small>Indisponível no momento</small></span>
+          <span class="consult-option-arrow" aria-hidden="true">↗</span>
+        </button>
+        <button type="button" data-recommend="volume-brasileiro">
+          <span class="consult-option-number">02</span>
+          <span><strong>Preenchido na medida</strong><small>Equilíbrio entre leveza e volume</small></span>
+          <span class="consult-option-arrow" aria-hidden="true">↗</span>
+        </button>
+        <button type="button" data-recommend="volume-egipcio" disabled aria-disabled="true">
+          <span class="consult-option-number">03</span>
+          <span><strong>Olhar marcante</strong><small>Indisponível no momento</small></span>
+          <span class="consult-option-arrow" aria-hidden="true">↗</span>
+        </button>
+      </div>
+      <p class="consult-chat-footnote">Sugestão visual • sem atendimento automatizado</p>
+    </section>
+    <button id="consultFloatingBtn" class="consult-floating-btn" type="button" aria-label="Abrir consultoria de estilo" aria-expanded="false" aria-controls="consultPanel" title="Me ajude a escolher">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 1.7 6.3L20 10l-6.3 1.7L12 18l-1.7-6.3L4 10l6.3-1.7L12 2Z"/><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/></svg>
+    </button>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

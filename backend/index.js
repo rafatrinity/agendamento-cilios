@@ -27,7 +27,19 @@ const {
   createConfiguredCommandStore,
   createWhatsAppCommandService,
 } = require("./whatsapp-commands");
-const CALENDAR_ID = process.env.CALENDAR_ID || "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com";
+const PRODUCTION_CALENDAR_ID = "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com";
+const CALENDAR_ID = process.env.CALENDAR_ID || PRODUCTION_CALENDAR_ID;
+// Homologação (#98): com APP_ENVIRONMENT=homologacao o serviço nunca
+// agenda no Calendar real nem notifica os destinatários padrão.
+const IS_HOMOLOGATION = String(process.env.APP_ENVIRONMENT || "")
+  .trim().toLowerCase() === "homologacao";
+function homologationBookingBlocked(env = process.env) {
+  if (String(env.APP_ENVIRONMENT || "").trim().toLowerCase() !== "homologacao") {
+    return false;
+  }
+  const calendarId = String(env.CALENDAR_ID || "").trim();
+  return !calendarId || calendarId === PRODUCTION_CALENDAR_ID;
+}
 const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ";
 const TIME_ZONE = "America/Sao_Paulo";
 const OPEN_MINUTES = 9 * 60;  // 09:00
@@ -558,7 +570,7 @@ function collapseTemplateWhitespace(value) {
 function getProfessionalRecipients() {
   const rawRecipients = process.env.META_PROFESSIONAL_RECIPIENTS !== undefined
     ? process.env.META_PROFESSIONAL_RECIPIENTS
-    : "5521974527006,5521973844875";
+    : IS_HOMOLOGATION ? "" : "5521974527006,5521973844875";
   return [...new Set(
     String(rawRecipients)
       .split(",")
@@ -2586,6 +2598,9 @@ function createAppServer(options = {}) {
     }
 
     if (req.method === "POST" && pathname === "/book") {
+      if (homologationBookingBlocked()) {
+        return sendJson(req, res, 503, { error: "Homologação sem Calendar de teste configurado." });
+      }
       const limit = bookLimiter(clientIp, nowFn());
       if (!limit.allowed) {
         return sendJson(req, res, 429, { error: "Muitas tentativas de agendamento. Aguarde alguns instantes." }, {
@@ -2785,4 +2800,5 @@ module.exports = {
   parseValidDateIso,
   validateAndResolveBooking,
   getBookingRules,
+  homologationBookingBlocked,
 };
