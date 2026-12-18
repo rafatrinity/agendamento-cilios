@@ -609,9 +609,10 @@ test("Mercado Pago: único fluxo Pix e paymentIntent próprio", async () => {
   assert.doesNotMatch(mainSource, /mercadopago\.com\.br\/.*ticket/);
 });
 
-test("Cartão Mercado Pago: flag desligada e Public Key vazia (fail-closed)", () => {
-  assert.equal(CONFIG.MERCADOPAGO_CARD_ENABLED, false);
-  assert.equal(CONFIG.MERCADOPAGO_PUBLIC_KEY, "");
+test("Cartão Mercado Pago: ligado em produção com Public Key (#100)", () => {
+  assert.equal(CONFIG.MERCADOPAGO_CARD_ENABLED, true);
+  assert.match(CONFIG.MERCADOPAGO_PUBLIC_KEY,
+    /^APP_USR-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 });
 
 test("Cartão Mercado Pago: api envia só token e consulta status, sem redirect", async () => {
@@ -803,7 +804,10 @@ test("homologação: config de teste só com api de homologação e Public Key v
       { search: `?api=${api}&pk=${pk}` }, null);
     assert.equal(invalid.MERCADOPAGO_PUBLIC_KEY, "", pk);
   }
-  assert.equal(CONFIG.MERCADOPAGO_CARD_ENABLED, false);
+  // Produção: cartão ligado com Public Key APP_USR-<uuid> (#100).
+  assert.equal(CONFIG.MERCADOPAGO_CARD_ENABLED, true);
+  assert.match(CONFIG.MERCADOPAGO_PUBLIC_KEY,
+    /^APP_USR-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.equal(CONFIG.HOMOLOGATION, false);
 });
 

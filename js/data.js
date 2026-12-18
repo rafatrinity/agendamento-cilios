@@ -8,12 +8,12 @@ export const CONFIG = {
   // antecipado. Só funciona junto com MERCADOPAGO_PIX_ENABLED=true,
   // ambiente/token e store durável no backend.
   MERCADOPAGO_PIX_ENABLED: true,
-  // Cartão Mercado Pago (#100): desligado por padrão e fail-closed
-  // sem a Public Key da aplicação (pública por desenho, mas ainda
-  // não configurada). Só habilita junto com MERCADOPAGO_CARD_ENABLED
-  // e store durável no backend; sandbox primeiro.
-  MERCADOPAGO_CARD_ENABLED: false,
-  MERCADOPAGO_PUBLIC_KEY: "",
+  // Cartão Mercado Pago (#100): ligado em produção após homologação
+  // ponta a ponta (2026-12-18). Public Key de produção (pública por
+  // desenho); backend com MERCADOPAGO_CARD_ENABLED=true e store
+  // durável. Preço cheio: 5% só no Pix.
+  MERCADOPAGO_CARD_ENABLED: true,
+  MERCADOPAGO_PUBLIC_KEY: "APP_USR-2225c0ce-c21b-47b1-90e9-feb3dc1801d6",
   // Google Pay via Mercado Pago (#101): desligado por padrão e
   // fail-closed sem Public Key; em produção exige ainda Merchant ID
   // do Google Pay & Wallet Console e site aprovado (ambiente
