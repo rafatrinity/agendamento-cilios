@@ -45,6 +45,13 @@ function resolveCalendarId(env = process.env) {
 }
 const CALENDAR_ID = resolveCalendarId();
 const IS_HOMOLOGATION = isHomologationEnv();
+// Prefixo visível em homologação (#98): WhatsApp e Calendar marcados
+// para o Rafael identificar que não é agendamento real. Em produção
+// é string vazia — nenhum texto muda.
+function homologationPrefix(env = process.env) {
+  return isHomologationEnv(env) ? "[HOMOLOGAÇÃO] " : "";
+}
+const HOMOLOGATION_PREFIX = homologationPrefix();
 function homologationBookingBlocked(env = process.env) {
   return isHomologationEnv(env) && !resolveCalendarId(env);
 }
@@ -646,7 +653,7 @@ async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) 
     `Oi, ${clientName}! Aqui é a Amanda, do Atelier Cílios ✨ Posso confirmar seu agendamento? 😊`
   );
   const parameters = [
-    clientName,
+    `${HOMOLOGATION_PREFIX}${clientName}`,
     collapseTemplateWhitespace(booking.procName),
     formatDateBR(booking.dateIso),
     collapseTemplateWhitespace(booking.time),
@@ -786,8 +793,8 @@ function createCalendarScheduleBlocks({ auth, fetchImpl = fetch, calendarId = CA
       const response = await call(base, {
         method: "POST",
         body: JSON.stringify({
-          summary: "Bloqueio pelo WhatsApp — sem atendimento",
-          description: "Bloqueio de horário criado pelo comando do WhatsApp (#77). "
+          summary: `${HOMOLOGATION_PREFIX}Bloqueio pelo WhatsApp — sem atendimento`,
+          description: `${HOMOLOGATION_PREFIX}Bloqueio de horário criado pelo comando do WhatsApp (#77). `
             + "Apagar este evento libera o horário no site.",
           start: { dateTime: blockDateTimeIso(block.dateIso, block.startMin), timeZone: TIME_ZONE },
           end: { dateTime: blockDateTimeIso(block.dateIso, block.endMin), timeZone: TIME_ZONE },
@@ -1301,7 +1308,8 @@ function createAppServer(options = {}) {
       clientName: clientMatch ? clientMatch[1].trim()
         : (summaryMatch ? summaryMatch[2].trim() : null),
       procName: procMatch ? procMatch[1].trim()
-        : (summaryMatch ? summaryMatch[1].trim() : null),
+        : (summaryMatch
+          ? summaryMatch[1].replace(/^\[HOMOLOGAÇÃO\]\s*/, "").trim() : null),
       dateIso,
       time,
     };
@@ -1361,7 +1369,7 @@ function createAppServer(options = {}) {
       || PROCEDURES_CATALOG[record.procId]?.name
       || record.procId || "procedimento";
     const lines = [
-      "✅ Pagamento confirmado — Atelier Cílios",
+      `${HOMOLOGATION_PREFIX}✅ Pagamento confirmado — Atelier Cílios`,
       `${info.clientName ? `${collapseTemplateWhitespace(info.clientName)} pagou` : "Cliente pagou"}`
         + (methodLabel === "Pix"
           ? ` antecipado no Pix com ${PIX_DISCOUNT_PERCENT}% de desconto.`
@@ -2720,9 +2728,9 @@ function createAppServer(options = {}) {
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              summary: `${booking.procName} - ${booking.clientName}`,
+              summary: `${HOMOLOGATION_PREFIX}${booking.procName} - ${booking.clientName}`,
               location: STUDIO_ADDRESS,
-              description: `Procedimento: ${booking.procName} (${booking.procId})
+              description: `${HOMOLOGATION_PREFIX}Procedimento: ${booking.procName} (${booking.procId})
 Cliente: ${booking.clientName}
 WhatsApp: ${booking.clientPhone}
 Valor: ${booking.priceFormatted}
@@ -2858,6 +2866,7 @@ module.exports = {
   validateAndResolveBooking,
   getBookingRules,
   homologationBookingBlocked,
+  homologationPrefix,
   homologationMercadoPagoBlocked,
   resolveCalendarId,
 };

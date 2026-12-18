@@ -3933,3 +3933,17 @@ test("homologação (#98): Calendar sem fallback e MP production recusado", asyn
   await assert.rejects(() => blocks.listFuture(Date.now()), /Calendar de teste/);
   await assert.rejects(() => blocks.create({}), /Calendar de teste/);
 });
+
+test("homologação (#98): prefixo só em homologação, produção intacta", () => {
+  const { homologationPrefix } = require("./index");
+  assert.equal(homologationPrefix({}), "");
+  assert.equal(homologationPrefix({ APP_ENVIRONMENT: "production" }), "");
+  assert.equal(
+    homologationPrefix({ APP_ENVIRONMENT: "homologacao" }),
+    "[HOMOLOGAÇÃO] "
+  );
+  assert.equal(
+    homologationPrefix({ APP_ENVIRONMENT: " Homologacao " }),
+    "[HOMOLOGAÇÃO] "
+  );
+});

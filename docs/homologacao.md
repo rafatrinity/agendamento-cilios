@@ -32,6 +32,7 @@ Pix de produção e sem expor botão de teste a clientes.
 | Mercado Pago | `MERCADOPAGO_ENVIRONMENT=test`, token de teste; em homologação o backend recusa `MERCADOPAGO_ENVIRONMENT=production` ou `MERCADOPAGO_PRODUCTION_ENABLED=true` (todos os métodos desligam) |
 | Stores Firestore | coleções sem sufixo `_production` (já separadas por ambiente no código) |
 | Calendar | `CALENDAR_ID` de um calendário de teste **obrigatório**: com `APP_ENVIRONMENT=homologacao` não há fallback para o Calendar real; sem teste válido, `/book`, `/freebusy`, bloqueios de agenda e confirmações respondem 503 |
+| Identificação | mensagens WhatsApp e título/descrição do evento no Calendar prefixados com `[HOMOLOGAÇÃO] ` (produção sem mudança de texto) |
 | WhatsApp | sem `META_ACCESS_TOKEN`/`META_PHONE_NUMBER_ID` nada é enviado; destinatários padrão desligados em homologação. Para validar as 2 mensagens, configurar token + número de teste e `META_PROFESSIONAL_RECIPIENTS` só com o número do Rafael |
 | Catálogo | `CATALOG_STORE=static` (não lê/escreve o catálogo real) |
 | Alertas | `ALERT_WHATSAPP_ENABLED=off` |
