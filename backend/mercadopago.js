@@ -122,8 +122,13 @@ function createMercadoPagoClient(options = {}) {
       payload = null;
     }
     if (!response.ok) {
-      const code = payload && (payload.error || payload.code || payload.message)
-        ? String(payload.error || payload.code || payload.message).slice(0, 80)
+      const firstError = payload && Array.isArray(payload.errors)
+        ? payload.errors[0]
+        : null;
+      const code = payload && (payload.error || payload.code
+        || (firstError && firstError.code) || payload.message)
+        ? String(payload.error || payload.code
+          || (firstError && firstError.code) || payload.message).slice(0, 80)
         : null;
       throw new MercadoPagoApiError(response.status, code);
     }
@@ -142,12 +147,11 @@ function createMercadoPagoClient(options = {}) {
 
     // Cobrança Pix transparente (#90). A chave de idempotência é
     // derivada da referência: retry da mesma criação nunca duplica
-    // cobrança. date_of_expiration carrega o fim da janela de 30
-    // minutos, com piso de 31 minutos a partir da criação: o
-    // Mercado Pago recusa validade de Pix menor que 30 minutos
-    // (400 observado em produção em 2026-12-18, quando a janela
-    // era de 5 minutos). A expiração local (sync por expiresAt)
-    // continua sendo a da janela do site.
+    // cobrança. Validade via expiration_time (duração ISO 8601),
+    // campo da API de Orders validado em sandbox em 2026-12-18;
+    // date_of_expiration não é aceito nela (400
+    // unsupported_properties). String fixa mantém o corpo idêntico
+    // em retries, sem conflito de idempotência.
     async createPixOrder({
       referenceId,
       customerEmail,
@@ -156,10 +160,6 @@ function createMercadoPagoClient(options = {}) {
       expiresAt,
     }) {
       const amount = amountString(amountCents);
-      const expirationMs = Math.max(
-        Date.parse(expiresAt) || 0,
-        Date.now() + 31 * 60_000
-      );
       const body = {
         type: "online",
         processing_mode: "automatic",
@@ -171,7 +171,7 @@ function createMercadoPagoClient(options = {}) {
           payments: [{
             amount,
             payment_method: { id: "pix", type: "bank_transfer" },
-            date_of_expiration: new Date(expirationMs).toISOString(),
+            expiration_time: "PT30M",
           }],
         },
       };

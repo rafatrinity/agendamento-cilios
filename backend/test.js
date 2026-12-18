@@ -4715,10 +4715,14 @@ test("Mercado Pago: idempotency key é a própria referência, sem prefixo dupli
     expiresAt: "2026-12-18T03:35:00.000Z",
   });
   assert.equal(seenHeaders["X-Idempotency-Key"], "mp90-abc");
-  // Mercado Pago recusa validade de Pix menor que 30 minutos:
-  // mesmo com expiresAt curto, date_of_expiration tem piso de 31 min.
-  const sentExpiration = Date.parse(
-    seenBody.transactions.payments[0].date_of_expiration
+  // A API de Orders não aceita date_of_expiration
+  // (400 unsupported_properties): o campo não pode ir no corpo.
+  assert.equal(
+    "date_of_expiration" in seenBody.transactions.payments[0],
+    false
   );
-  assert.ok(sentExpiration >= Date.now() + 30 * 60_000);
+  assert.equal(
+    seenBody.transactions.payments[0].expiration_time,
+    "PT30M"
+  );
 });
