@@ -776,19 +776,33 @@ test("Sucesso restaurado: Pix menciona desconto de 5%, cartão preço cheio não
 });
 
 // --- Homologação (#98) ---
-test("homologação: config de teste só com api run.app e Public Key TEST-", async () => {
+test("homologação: config de teste só com api de homologação e Public Key válida", async () => {
   const { applyHomologationConfig } = await import("../js/data.js");
   const base = () => ({ ...CONFIG });
+  const api = "https://agendamento-cilios-homologacao-abc-rj.a.run.app";
   const ok = applyHomologationConfig(base(),
-    { search: "?api=https://agendamento-cilios-homologacao-abc-rj.a.run.app&pk=TEST-123" }, null);
+    { search: `?api=${api}&pk=TEST-123` }, null);
   assert.equal(ok.HOMOLOGATION, true);
   assert.equal(ok.MERCADOPAGO_CARD_ENABLED, true);
   assert.equal(ok.MERCADOPAGO_PUBLIC_KEY, "TEST-123");
   assert.match(ok.FREEBUSY_API_URL, /run\.app$/);
+  // Public Key de teste real da aplicação: APP_USR-<uuid>.
+  const appUsr = "APP_USR-123e4567-e89b-12d3-a456-426614174000";
+  const okAppUsr = applyHomologationConfig(base(),
+    { search: `?api=${api}&pk=${appUsr}` }, null);
+  assert.equal(okAppUsr.MERCADOPAGO_PUBLIC_KEY, appUsr);
+  assert.equal(okAppUsr.FREEBUSY_API_URL, api);
   const bad = applyHomologationConfig(base(),
     { search: "?api=https://evil.example.com&pk=APP_USR-prod" }, null);
   assert.equal(bad.FREEBUSY_API_URL, "");
   assert.equal(bad.MERCADOPAGO_PUBLIC_KEY, "");
+  // Formatos inválidos continuam fail-closed mesmo com api válida.
+  for (const pk of ["APP_USR-prod", "APP_USR-123e4567-e89b-12d3-a456",
+    "APP_USR-123e4567-e89b-12d3-a456-426614174000-extra", "TEST-", "qualquer"]) {
+    const invalid = applyHomologationConfig(base(),
+      { search: `?api=${api}&pk=${pk}` }, null);
+    assert.equal(invalid.MERCADOPAGO_PUBLIC_KEY, "", pk);
+  }
   assert.equal(CONFIG.MERCADOPAGO_CARD_ENABLED, false);
   assert.equal(CONFIG.HOMOLOGATION, false);
 });
