@@ -312,7 +312,7 @@ test("Pix transparente: flag booleana (janela temporária de teste sandbox) e de
   // Rafael a flag fica true na master. A trava real é a flag do backend.
   assert.equal(typeof CONFIG.PIX_TRANSPARENT_ENABLED, "boolean");
   assert.equal(CONFIG.PIX_DISCOUNT_PERCENT, 5);
-  assert.equal(CONFIG.PIX_PAYMENT_WINDOW_MINUTES, 5);
+  assert.equal(CONFIG.PIX_PAYMENT_WINDOW_MINUTES, 30);
 });
 
 test("Pix transparente: api cria e consulta pedido na nossa página, sem redirect", async () => {
@@ -578,7 +578,7 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
     mainSource.indexOf("function restorePixPaymentSection"),
     mainSource.indexOf("function setupPixPaymentSection")
   );
-  assert.match(restoreBlock, /fetchPixOrderStatus\(saved\.orderId\)/);
+  assert.match(restoreBlock, /fetchPixOrderStatus\(saved\.orderId, saved\.provider\)/);
   assert.match(restoreBlock, /updated\.status === "PAID"/);
   assert.match(restoreBlock, /showPaymentSuccess\(card, \{/);
   assert.match(restoreBlock, /title: "Pix recebido com sucesso"/);
@@ -777,4 +777,55 @@ test("Google Pay: oferta só menciona o método após isReadyToPay e totalPrice 
   assert.equal(discountedAmountCents(config, 130), 12350);
   assert.equal(discountedAmountCents(config, 10.10), 960); // 959,5 -> 960, igual ao backend
   assert.equal((discountedAmountCents(config, 10.10) / 100).toFixed(2), "9.60");
+});
+
+// --- Pix Mercado Pago (issue #90) ---
+test("Mercado Pago: flag ligada no site", () => {
+  assert.equal(CONFIG.MERCADOPAGO_PIX_ENABLED, true);
+});
+
+test("Mercado Pago: api cria e consulta Pix nas rotas próprias, sem redirect", async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    return {
+      ok: true,
+      status: 201,
+      async json() {
+        return {
+          ok: true,
+          order: {
+            orderId: "ORDTST01MA3K410ZAYM0EK28N1EQA0HD",
+            provider: "mercadopago",
+            status: "WAITING",
+            amountCents: 12350,
+            qrCodeText: "000201pix-teste",
+          },
+        };
+      },
+    };
+  };
+  const order = await createPixOrder({
+    bookingEventId: "evento-90",
+    procId: "volume-brasileiro",
+    clientName: "Maria Silva",
+    clientEmail: "maria.teste@example.com",
+  }, "mercadopago");
+  assert.equal(order.provider, "mercadopago");
+  assert.match(calls[0].url, /\/mercadopago\/pix\/orders$/);
+  const status = await fetchPixOrderStatus(order.orderId, "mercadopago");
+  assert.equal(status.orderId, order.orderId);
+  assert.match(calls[1].url, /\/mercadopago\/pix\/orders\/ORDTST/);
+  // Padrão continua PagBank.
+  await createPixOrder({ bookingEventId: "evento-57" });
+  assert.match(calls[2].url, /\/pagbank\/pix\/orders$/);
+});
+
+test("Mercado Pago: um único fluxo Pix, prioridade ao Mercado Pago e sessão com provedor", async () => {
+  const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  assert.match(mainSource, /function pixProvider\(\)/);
+  assert.match(mainSource, /if \(CONFIG\.MERCADOPAGO_PIX_ENABLED\) return "mercadopago";/);
+  assert.match(mainSource, /"mercadopago_pix_advance"/);
+  assert.match(mainSource, /provider: order\.provider \|\| pixProvider\(\)/);
+  assert.doesNotMatch(mainSource, /mercadopago\.com\.br\/.*ticket/);
 });

@@ -1271,7 +1271,7 @@ function pixRawOrder(referenceId, status) {
     customer: { name: "Maria Silva", email: "maria.teste@example.com", tax_id: "52998224725" },
     qr_codes: [{
       amount: { value: 12350 },
-      expiration_date: new Date(FIXED_NOW + 5 * 60_000).toISOString(),
+      expiration_date: new Date(FIXED_NOW + 30 * 60_000).toISOString(),
       text: "pix-copia-e-cola-teste",
       links: [{ rel: "QRCODE.PNG", href: "https://sandbox.example/qr.png" }],
     }],
@@ -1322,7 +1322,7 @@ test("Pix: flag desligada por padrão retorna 403 sem chamar o PagBank", async (
   );
 });
 
-test("Pix: criação usa catálogo com desconto de 5%, expira em 5 min, persiste e deduplica", async () => {
+test("Pix: criação usa catálogo com desconto de 5%, expira em 30 min, persiste e deduplica", async () => {
   assert.equal(calculatePixAmountCents(130), 12350);
   const options = pixServerOptions();
   let createCalls = 0;
@@ -1342,7 +1342,7 @@ test("Pix: criação usa catálogo com desconto de 5%, expira em 5 min, persiste
     assert.equal(first.body.order.qrCodeText, "pix-copia-e-cola-teste");
     assert.equal(
       first.body.order.expiresAt,
-      new Date(FIXED_NOW + 5 * 60_000).toISOString()
+      new Date(FIXED_NOW + 30 * 60_000).toISOString()
     );
     assert.equal(seenPayload.amountCents, 12350);
     assert.equal(seenPayload.referenceId, pixReferenceId(PIX_PAYLOAD.bookingEventId));
@@ -1364,13 +1364,13 @@ test("Pix: criação usa catálogo com desconto de 5%, expira em 5 min, persiste
   });
 });
 
-test("Pix: janela de 5 minutos expirada retorna 410 sem criar cobrança e mantém a reserva", async () => {
+test("Pix: janela de 30 minutos expirada retorna 410 sem criar cobrança e mantém a reserva", async () => {
   let createCalls = 0;
   await withServer(
     pixServerOptions({
       pixBookingVerifyFn: async () => ({
         procId: "volume-brasileiro",
-        createdAtMs: FIXED_NOW - 6 * 60_000,
+        createdAtMs: FIXED_NOW - 31 * 60_000,
       }),
       pagbankPixCreateFn: async () => { createCalls += 1; },
     }),
@@ -1401,7 +1401,7 @@ test("Pix: polling reconfirma PAID e cobrança vencida vira EXPIRED sem tocar no
   });
   await withServer(expiring, async (baseUrl) => {
     await postPixOrder(baseUrl);
-    now = FIXED_NOW + 6 * 60_000;
+    now = FIXED_NOW + 31 * 60_000;
     const res = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
     assert.equal((await res.json()).order.status, "EXPIRED");
     const stored = await expiring.pixStore.getByOrderId(PIX_ORDER_ID);
@@ -1648,7 +1648,7 @@ test("Cartão: dado bruto, criptografia inválida e janela expirada não criam c
     cardServerOptions({
       pixBookingVerifyFn: async () => ({
         procId: "volume-brasileiro",
-        createdAtMs: FIXED_NOW - 6 * 60_000,
+        createdAtMs: FIXED_NOW - 31 * 60_000,
       }),
       pagbankCardCreateFn: async () => { calls += 1; },
     }),
@@ -4093,7 +4093,7 @@ test("Google Pay: credencial inválida/ausente, dado bruto e janela expirada nã
     googlePayServerOptions({
       pixBookingVerifyFn: async () => ({
         procId: "volume-brasileiro",
-        createdAtMs: FIXED_NOW - 6 * 60_000,
+        createdAtMs: FIXED_NOW - 31 * 60_000,
       }),
       pagbankGooglePayCreateFn: async () => { calls += 1; },
     }),
@@ -4382,4 +4382,347 @@ test("Pagamentos: status PAID não regride por polling fora de ordem (Pix, cart�
       "PAID"
     );
   });
+});
+
+// --- Pix Mercado Pago (#90) ------------------------------------------------
+const crypto90 = require("crypto");
+const { mercadoPagoPixReferenceId } = require("./index");
+const {
+  createMercadoPagoClient,
+  getMercadoPagoConfig,
+  mapMercadoPagoStatus,
+  sanitizeMercadoPagoPixOrder,
+  verifyMercadoPagoWebhookSignature,
+} = require("./mercadopago");
+const MP_ORDER_ID = "ORDTST01MA3K410ZAYM0EK28N1EQA0HD";
+const MP_PAYLOAD = {
+  bookingEventId: "evento-calendario-90",
+  procId: "volume-brasileiro",
+  clientName: "Maria Silva",
+  clientEmail: "maria.teste@example.com",
+  clientTaxId: "529.982.247-25",
+  amountCents: 1, // ignorado: valor vem do catálogo/snapshot do servidor
+};
+
+function mpRawOrder(referenceId, status = "action_required", detail = "waiting_transfer") {
+  return {
+    id: MP_ORDER_ID,
+    type: "online",
+    status,
+    status_detail: detail,
+    total_amount: "123.50",
+    external_reference: referenceId,
+    payer: { email: "maria.teste@example.com" },
+    transactions: {
+      payments: [{
+        id: "PAY01MA3K411BFSPANTWNVQ8HHQ1K",
+        status,
+        status_detail: detail,
+        amount: "123.50",
+        payment_method: {
+          id: "pix",
+          type: "bank_transfer",
+          qr_code: "000201pix-copia-e-cola-teste",
+          qr_code_base64: "aVZCT1J3MEtHZ28=",
+          ticket_url: "https://www.mercadopago.com.br/payments/teste/ticket",
+        },
+      }],
+    },
+  };
+}
+
+function mpServerOptions(overrides = {}) {
+  return {
+    mercadopagoEnv: {
+      MERCADOPAGO_PIX_ENABLED: "true",
+      MERCADOPAGO_ENVIRONMENT: "test",
+      MERCADOPAGO_TEST_ACCESS_TOKEN: "token-teste-mp",
+    },
+    mercadopagoPixStore: createMemoryPixStore(),
+    paidFollowUpFn: async () => {},
+    pixBookingVerifyFn: async () => ({ procId: "volume-brasileiro", createdAtMs: FIXED_NOW }),
+    mercadopagoPixCreateFn: async (payload) => mpRawOrder(payload.referenceId),
+    mercadopagoPixGetFn: async () => mpRawOrder(
+      mercadoPagoPixReferenceId(MP_PAYLOAD.bookingEventId), "processed", "accredited"
+    ),
+    ...overrides,
+  };
+}
+
+async function postMpOrder(baseUrl, payload = MP_PAYLOAD) {
+  const res = await fetch(`${baseUrl}/mercadopago/pix/orders`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+test("Mercado Pago: config fail-closed sem flag, ambiente ou token; produção exige chaves próprias", () => {
+  assert.equal(getMercadoPagoConfig({}).configured, false);
+  assert.equal(getMercadoPagoConfig({
+    MERCADOPAGO_PIX_ENABLED: "true", MERCADOPAGO_TEST_ACCESS_TOKEN: "t",
+  }).configured, false); // sem ambiente explícito
+  assert.equal(getMercadoPagoConfig({
+    MERCADOPAGO_PIX_ENABLED: "true", MERCADOPAGO_ENVIRONMENT: "test",
+  }).configured, false); // sem token
+  assert.equal(getMercadoPagoConfig({
+    MERCADOPAGO_PIX_ENABLED: "true", MERCADOPAGO_ENVIRONMENT: "production",
+    MERCADOPAGO_PRODUCTION_ACCESS_TOKEN: "p",
+  }).configured, false); // produção sem habilitação explícita
+  assert.equal(getMercadoPagoConfig({
+    MERCADOPAGO_PIX_ENABLED: "true", MERCADOPAGO_ENVIRONMENT: "production",
+    MERCADOPAGO_PRODUCTION_ENABLED: "true",
+    MERCADOPAGO_PRODUCTION_ACCESS_TOKEN: "igual",
+    MERCADOPAGO_TEST_ACCESS_TOKEN: "igual",
+  }).configured, false); // token produção igual ao de teste
+  assert.equal(getMercadoPagoConfig({
+    MERCADOPAGO_PIX_ENABLED: "true", MERCADOPAGO_ENVIRONMENT: "test",
+    MERCADOPAGO_TEST_ACCESS_TOKEN: "t",
+  }).configured, true);
+});
+
+test("Mercado Pago: tradução de status nunca inventa PAID", () => {
+  assert.equal(mapMercadoPagoStatus("processed", "accredited"), "PAID");
+  assert.equal(mapMercadoPagoStatus("action_required", "waiting_transfer"), "WAITING");
+  assert.equal(mapMercadoPagoStatus("canceled", "expired"), "EXPIRED");
+  assert.equal(mapMercadoPagoStatus("failed", "expired"), "EXPIRED");
+  assert.equal(mapMercadoPagoStatus("canceled", "canceled"), "CANCELED");
+  assert.equal(mapMercadoPagoStatus("failed", "failed"), "DECLINED");
+  assert.equal(mapMercadoPagoStatus("desconhecido", "novo"), "WAITING");
+  const sanitized = sanitizeMercadoPagoPixOrder(mpRawOrder("mp90-x"));
+  assert.equal(sanitized.status, "WAITING");
+  assert.equal(sanitized.amountCents, 12350);
+  assert.match(sanitized.qrCodeImageUrl, /^data:image\/png;base64,/);
+  assert.doesNotMatch(JSON.stringify(sanitized), /maria\.teste|ticket/);
+});
+
+test("Mercado Pago: flag desligada retorna 403 sem chamar a API", async () => {
+  let calls = 0;
+  await withServer(
+    mpServerOptions({
+      mercadopagoEnv: { MERCADOPAGO_ENVIRONMENT: "test", MERCADOPAGO_TEST_ACCESS_TOKEN: "t" },
+      mercadopagoPixCreateFn: async () => { calls += 1; },
+      mercadopagoPixGetFn: async () => { calls += 1; },
+    }),
+    async (baseUrl) => {
+      assert.equal((await postMpOrder(baseUrl)).status, 403);
+      assert.equal((await fetch(`${baseUrl}/mercadopago/pix/orders/${MP_ORDER_ID}`)).status, 403);
+      assert.equal(calls, 0);
+    }
+  );
+});
+
+test("Mercado Pago: cria Pix com 5% do servidor, persiste sanitizado e deduplica", async () => {
+  const options = mpServerOptions();
+  let seenPayload = null;
+  let createCalls = 0;
+  options.mercadopagoPixCreateFn = async (payload) => {
+    createCalls += 1;
+    seenPayload = payload;
+    return mpRawOrder(payload.referenceId);
+  };
+  await withServer(options, async (baseUrl) => {
+    const first = await postMpOrder(baseUrl);
+    assert.equal(first.status, 201);
+    assert.equal(first.body.order.provider, "mercadopago");
+    assert.equal(first.body.order.status, "WAITING");
+    assert.equal(first.body.order.amountCents, 12350); // 130 com 5% de desconto
+    assert.equal(first.body.order.originalAmountCents, 13000);
+    assert.equal(first.body.order.paymentState, "awaiting_payment");
+    assert.ok(first.body.order.qrCodeText);
+    assert.doesNotMatch(JSON.stringify(first.body), /maria\.teste|52998224725|ticket/);
+    assert.equal(seenPayload.amountCents, 12350);
+    assert.equal(seenPayload.customerEmail, "maria.teste@example.com");
+    const stored = await options.mercadopagoPixStore.getByReference(
+      mercadoPagoPixReferenceId(MP_PAYLOAD.bookingEventId)
+    );
+    assert.doesNotMatch(JSON.stringify(stored), /maria\.teste|52998224725/);
+    const duplicate = await postMpOrder(baseUrl);
+    assert.equal(duplicate.status, 200);
+    assert.equal(duplicate.body.duplicate, true);
+    assert.equal(createCalls, 1);
+    // Polling reconfirma na API e vira PAID com follow-up deduplicado.
+    const statusRes = await fetch(`${baseUrl}/mercadopago/pix/orders/${MP_ORDER_ID}`);
+    const statusBody = await statusRes.json();
+    assert.equal(statusBody.order.status, "PAID");
+    assert.equal(statusBody.order.paymentState, "paid_discount");
+  });
+});
+
+test("Mercado Pago: booking já pago no Pix PagBank não gera nova cobrança", async () => {
+  const pixStore = createMemoryPixStore();
+  await pixStore.create({
+    referenceId: pixRef49(MP_PAYLOAD.bookingEventId),
+    bookingEventId: MP_PAYLOAD.bookingEventId,
+    orderId: "ORDE_11111111-2222-4333-8444-555555555555",
+    status: "PAID",
+  });
+  let calls = 0;
+  await withServer(
+    mpServerOptions({
+      pixStore,
+      mercadopagoPixCreateFn: async () => { calls += 1; },
+    }),
+    async (baseUrl) => {
+      const res = await postMpOrder(baseUrl);
+      assert.equal(res.status, 409);
+      assert.match(res.body.error, /já foi pago via Pix/);
+      assert.equal(calls, 0);
+    }
+  );
+});
+
+test("Mercado Pago: webhook valida x-signature e reconfirma na API, sem confiar no payload", async () => {
+  const secret = "segredo-webhook-teste";
+  const options = mpServerOptions({
+    mercadopagoEnv: {
+      MERCADOPAGO_PIX_ENABLED: "true",
+      MERCADOPAGO_ENVIRONMENT: "test",
+      MERCADOPAGO_TEST_ACCESS_TOKEN: "token-teste-mp",
+      MERCADOPAGO_WEBHOOK_SECRET: secret,
+    },
+  });
+  await withServer(options, async (baseUrl) => {
+    await postMpOrder(baseUrl);
+    const ts = "1742505638683";
+    const requestId = "req-teste-90";
+    // Manifest oficial usa data.id em minúsculas, mesmo com o ID da
+    // order em maiúsculas (ORDTST...) na URL da notificação.
+    const manifest = `id:${MP_ORDER_ID.toLowerCase()};request-id:${requestId};ts:${ts};`;
+    const v1 = crypto90.createHmac("sha256", secret).update(manifest).digest("hex");
+    assert.equal(verifyMercadoPagoWebhookSignature(
+      { dataId: MP_ORDER_ID, requestId, signatureHeader: `ts=${ts},v1=${v1}` },
+      { secret }
+    ), true);
+    const send = (signature) => fetch(
+      `${baseUrl}/mercadopago/webhook?data.id=${MP_ORDER_ID}&type=order`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-signature": signature,
+          "x-request-id": requestId,
+        },
+        // Payload mente dizendo cancelado; quem decide é a reconfirmação.
+        body: JSON.stringify({ type: "order", data: { id: MP_ORDER_ID, status: "canceled" } }),
+      }
+    );
+    assert.equal((await send(`ts=${ts},v1=${"0".repeat(64)}`)).status, 401);
+    const ok = await send(`ts=${ts},v1=${v1}`);
+    assert.equal(ok.status, 200);
+    const stored = await options.mercadopagoPixStore.getByOrderId(MP_ORDER_ID);
+    assert.equal(stored.status, "PAID"); // reconfirmado processed/accredited
+    // Reentrega idempotente.
+    assert.equal((await send(`ts=${ts},v1=${v1}`)).status, 200);
+  });
+});
+
+test("Mercado Pago: reconciliação varre WAITING e confirma PAID", async () => {
+  const options = mpServerOptions();
+  let followUps = 0;
+  options.paidFollowUpFn = async () => { followUps += 1; };
+  const { createAppServer: createServer90 } = require("./index");
+  const server = createServer90({
+    auth: makeAuthMock(), nowFn: () => FIXED_NOW, ...options,
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = server.address();
+    await postMpOrder(`http://127.0.0.1:${port}`);
+    const counts = await server.reconcilePendingPayments();
+    assert.equal(counts.mercadoPagoPix.checked, 1);
+    assert.equal(counts.mercadoPagoPix.paid, 1);
+    assert.equal(followUps, 1);
+    const stored = await options.mercadopagoPixStore.getByOrderId(MP_ORDER_ID);
+    assert.equal(stored.status, "PAID");
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("Mercado Pago: paymentIntent mercadopago_pix_advance reserva e profissional vê pendente/aguardando", async () => {
+  const validated = validateAndResolveBooking(
+    validBookingPayload({ paymentIntent: "mercadopago_pix_advance" }), FIXED_NOW);
+  assert.equal(validated.ok, true);
+  assert.equal(validated.booking.paymentIntent, "mercadopago_pix_advance");
+
+  const envKeys = ["META_ACCESS_TOKEN", "META_PHONE_NUMBER_ID", "META_PROFESSIONAL_RECIPIENTS"];
+  const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+  Object.assign(process.env, {
+    META_ACCESS_TOKEN: "token-meta-teste",
+    META_PHONE_NUMBER_ID: "1534197203101565",
+    META_PROFESSIONAL_RECIPIENTS: "5521974527006",
+  });
+  let eventDescription = "";
+  const whatsappNotes = [];
+  const fetchMock = async (url, options) => {
+    const target = String(url);
+    if (target.includes("/freeBusy")) return freeBusyResponse();
+    if (target.includes("/events")) {
+      eventDescription = JSON.parse(options.body).description;
+      return { ok: true, status: 200,
+        async json() { return { id: "evt-mp-90", htmlLink: "https://example.com/event" }; } };
+    }
+    if (target.includes("graph.facebook.com")) {
+      const body = JSON.parse(options.body);
+      whatsappNotes.push(body.template.components[0].parameters[5].text);
+      return { ok: true, status: 200, async json() { return {}; } };
+    }
+    throw new Error(`URL inesperada: ${url}`);
+  };
+  try {
+    await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+      const res = await postBooking(
+        baseUrl, validBookingPayload({ paymentIntent: "mercadopago_pix_advance" }));
+      const body = await res.json();
+      assert.equal(res.status, 201);
+      assert.equal(body.paymentIntent, "mercadopago_pix_advance");
+      assert.equal(body.paymentState, "awaiting_payment");
+    });
+  } finally {
+    for (const key of envKeys) {
+      if (previousEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = previousEnv[key];
+    }
+  }
+  assert.match(eventDescription, /pagamento antecipado no Pix pendente\/aguardando confirmação/);
+  assert.match(eventDescription, /sem cancelamento automático/);
+  assert.doesNotMatch(eventDescription, /NÃO PAGO|não informado/);
+  assert.match(whatsappNotes[0], /pagamento antecipado no Pix pendente\/aguardando confirmação/);
+});
+
+test("Mercado Pago: idempotency key é a própria referência, sem prefixo duplicado", async () => {
+  let seenHeaders = null;
+  let seenBody = null;
+  const client = createMercadoPagoClient({
+    env: {
+      MERCADOPAGO_PIX_ENABLED: "true",
+      MERCADOPAGO_ENVIRONMENT: "test",
+      MERCADOPAGO_TEST_ACCESS_TOKEN: "token-teste-mp",
+    },
+    fetchImpl: async (url, options) => {
+      seenHeaders = options.headers;
+      seenBody = JSON.parse(options.body);
+      return { ok: true, status: 201, async json() { return mpRawOrder("mp90-abc"); } };
+    },
+  });
+  await client.createPixOrder({
+    referenceId: "mp90-abc",
+    customerEmail: "maria.teste@example.com",
+    itemName: "Volume Brasileiro",
+    amountCents: 12350,
+    expiresAt: "2026-12-18T03:35:00.000Z",
+  });
+  assert.equal(seenHeaders["X-Idempotency-Key"], "mp90-abc");
+  // A API de Orders não aceita date_of_expiration
+  // (400 unsupported_properties): o campo não pode ir no corpo.
+  assert.equal(
+    "date_of_expiration" in seenBody.transactions.payments[0],
+    false
+  );
+  assert.equal(
+    seenBody.transactions.payments[0].expiration_time,
+    "PT30M"
+  );
 });

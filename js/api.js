@@ -90,17 +90,18 @@ export async function syncToGoogleCalendarAPI(booking) {
 }
 
 
-// Pix transparente (#57): o frontend só recebe QR Code, copia-e-cola,
-// valor, expiração e status sanitizado. Token PagBank nunca vem ao
-// navegador e nenhum meio redireciona para fora da página.
-export async function createPixOrder(payload) {
+// Pix transparente (#57 PagBank / #90 Mercado Pago): o frontend só
+// recebe QR Code, copia-e-cola, valor, expiração e status sanitizado.
+// Token de nenhum provedor vem ao navegador e nenhum meio
+// redireciona para fora da página.
+export async function createPixOrder(payload, provider = "pagbank") {
   if (!CONFIG.FREEBUSY_API_URL) {
     throw new Error("Serviço de pagamento indisponível no momento.");
   }
   const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
   let res;
   try {
-    res = await fetch(`${base}/pagbank/pix/orders`, {
+    res = await fetch(`${base}/${provider === "mercadopago" ? "mercadopago" : "pagbank"}/pix/orders`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -115,14 +116,14 @@ export async function createPixOrder(payload) {
   return data.order;
 }
 
-export async function fetchPixOrderStatus(orderId) {
+export async function fetchPixOrderStatus(orderId, provider = "pagbank") {
   if (!CONFIG.FREEBUSY_API_URL) {
     throw new Error("Serviço de pagamento indisponível no momento.");
   }
   const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
   let res;
   try {
-    res = await fetch(`${base}/pagbank/pix/orders/${encodeURIComponent(orderId)}`);
+    res = await fetch(`${base}/${provider === "mercadopago" ? "mercadopago" : "pagbank"}/pix/orders/${encodeURIComponent(orderId)}`);
   } catch {
     throw new Error("Não foi possível consultar o status do pagamento Pix.");
   }
