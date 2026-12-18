@@ -4388,6 +4388,7 @@ test("Pagamentos: status PAID não regride por polling fora de ordem (Pix, cart�
 const crypto90 = require("crypto");
 const { mercadoPagoPixReferenceId } = require("./index");
 const {
+  createMercadoPagoClient,
   getMercadoPagoConfig,
   mapMercadoPagoStatus,
   sanitizeMercadoPagoPixOrder,
@@ -4586,7 +4587,9 @@ test("Mercado Pago: webhook valida x-signature e reconfirma na API, sem confiar 
     await postMpOrder(baseUrl);
     const ts = "1742505638683";
     const requestId = "req-teste-90";
-    const manifest = `id:${MP_ORDER_ID};request-id:${requestId};ts:${ts};`;
+    // Manifest oficial usa data.id em minúsculas, mesmo com o ID da
+    // order em maiúsculas (ORDTST...) na URL da notificação.
+    const manifest = `id:${MP_ORDER_ID.toLowerCase()};request-id:${requestId};ts:${ts};`;
     const v1 = crypto90.createHmac("sha256", secret).update(manifest).digest("hex");
     assert.equal(verifyMercadoPagoWebhookSignature(
       { dataId: MP_ORDER_ID, requestId, signatureHeader: `ts=${ts},v1=${v1}` },
@@ -4636,4 +4639,78 @@ test("Mercado Pago: reconciliação varre WAITING e confirma PAID", async () => 
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test("Mercado Pago: paymentIntent mercadopago_pix_advance reserva e profissional vê pendente/aguardando", async () => {
+  const validated = validateAndResolveBooking(
+    validBookingPayload({ paymentIntent: "mercadopago_pix_advance" }), FIXED_NOW);
+  assert.equal(validated.ok, true);
+  assert.equal(validated.booking.paymentIntent, "mercadopago_pix_advance");
+
+  const envKeys = ["META_ACCESS_TOKEN", "META_PHONE_NUMBER_ID", "META_PROFESSIONAL_RECIPIENTS"];
+  const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+  Object.assign(process.env, {
+    META_ACCESS_TOKEN: "token-meta-teste",
+    META_PHONE_NUMBER_ID: "1534197203101565",
+    META_PROFESSIONAL_RECIPIENTS: "5521974527006",
+  });
+  let eventDescription = "";
+  const whatsappNotes = [];
+  const fetchMock = async (url, options) => {
+    const target = String(url);
+    if (target.includes("/freeBusy")) return freeBusyResponse();
+    if (target.includes("/events")) {
+      eventDescription = JSON.parse(options.body).description;
+      return { ok: true, status: 200,
+        async json() { return { id: "evt-mp-90", htmlLink: "https://example.com/event" }; } };
+    }
+    if (target.includes("graph.facebook.com")) {
+      const body = JSON.parse(options.body);
+      whatsappNotes.push(body.template.components[0].parameters[5].text);
+      return { ok: true, status: 200, async json() { return {}; } };
+    }
+    throw new Error(`URL inesperada: ${url}`);
+  };
+  try {
+    await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+      const res = await postBooking(
+        baseUrl, validBookingPayload({ paymentIntent: "mercadopago_pix_advance" }));
+      const body = await res.json();
+      assert.equal(res.status, 201);
+      assert.equal(body.paymentIntent, "mercadopago_pix_advance");
+      assert.equal(body.paymentState, "awaiting_payment");
+    });
+  } finally {
+    for (const key of envKeys) {
+      if (previousEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = previousEnv[key];
+    }
+  }
+  assert.match(eventDescription, /pagamento antecipado no Pix pendente\/aguardando confirmação/);
+  assert.match(eventDescription, /sem cancelamento automático/);
+  assert.doesNotMatch(eventDescription, /NÃO PAGO|não informado/);
+  assert.match(whatsappNotes[0], /pagamento antecipado no Pix pendente\/aguardando confirmação/);
+});
+
+test("Mercado Pago: idempotency key é a própria referência, sem prefixo duplicado", async () => {
+  let seenHeaders = null;
+  const client = createMercadoPagoClient({
+    env: {
+      MERCADOPAGO_PIX_ENABLED: "true",
+      MERCADOPAGO_ENVIRONMENT: "test",
+      MERCADOPAGO_TEST_ACCESS_TOKEN: "token-teste-mp",
+    },
+    fetchImpl: async (url, options) => {
+      seenHeaders = options.headers;
+      return { ok: true, status: 201, async json() { return mpRawOrder("mp90-abc"); } };
+    },
+  });
+  await client.createPixOrder({
+    referenceId: "mp90-abc",
+    customerEmail: "maria.teste@example.com",
+    itemName: "Volume Brasileiro",
+    amountCents: 12350,
+    expiresAt: "2026-12-18T03:35:00.000Z",
+  });
+  assert.equal(seenHeaders["X-Idempotency-Key"], "mp90-abc");
 });

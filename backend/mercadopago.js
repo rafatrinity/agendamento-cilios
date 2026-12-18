@@ -172,7 +172,7 @@ function createMercadoPagoClient(options = {}) {
       return request("/v1/orders", {
         method: "POST",
         body,
-        idempotencyKey: `mp90-${String(referenceId)}`,
+        idempotencyKey: String(referenceId), // referência já carrega o prefixo mp90-
       });
     },
   };
@@ -221,7 +221,8 @@ function sanitizeMercadoPagoPixOrder(order) {
 // Checkout Transparente): header x-signature "ts=<ts>,v1=<hmac>",
 // HMAC-SHA256 com o segredo da aplicação sobre o manifest
 // "id:<data.id>;request-id:<x-request-id>;ts:<ts>;" (pares ausentes
-// são omitidos). Comparação em tempo constante. Mesmo com assinatura
+// são omitidos; o data.id entra em minúsculas no manifest, mesmo
+// quando a URL traz o ID da order em maiúsculas, ex.: ORDTST...). Comparação em tempo constante. Mesmo com assinatura
 // válida, quem chama SEMPRE reconfirma a order na API e nunca confia
 // no payload. Sem segredo configurado, retorna false (fail-closed).
 function verifyMercadoPagoWebhookSignature({ dataId, requestId, signatureHeader }, options = {}) {
@@ -237,7 +238,7 @@ function verifyMercadoPagoWebhookSignature({ dataId, requestId, signatureHeader 
   const v1 = (parts.v1 || "").toLowerCase();
   if (!ts || !/^[0-9a-f]{64}$/.test(v1)) return false;
   const manifestParts = [];
-  if (dataId) manifestParts.push(`id:${dataId}`);
+  if (dataId) manifestParts.push(`id:${String(dataId).toLowerCase()}`);
   if (requestId) manifestParts.push(`request-id:${requestId}`);
   manifestParts.push(`ts:${ts}`);
   const manifest = `${manifestParts.join(";")};`;

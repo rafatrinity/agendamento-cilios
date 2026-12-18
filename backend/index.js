@@ -910,11 +910,24 @@ function createAppServer(options = {}) {
   const googlePayEnabled = pagbankConfigured
     && pagbankEnvironment === "sandbox"
     && String(pixEnv.PAGBANK_GOOGLE_PAY_ENABLED || "").trim().toLowerCase() === "true";
+  // Pix Mercado Pago (#90): FAIL-CLOSED. Só habilita com flag própria
+  // + ambiente explícito (test/production) + token do ambiente;
+  // produção exige ainda MERCADOPAGO_PRODUCTION_ENABLED=true e token
+  // separado (ver getMercadoPagoConfig). Funções injetadas em teste
+  // contam como config válida, como nos demais métodos. A condição
+  // efetiva (não a env crua) decide inicializar as stores Pix/cartão
+  // para a checagem de pagamento duplicado, como no Google Pay:
+  // flag ligada sem config válida não inicializa store à toa.
+  const mpEnv = options.mercadopagoEnv || process.env;
+  const mercadoPagoConfig = getMercadoPagoConfig(mpEnv);
+  const mercadoPagoPixEnabled = (mercadoPagoConfig.configured
+    || Boolean(options.mercadopagoPixCreateFn))
+    && String(mpEnv.MERCADOPAGO_PIX_ENABLED || "").trim().toLowerCase() === "true";
   let pixStore = options.pixStore || null;
   let pixStoreConfigError = null;
   if (!pixStore && (pixEnabled || reconcileConfigured || String(pixEnv.PAGBANK_CARD_TRANSPARENT_ENABLED || "").trim().toLowerCase() === "true"
     || googlePayEnabled
-    || String((options.mercadopagoEnv || process.env).MERCADOPAGO_PIX_ENABLED || "").trim().toLowerCase() === "true")) {
+    || mercadoPagoPixEnabled)) {
     try {
       pixStore = createConfiguredPixStore(pixEnv, { fetchImpl });
     } catch (err) {
@@ -942,7 +955,7 @@ function createAppServer(options = {}) {
   let cardStore = options.cardStore || null;
   let cardStoreConfigError = null;
   if (!cardStore && (cardEnabled || reconcileConfigured || googlePayEnabled
-    || String((options.mercadopagoEnv || process.env).MERCADOPAGO_PIX_ENABLED || "").trim().toLowerCase() === "true")) {
+    || mercadoPagoPixEnabled)) {
     try {
       cardStore = createConfiguredCardStore(pixEnv, { fetchImpl });
     } catch (err) {
@@ -990,16 +1003,7 @@ function createAppServer(options = {}) {
   const googlePayGetFn = options.pagbankGooglePayGetFn
     || ((orderId) => createPagBankClient({ fetchImpl, env: pixEnv }).getOrder(orderId));
   const googlePayInFlight = new Map();
-  // Pix Mercado Pago (#90): FAIL-CLOSED. Só habilita com flag própria
-  // + ambiente explícito (test/production) + token do ambiente;
-  // produção exige ainda MERCADOPAGO_PRODUCTION_ENABLED=true e token
-  // separado (ver getMercadoPagoConfig). Funções injetadas em teste
-  // contam como config válida, como nos demais métodos.
-  const mpEnv = options.mercadopagoEnv || process.env;
-  const mercadoPagoConfig = getMercadoPagoConfig(mpEnv);
-  const mercadoPagoPixEnabled = (mercadoPagoConfig.configured
-    || Boolean(options.mercadopagoPixCreateFn))
-    && String(mpEnv.MERCADOPAGO_PIX_ENABLED || "").trim().toLowerCase() === "true";
+  // mercadoPagoPixEnabled definido acima, antes das stores Pix/cartão.
   let mercadoPagoPixStore = options.mercadopagoPixStore || null;
   let mercadoPagoPixStoreConfigError = null;
   if (!mercadoPagoPixStore && (mercadoPagoPixEnabled || reconcileConfigured)) {
@@ -3147,7 +3151,7 @@ function createAppServer(options = {}) {
 Cliente: ${booking.clientName}
 WhatsApp: ${booking.clientPhone}
 Valor: ${booking.priceFormatted}
-Pagamento: ${booking.paymentIntent === "pix_advance"
+Pagamento: ${["pix_advance", "mercadopago_pix_advance"].includes(booking.paymentIntent)
                 ? `reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação com 5% de desconto; se não confirmar, valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
                 : booking.paymentIntent === "card_advance"
                   ? `reserva feita; pagamento antecipado no cartão pendente/aguardando aprovação com 5% de desconto; se não aprovar, valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
@@ -3204,7 +3208,7 @@ Uso: preparo do atendimento. Dados sensíveis e observações são restritos à 
           // httpStatus é detalhe interno do alerta (#61), fora da API.
           notifications: notifications.map(({ httpStatus, ...item }) => item),
           paymentIntent: booking.paymentIntent || null,
-          paymentState: ["pix_advance", "card_advance", "google_pay_advance"].includes(booking.paymentIntent)
+          paymentState: ["pix_advance", "mercadopago_pix_advance", "card_advance", "google_pay_advance"].includes(booking.paymentIntent)
             ? "awaiting_payment" : "pay_at_salon_full_price",
           priceFormatted: booking.priceFormatted,
         };
