@@ -140,6 +140,12 @@ function calculatePixAmountCents(priceReais) {
   return Math.round(Number(priceReais) * 100 * (100 - PIX_DISCOUNT_PERCENT) / 100);
 }
 
+// Regra de 2026-12-18: 5% de desconto só no Pix. Cartão e Google Pay
+// cobram o preço cheio do procedimento.
+function calculateFullAmountCents(priceReais) {
+  return Math.round(Number(priceReais) * 100);
+}
+
 function isValidCpf(value) {
   const digits = String(value || "").replace(/\D/g, "");
   if (!/^\d{11}$/.test(digits) || /^(\d)\1{10}$/.test(digits)) return false;
@@ -154,6 +160,14 @@ function isValidCpf(value) {
 
 function pixPaymentState(status) {
   if (status === "PAID") return "paid_discount";
+  if (["EXPIRED", "DECLINED", "CANCELED"].includes(status)) return "unpaid_full_price";
+  return "awaiting_payment";
+}
+
+// Cartão/Google Pay: preço cheio, sem desconto — PAID não é
+// "paid_discount".
+function fullPricePaymentState(status) {
+  if (status === "PAID") return "paid";
   if (["EXPIRED", "DECLINED", "CANCELED"].includes(status)) return "unpaid_full_price";
   return "awaiting_payment";
 }
@@ -212,8 +226,8 @@ function publicMercadoPagoCardOrder(record) {
     originalAmountCents: Number.isFinite(record.originalAmountCents)
       ? record.originalAmountCents
       : null,
-    discountPercent: PIX_DISCOUNT_PERCENT,
-    paymentState: pixPaymentState(record.status),
+    discountPercent: 0,
+    paymentState: fullPricePaymentState(record.status),
     brand: record.brand || null,
     paymentType: record.paymentType || null,
     lastFourDigits: record.lastFourDigits || null,
@@ -556,7 +570,7 @@ async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) 
   const paymentNote = booking.paymentIntent === "mercadopago_pix_advance"
     ? `Pagamento: reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação (5% de desconto se confirmar; se não confirmar, valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
     : booking.paymentIntent === "mercadopago_card_advance"
-      ? `Pagamento: reserva feita; pagamento antecipado no cartão pendente/aguardando confirmação (5% de desconto se confirmar; se não confirmar, valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
+      ? `Pagamento: reserva feita; pagamento antecipado no cartão pendente/aguardando confirmação (valor cheio ${booking.priceFormatted}, sem desconto; se não confirmar, paga no salão; sem cancelamento automático)`
     : booking.paymentIntent === "salon"
       ? `Pagamento: no salão, valor cheio ${booking.priceFormatted}`
       : "";
@@ -1011,7 +1025,7 @@ function createAppServer(options = {}) {
       && paymentType === (record.paymentType || null)
       && lastFourDigits === (record.lastFourDigits || null)) return record;
     if (isPaymentStatusRegression(record.status, status)) return record;
-    const paymentState = pixPaymentState(status);
+    const paymentState = fullPricePaymentState(status);
     const updated = await mercadoPagoCardStore.update(record.referenceId, {
       status,
       paymentState,
@@ -1100,15 +1114,22 @@ function createAppServer(options = {}) {
       dateIso,
       time,
     };
-    const methodLabel = String(method || "").includes("card") ? "cartão" : "Pix";
+    const methodLabel = String(method || "").includes("card") ? "cartão"
+      : String(method || "").includes("google_pay") ? "Google Pay" : "Pix";
+    const hasDiscount = methodLabel === "Pix";
     const amountFormatted = formatBRL((record.amountCents || 0) / 100);
     const originalFormatted = Number.isFinite(record.originalAmountCents)
       ? formatBRL(record.originalAmountCents / 100) : null;
-    const paidLine = `Pagamento: PAGO antecipado no ${methodLabel} com ${PIX_DISCOUNT_PERCENT}% de desconto`
-      + ` — ${amountFormatted}${originalFormatted ? ` (valor cheio ${originalFormatted})` : ""};`
-      + " não cobrar de novo no salão";
+    const paidLine = hasDiscount
+      ? `Pagamento: PAGO antecipado no Pix com ${PIX_DISCOUNT_PERCENT}% de desconto`
+        + ` — ${amountFormatted}${originalFormatted ? ` (valor cheio ${originalFormatted})` : ""};`
+        + " não cobrar de novo no salão"
+      : `Pagamento: PAGO antecipado no ${methodLabel} — ${amountFormatted} (valor cheio, sem desconto);`
+        + " não cobrar de novo no salão";
     const alreadyPaid = description.includes("Pagamento: PAGO antecipado")
-      && event.extendedProperties?.private?.paymentState === "paid_discount";
+      && ["paid_discount", "paid"].includes(
+        event.extendedProperties?.private?.paymentState
+      );
     if (!alreadyPaid) {
       const newDescription = /^Pagamento:.*$/m.test(description)
         ? description.replace(/^Pagamento:.*$/m, paidLine)
@@ -1122,7 +1143,7 @@ function createAppServer(options = {}) {
           extendedProperties: {
             private: {
               ...(event.extendedProperties?.private || {}),
-              paymentState: "paid_discount",
+              paymentState: hasDiscount ? "paid_discount" : "paid",
               paymentMethod: method,
               paidAmountCents: String(record.amountCents || ""),
             },
@@ -1143,14 +1164,17 @@ function createAppServer(options = {}) {
       }));
     }
     const apiVersion = process.env.META_API_VERSION || "v27.0";
-    const methodLabel = String(method || "").includes("card") ? "cartão" : "Pix";
+    const methodLabel = String(method || "").includes("card") ? "cartão"
+      : String(method || "").includes("google_pay") ? "Google Pay" : "Pix";
     const procName = info.procName
       || PROCEDURES_CATALOG[record.procId]?.name
       || record.procId || "procedimento";
     const lines = [
       "✅ Pagamento confirmado — Atelier Cílios",
       `${info.clientName ? `${collapseTemplateWhitespace(info.clientName)} pagou` : "Cliente pagou"}`
-        + ` antecipado no ${methodLabel} com ${PIX_DISCOUNT_PERCENT}% de desconto.`,
+        + (methodLabel === "Pix"
+          ? ` antecipado no Pix com ${PIX_DISCOUNT_PERCENT}% de desconto.`
+          : ` antecipado no ${methodLabel} pelo valor cheio (sem desconto).`),
       `Procedimento: ${collapseTemplateWhitespace(procName)}`,
       `Valor pago: ${formatBRL((record.amountCents || 0) / 100)}`,
     ];
@@ -1224,7 +1248,8 @@ function createAppServer(options = {}) {
         }
         await store.update(record.referenceId, {
           paidFollowUpClaimedAt: new Date(nowFn()).toISOString(),
-          paymentState: "paid_discount",
+          paymentState: String(method || "").includes("pix")
+            ? "paid_discount" : "paid",
           updatedAt: new Date(nowFn()).toISOString(),
         });
         let info = { clientName: null, procName: null, dateIso: null, time: null };
@@ -1583,7 +1608,7 @@ function createAppServer(options = {}) {
           const err = new Error("Reserva já tem pagamento no cartão.");
           err.status = 409;
           err.publicError = blockingCard.status === "PAID"
-            ? "Este agendamento já foi pago antecipado no cartão com desconto."
+            ? "Este agendamento já foi pago antecipado no cartão."
             : "Já existe um pagamento no cartão em andamento para este agendamento.";
           throw err;
         }
@@ -1718,7 +1743,7 @@ function createAppServer(options = {}) {
 
     // Cartão transparente Mercado Pago (#100): token de uso único do
     // Brick/MercadoPago.js; dado bruto de cartão nunca chega aqui.
-    // Mesmas regras do Pix: 5% no servidor, janela de 30 min, nunca
+    // Preço cheio no servidor (5% só no Pix), janela de 30 min, nunca
     // cancela, anti-dupla-cobrança com o Pix, teto de tentativas.
     if (req.method === "POST" && pathname === "/mercadopago/card/orders") {
       const limit = mercadoPagoCardCreateLimiter(clientIp, nowFn());
@@ -1829,13 +1854,13 @@ function createAppServer(options = {}) {
         const windowStartMs = Number.isFinite(booking.createdAtMs) ? booking.createdAtMs : now;
         const expiresAtMs = windowStartMs + PIX_PAYMENT_WINDOW_MS;
         if (now >= expiresAtMs) {
-          const err = new Error("Janela de pagamento com desconto expirada.");
+          const err = new Error("Janela de pagamento antecipado expirada.");
           err.status = 410;
-          err.publicError = "A janela de 30 minutos para pagar com desconto expirou. Sua reserva segue válida para pagamento normal no salão.";
+          err.publicError = "A janela de 30 minutos para pagar antecipado expirou. Sua reserva segue válida para pagamento normal no salão.";
           throw err;
         }
         const snapshotPrice = Number(booking.price) > 0 ? Number(booking.price) : proc.price;
-        const amountCents = calculatePixAmountCents(snapshotPrice);
+        const amountCents = calculateFullAmountCents(snapshotPrice);
         const expiresAt = new Date(expiresAtMs).toISOString();
         const referenceId = mercadoPagoCardReferenceId(bookingEventId, attempt);
         const created = await mercadoPagoCardCreateFn({
@@ -1861,8 +1886,8 @@ function createAppServer(options = {}) {
           status: sanitized.status || "WAITING",
           amountCents,
           originalAmountCents: Math.round(snapshotPrice * 100),
-          discountPercent: PIX_DISCOUNT_PERCENT,
-          paymentState: pixPaymentState(sanitized.status || "WAITING"),
+          discountPercent: 0,
+          paymentState: fullPricePaymentState(sanitized.status || "WAITING"),
           brand: sanitized.brand || paymentMethodId,
           paymentType: sanitized.paymentType || paymentType,
           lastFourDigits: sanitized.lastFourDigits || "",
@@ -2229,7 +2254,7 @@ Valor: ${booking.priceFormatted}
 Pagamento: ${booking.paymentIntent === "mercadopago_pix_advance"
                 ? `reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação com 5% de desconto; se não confirmar, valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
                 : booking.paymentIntent === "mercadopago_card_advance"
-                  ? `reserva feita; pagamento antecipado no cartão pendente/aguardando confirmação com 5% de desconto; se não confirmar, valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
+                  ? `reserva feita; pagamento antecipado no cartão pendente/aguardando confirmação pelo valor cheio ${booking.priceFormatted} (sem desconto; desconto de 5% só no Pix); se não confirmar, paga no salão, sem cancelamento automático (conversar no WhatsApp)`
                 : booking.paymentIntent === "salon"
                   ? `no salão, valor cheio ${booking.priceFormatted}`
                   : "não informado"}
@@ -2337,6 +2362,8 @@ module.exports = {
   PIX_PAYMENT_WINDOW_MS,
   PROCEDURES_CATALOG,
   calculatePixAmountCents,
+  calculateFullAmountCents,
+  fullPricePaymentState,
   createAppServer,
   createCalendarScheduleBlocks,
   isValidCpf,

@@ -667,6 +667,11 @@ test("Cartão Mercado Pago: Brick tokeniza no navegador, 1x, sem dado bruto", as
   assert.match(mainSource, /maxInstallments: 1/);
   assert.match(mainSource, /cardToken: formData\?\.token/);
   assert.match(mainSource, /mercadopago_card_advance/);
+  // Cartão é preço cheio: desconto de 5% só no Pix.
+  assert.match(indexSource, /id="cardSheetTitle">Pagar antecipado no cartão</);
+  assert.doesNotMatch(indexSource, /Cartão com 5% de desconto/);
+  assert.doesNotMatch(mainSource, /Pagar no cartão com desconto|cartão confirmado com desconto/);
+  assert.match(mainSource, /Pagar antecipado no cartão · \$\{formatBRL\(proc\.price\)\}/);
   assert.match(mainSource, /Fechar o sheet não cancela agendamento nem pagamento/);
   assert.doesNotMatch(mainSource, /cardNumber|securityCode|expirationDate/);
 });
