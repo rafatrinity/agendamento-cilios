@@ -3295,3 +3295,318 @@ test("Mercado Pago: idempotency key é a própria referência, sem prefixo dupli
     "PT30M"
   );
 });
+
+// --- Cartão Mercado Pago (#100) ---------------------------------------------
+const { mercadoPagoCardReferenceId: cardReferenceId } = require("./index");
+const { sanitizeMercadoPagoCardOrder } = require("./mercadopago");
+const { createConfiguredMercadoPagoCardStore } = require("./pix-store");
+
+const CARD_ORDER_ID = "ORDTST99999999888847776666555555555555";
+const CARD_PAYLOAD = {
+  bookingEventId: "evento-calendario-100",
+  procId: "volume-brasileiro",
+  clientName: "Maria Silva",
+  clientEmail: "maria.teste@example.com",
+  clientTaxId: "529.982.247-25",
+  cardToken: "token-cartao-teste-123",
+  paymentMethodId: "visa",
+  paymentType: "credit_card",
+  amountCents: 1, // ignorado: valor vem do servidor
+};
+
+function cardRawOrder(referenceId, status = "PAID", orderId = CARD_ORDER_ID) {
+  const mapped = {
+    PAID: ["processed", "accredited"],
+    DECLINED: ["failed", "rejected_by_issuer"],
+    IN_ANALYSIS: ["processing", "pending_review_manual"],
+    WAITING: ["created", "created"],
+    EXPIRED: ["canceled", "expired"],
+  }[status] || ["processed", "accredited"];
+  return {
+    id: orderId,
+    type: "online",
+    status: mapped[0],
+    status_detail: mapped[1],
+    total_amount: "123.50",
+    external_reference: referenceId,
+    payer: { email: "maria.teste@example.com", identification: { type: "CPF", number: "52998224725" } },
+    transactions: {
+      payments: [{
+        id: "PAYTST99999999888847776666555555555555",
+        status: mapped[0],
+        status_detail: mapped[1],
+        amount: "123.50",
+        payment_method: {
+          id: "visa", type: "credit_card",
+          token: "token-ecoado-nunca-expor", installments: 1,
+        },
+      }],
+    },
+  };
+}
+
+function cardServerOptions(overrides = {}) {
+  const cardStore = overrides.mercadopagoCardStore || createMemoryPixStore();
+  const pixStore = overrides.mercadopagoPixStore || createMemoryPixStore();
+  return {
+    mercadopagoEnv: {
+      MERCADOPAGO_PIX_ENABLED: "true",
+      MERCADOPAGO_CARD_ENABLED: "true",
+      MERCADOPAGO_ENVIRONMENT: "test",
+      MERCADOPAGO_TEST_ACCESS_TOKEN: "token-de-teste",
+    },
+    paidFollowUpFn: async () => {},
+    pixBookingVerifyFn: async () => ({ procId: "volume-brasileiro", createdAtMs: FIXED_NOW }),
+    mercadopagoPixCreateFn: async (payload) => pixRawOrder(payload.referenceId),
+    mercadopagoPixGetFn: async () => pixRawOrder(pixReferenceId(CARD_PAYLOAD.bookingEventId), "PAID"),
+    mercadopagoCardCreateFn: async (payload) => cardRawOrder(payload.referenceId),
+    mercadopagoCardGetFn: async () => cardRawOrder(cardReferenceId(CARD_PAYLOAD.bookingEventId, 1), "PAID"),
+    ...overrides,
+    mercadopagoCardStore: cardStore,
+    mercadopagoPixStore: pixStore,
+  };
+}
+
+async function postCardOrder(baseUrl, payload = CARD_PAYLOAD) {
+  const res = await fetch(`${baseUrl}/mercadopago/card/orders`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+test("Cartão MP: flag desligada responde 403 e não cobra", async () => {
+  let calls = 0;
+  const options = cardServerOptions({
+    mercadopagoCardCreateFn: async () => { calls += 1; },
+  });
+  options.mercadopagoEnv = { ...options.mercadopagoEnv, MERCADOPAGO_CARD_ENABLED: "false" };
+  await withServer(options, async (baseUrl) => {
+    const { status } = await postCardOrder(baseUrl);
+    assert.equal(status, 403);
+    assert.equal(calls, 0);
+  });
+});
+
+test("Cartão MP: aprovação cobra 5% off do servidor, sem token/CPF persistidos", async () => {
+  let seen = null;
+  const options = cardServerOptions({
+    mercadopagoCardCreateFn: async (payload) => {
+      seen = payload;
+      return cardRawOrder(payload.referenceId, "PAID");
+    },
+  });
+  await withServer(options, async (baseUrl) => {
+    const { status, body } = await postCardOrder(baseUrl);
+    assert.equal(status, 201);
+    assert.equal(body.order.status, "PAID");
+    assert.equal(body.order.amountCents, 12350);
+    assert.equal(body.order.brand, "visa");
+    assert.equal(JSON.stringify(body).includes("token"), false);
+    assert.equal(seen.amountCents, 12350);
+    assert.equal(seen.referenceId, cardReferenceId(CARD_PAYLOAD.bookingEventId, 1));
+    const stored = await options.mercadopagoCardStore.getByReference(seen.referenceId);
+    assert.equal(stored.status, "PAID");
+    assert.equal(JSON.stringify(stored).includes("52998224725"), false);
+    assert.equal(JSON.stringify(stored).includes("token-cartao"), false);
+    assert.equal(JSON.stringify(stored).includes("maria.teste"), false);
+  });
+});
+
+test("Cartão MP: recusa permite nova tentativa com referência nova, até o teto", async () => {
+  const refs = [];
+  const options = cardServerOptions({
+    mercadopagoCardCreateFn: async (payload) => {
+      refs.push(payload.referenceId);
+      return cardRawOrder(payload.referenceId, "DECLINED",
+        `ORDTST${String(refs.length).padStart(28, "0")}`);
+    },
+  });
+  await withServer(options, async (baseUrl) => {
+    for (let i = 1; i <= 5; i += 1) {
+      const { status, body } = await postCardOrder(baseUrl);
+      assert.equal(status, 201);
+      assert.equal(body.order.status, "DECLINED");
+      assert.equal(body.order.attempt, i);
+    }
+    const sixth = await postCardOrder(baseUrl);
+    assert.equal(sixth.status, 409);
+    assert.equal(new Set(refs).size, 5);
+  });
+});
+
+test("Cartão MP: em análise não vira PAID e polling confirma depois", async () => {
+  const options = cardServerOptions({
+    mercadopagoCardCreateFn: async (payload) => cardRawOrder(payload.referenceId, "IN_ANALYSIS"),
+    mercadopagoCardGetFn: async () => cardRawOrder(cardReferenceId(CARD_PAYLOAD.bookingEventId, 1), "PAID"),
+  });
+  await withServer(options, async (baseUrl) => {
+    const created = await postCardOrder(baseUrl);
+    assert.equal(created.body.order.status, "IN_ANALYSIS");
+    const res = await fetch(`${baseUrl}/mercadopago/card/orders/${CARD_ORDER_ID}`);
+    const body = await res.json();
+    assert.equal(body.order.status, "PAID");
+  });
+});
+
+test("Cartão MP: anti-dupla-cobrança com Pix pago e vice-versa", async () => {
+  const options = cardServerOptions();
+  await options.mercadopagoPixStore.create({
+    referenceId: pixReferenceId(CARD_PAYLOAD.bookingEventId),
+    bookingEventId: CARD_PAYLOAD.bookingEventId,
+    orderId: PIX_ORDER_ID, status: "PAID", amountCents: 12350,
+    createdAt: new Date(FIXED_NOW).toISOString(),
+  });
+  await withServer(options, async (baseUrl) => {
+    const { status } = await postCardOrder(baseUrl);
+    assert.equal(status, 409);
+  });
+
+  const options2 = cardServerOptions();
+  await options2.mercadopagoCardStore.create({
+    referenceId: cardReferenceId(PIX_PAYLOAD.bookingEventId, 1),
+    bookingEventId: PIX_PAYLOAD.bookingEventId,
+    orderId: CARD_ORDER_ID, status: "PAID", amountCents: 12350,
+    createdAt: new Date(FIXED_NOW).toISOString(),
+  });
+  await withServer(options2, async (baseUrl) => {
+    const { status } = await postPixOrder(baseUrl);
+    assert.equal(status, 409);
+  });
+});
+
+test("Cartão MP: janela expirada responde 410 sem cobrar", async () => {
+  let calls = 0;
+  const options = cardServerOptions({
+    pixBookingVerifyFn: async () => ({
+      procId: "volume-brasileiro", createdAtMs: FIXED_NOW - 31 * 60_000,
+    }),
+    mercadopagoCardCreateFn: async () => { calls += 1; },
+  });
+  await withServer(options, async (baseUrl) => {
+    const { status } = await postCardOrder(baseUrl);
+    assert.equal(status, 410);
+    assert.equal(calls, 0);
+  });
+});
+
+test("Cartão MP: webhook reconfirma na API e duplicado não repete follow-up", async () => {
+  let followUps = 0;
+  const options = cardServerOptions({
+    paidFollowUpFn: async () => { followUps += 1; },
+    mercadopagoCardCreateFn: async (payload) => cardRawOrder(payload.referenceId, "IN_ANALYSIS"),
+    mercadopagoCardGetFn: async () => cardRawOrder(cardReferenceId(CARD_PAYLOAD.bookingEventId, 1), "PAID"),
+  });
+  await withServer(options, async (baseUrl) => {
+    await postCardOrder(baseUrl);
+    for (let i = 0; i < 2; i += 1) {
+      const res = await fetch(`${baseUrl}/mercadopago/webhook?data.id=${CARD_ORDER_ID}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "order", action: "order.processed", data: { id: CARD_ORDER_ID } }),
+      });
+      assert.equal(res.status, 200);
+    }
+    const stored = await options.mercadopagoCardStore.getByOrderId(CARD_ORDER_ID);
+    assert.equal(stored.status, "PAID");
+    assert.equal(followUps, 1);
+  });
+});
+
+test("Cartão MP: reconciliação confirma IN_ANALYSIS pendente", async () => {
+  const options = cardServerOptions({
+    mercadopagoCardCreateFn: async (payload) => cardRawOrder(payload.referenceId, "IN_ANALYSIS"),
+    mercadopagoCardGetFn: async () => cardRawOrder(cardReferenceId(CARD_PAYLOAD.bookingEventId, 1), "PAID"),
+  });
+  const server = createAppServer({ auth: makeAuthMock(), nowFn: () => FIXED_NOW, ...options });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = server.address();
+    await postCardOrder(`http://127.0.0.1:${port}`);
+    const counts = await server.reconcilePendingPayments();
+    assert.equal(counts.mercadoPagoCard.paid, 1);
+    const stored = await options.mercadopagoCardStore.getByOrderId(CARD_ORDER_ID);
+    assert.equal(stored.status, "PAID");
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("Cartão MP: cliente monta payload Orders 1x com idempotency da tentativa", async () => {
+  let seenHeaders = null;
+  let seenBody = null;
+  const client = createMercadoPagoClient({
+    env: {
+      MERCADOPAGO_CARD_ENABLED: "true",
+      MERCADOPAGO_ENVIRONMENT: "test",
+      MERCADOPAGO_TEST_ACCESS_TOKEN: "token-de-teste",
+    },
+    flagEnvName: "MERCADOPAGO_CARD_ENABLED",
+    fetchImpl: async (url, options) => {
+      seenHeaders = options.headers;
+      seenBody = JSON.parse(options.body);
+      return { ok: true, status: 201, async json() { return cardRawOrder("mp100-abc-1"); } };
+    },
+  });
+  await client.createCardOrder({
+    referenceId: "mp100-abc-1",
+    customerEmail: "maria.teste@example.com",
+    customerTaxId: "529.982.247-25",
+    itemName: "Volume Brasileiro",
+    amountCents: 12350,
+    cardToken: "token-cartao-teste-123",
+    paymentMethodId: "visa",
+    paymentType: "credit_card",
+  });
+  assert.equal(seenHeaders["X-Idempotency-Key"], "mp100-abc-1");
+  assert.equal(seenBody.total_amount, "123.50");
+  assert.deepEqual(seenBody.transactions.payments[0].payment_method, {
+    id: "visa", type: "credit_card", token: "token-cartao-teste-123", installments: 1,
+  });
+  assert.deepEqual(seenBody.payer.identification, { type: "CPF", number: "52998224725" });
+  assert.equal(mapMercadoPagoStatus("processing", "pending_review_manual"), "IN_ANALYSIS");
+  assert.equal(mapMercadoPagoStatus("desconhecido", "novo"), "WAITING");
+  const sanitized = sanitizeMercadoPagoCardOrder(cardRawOrder("mp100-abc-1"));
+  assert.equal(JSON.stringify(sanitized).includes("token"), false);
+  assert.equal(createConfiguredMercadoPagoCardStore({ MERCADOPAGO_CARD_PAYMENT_STORE: "memory" }), null);
+  assert.equal(
+    createConfiguredMercadoPagoCardStore({
+      MERCADOPAGO_CARD_PAYMENT_STORE: "firestore",
+      FIRESTORE_PROJECT_ID: "beauty-amanda-souza",
+      MERCADOPAGO_ENVIRONMENT: "production",
+    }).collection,
+    "mercadopago_card_orders_production"
+  );
+});
+
+test("Pix MP: store configurada por env inicializa sem injeção (regressão import)", async () => {
+  // Sem mercadopagoPixStore injetada: a store Firestore configurada
+  // por env precisa ser criada pelo servidor (fetch mockado).
+  const firestoreCalls = [];
+  const options = pixServerOptions({
+    fetchImpl: async (url, opts = {}) => {
+      firestoreCalls.push({ url, method: opts.method || "GET" });
+      if ((opts.method || "GET") === "GET") {
+        return { ok: false, status: 404, async json() { return {}; } };
+      }
+      return { ok: true, status: 200, async json() { return {}; } };
+    },
+  });
+  delete options.mercadopagoPixStore;
+  delete options.pixStore;
+  options.mercadopagoEnv = {
+    ...options.mercadopagoEnv,
+    MERCADOPAGO_PIX_PAYMENT_STORE: "firestore",
+    FIRESTORE_PROJECT_ID: "beauty-amanda-souza",
+  };
+  // tokenFn via fetch mock não cobre google-auth; a store usa
+  // GoogleAuth real sem credencial neste ambiente, então o endpoint
+  // pode falhar na chamada Firestore — o que importa é NÃO ser o
+  // 503 de store ausente/mal configurada por import faltando.
+  await withServer(options, async (baseUrl) => {
+    const { status, body } = await postPixOrder(baseUrl);
+    assert.notEqual(body.error, "Pagamento Pix indisponível no momento. Sua reserva segue válida para pagamento no salão.");
+    assert.ok([201, 502].includes(status));
+  });
+});

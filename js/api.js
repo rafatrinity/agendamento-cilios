@@ -133,6 +133,49 @@ export async function fetchPixOrderStatus(orderId) {
   return data.order;
 }
 
+// Cartão transparente Mercado Pago (#100): o frontend envia só o
+// token de uso único do Brick; dado bruto de cartão nunca passa
+// por aqui nem pelo backend.
+export async function createCardOrder(payload) {
+  if (!CONFIG.FREEBUSY_API_URL) {
+    throw new Error("Serviço de pagamento indisponível no momento.");
+  }
+  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
+  let res;
+  try {
+    res = await fetch(`${base}/mercadopago/card/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error("Não foi possível conectar ao serviço de pagamento. Sua reserva segue válida.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.ok || !data?.order) {
+    throw new Error(data?.error || "Não foi possível processar o cartão no momento.");
+  }
+  return data.order;
+}
+
+export async function fetchCardOrderStatus(orderId) {
+  if (!CONFIG.FREEBUSY_API_URL) {
+    throw new Error("Serviço de pagamento indisponível no momento.");
+  }
+  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
+  let res;
+  try {
+    res = await fetch(`${base}/mercadopago/card/orders/${encodeURIComponent(orderId)}`);
+  } catch {
+    throw new Error("Não foi possível consultar o status do pagamento no cartão.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.ok || !data?.order) {
+    throw new Error(data?.error || "Não foi possível consultar o status do cartão.");
+  }
+  return data.order;
+}
+
 // Catálogo dinâmico (#67): preço/promoção/disponibilidade vêm do backend
 // (Firestore). Falha de rede ou payload inválido retorna null e a página
 // segue com o catálogo estático embutido, sem quebrar o agendamento.

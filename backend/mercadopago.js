@@ -2,10 +2,10 @@
 
 const crypto = require("crypto");
 
-// Cliente Mercado Pago (issue #90): Pix transparente via Checkout
-// Transparente / API de Orders, único provedor de pagamento do
-// projeto. Fail-closed por padrão: só habilita com
-// MERCADOPAGO_PIX_ENABLED=true E
+// Cliente Mercado Pago: Pix (#90) e cartão transparente (#100) via
+// Checkout Transparente / API de Orders, único provedor de pagamento
+// do projeto. Fail-closed por padrão: só habilita com a flag do
+// método (MERCADOPAGO_PIX_ENABLED / MERCADOPAGO_CARD_ENABLED) E
 // MERCADOPAGO_ENVIRONMENT explicitamente "test" ou "production" E o
 // Access Token do ambiente correspondente. Produção exige ainda
 // MERCADOPAGO_PRODUCTION_ENABLED=true e token de produção separado,
@@ -26,9 +26,9 @@ const MERCADOPAGO_BASE_URL = "https://api.mercadopago.com";
 const MERCADOPAGO_ORDER_ID_PATTERN = /^ORD[A-Z0-9]{10,60}$/;
 const DEFAULT_TIMEOUT_MS = 8_000;
 
-function getMercadoPagoConfig(env = process.env) {
+function getMercadoPagoConfig(env = process.env, flagEnvName = "MERCADOPAGO_PIX_ENABLED") {
   const environment = String(env.MERCADOPAGO_ENVIRONMENT || "").trim().toLowerCase();
-  const flagEnabled = String(env.MERCADOPAGO_PIX_ENABLED || "").trim().toLowerCase() === "true";
+  const flagEnabled = String(env[flagEnvName] || "").trim().toLowerCase() === "true";
   if (!flagEnabled) {
     return { configured: false, environment: environment || null, accessToken: "", reason: "flag_disabled" };
   }
@@ -82,7 +82,12 @@ function mapMercadoPagoStatus(status, statusDetail) {
     || d === "partially_refunded" || s === "refunded") return "PAID";
   if (d === "expired") return "EXPIRED";
   if (s === "canceled" || s === "cancelled") return "CANCELED";
-  if (s === "failed") return "DECLINED";
+  if (s === "failed" || s === "rejected") return "DECLINED";
+  // Cartão em análise (#100): processing/pending_review_manual ou
+  // in_process. Nunca vira PAID sem processed/accredited.
+  if (s === "processing" || s === "in_process"
+    || d === "pending_review_manual" || d === "pending_contingency"
+    || d === "pending_challenge") return "IN_ANALYSIS";
   return "WAITING";
 }
 
@@ -92,7 +97,8 @@ function amountString(amountCents) {
 
 function createMercadoPagoClient(options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
-  const config = options.config || getMercadoPagoConfig(options.env || process.env);
+  const config = options.config
+    || getMercadoPagoConfig(options.env || process.env, options.flagEnvName);
   const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : DEFAULT_TIMEOUT_MS;
   if (!config.configured || !config.accessToken) {
     throw new Error("Mercado Pago não configurado para o ambiente informado.");
@@ -181,6 +187,53 @@ function createMercadoPagoClient(options = {}) {
         idempotencyKey: String(referenceId), // referência já carrega o prefixo mp90-
       });
     },
+
+    // Cobrança de cartão transparente (#100): o token nasce no
+    // navegador (MercadoPago.js/Brick) e é de uso único; número,
+    // validade e CVV nunca chegam aqui. À vista (installments: 1)
+    // até decisão de parcelamento (#43/#50). Referência por
+    // tentativa (mp100-...-<n>) é a chave de idempotência: retry de
+    // rede da mesma tentativa não duplica; recusa gera tentativa
+    // nova com referência nova e token novo.
+    async createCardOrder({
+      referenceId,
+      customerEmail,
+      customerTaxId,
+      itemName,
+      amountCents,
+      cardToken,
+      paymentMethodId,
+      paymentType,
+    }) {
+      const amount = amountString(amountCents);
+      const payer = { email: String(customerEmail) };
+      const taxId = String(customerTaxId || "").replace(/\D/g, "");
+      if (taxId) payer.identification = { type: "CPF", number: taxId };
+      const body = {
+        type: "online",
+        processing_mode: "automatic",
+        total_amount: amount,
+        external_reference: String(referenceId),
+        description: String(itemName),
+        payer,
+        transactions: {
+          payments: [{
+            amount,
+            payment_method: {
+              id: String(paymentMethodId),
+              type: String(paymentType),
+              token: String(cardToken),
+              installments: 1,
+            },
+          }],
+        },
+      };
+      return request("/v1/orders", {
+        method: "POST",
+        body,
+        idempotencyKey: String(referenceId),
+      });
+    },
   };
 }
 
@@ -220,6 +273,46 @@ function sanitizeMercadoPagoPixOrder(order) {
     expiresAt: payment && payment.date_of_expiration
       ? String(payment.date_of_expiration)
       : null,
+  };
+}
+
+// Sanitiza a order de cartão (#100): status interno, valor, bandeira
+// e tipo. O token do cartão que a API ecoa em payment_method NUNCA é
+// propagado, nem pagador/identificação. Últimos dígitos só se a API
+// devolver em campo próprio de cartão (nunca derivados de token).
+function sanitizeMercadoPagoCardOrder(order) {
+  if (!order || typeof order !== "object") return null;
+  const payments = order.transactions && Array.isArray(order.transactions.payments)
+    ? order.transactions.payments
+    : [];
+  const payment = payments.length > 0 && payments[0] && typeof payments[0] === "object"
+    ? payments[0]
+    : null;
+  const method = payment && payment.payment_method && typeof payment.payment_method === "object"
+    ? payment.payment_method
+    : null;
+  const card = payment && payment.card && typeof payment.card === "object"
+    ? payment.card
+    : null;
+  const totalAmount = Number(order.total_amount);
+  const paymentAmount = payment ? Number(payment.amount) : NaN;
+  const amountCents = Number.isFinite(paymentAmount)
+    ? Math.round(paymentAmount * 100)
+    : (Number.isFinite(totalAmount) ? Math.round(totalAmount * 100) : null);
+  const lastFour = card && /^\d{4}$/.test(String(card.last_four_digits || ""))
+    ? String(card.last_four_digits)
+    : null;
+  return {
+    orderId: order.id ? String(order.id) : null,
+    referenceId: order.external_reference ? String(order.external_reference) : null,
+    status: mapMercadoPagoStatus(
+      (payment && payment.status) || order.status,
+      (payment && payment.status_detail) || order.status_detail
+    ),
+    amountCents,
+    brand: method && method.id ? String(method.id) : null,
+    paymentType: method && method.type ? String(method.type) : null,
+    lastFourDigits: lastFour,
   };
 }
 
@@ -273,6 +366,7 @@ module.exports = {
   createMercadoPagoClient,
   getMercadoPagoConfig,
   mapMercadoPagoStatus,
+  sanitizeMercadoPagoCardOrder,
   sanitizeMercadoPagoPixOrder,
   summarizeMercadoPagoWebhook,
   verifyMercadoPagoWebhookSignature,

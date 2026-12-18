@@ -14,6 +14,7 @@ bloqueios pelo **WhatsApp** (Cloud API).
 | --- | --- |
 | Agendamento | Em produção: disponibilidade real, reserva no Google Calendar, notificação WhatsApp à profissional |
 | Pix Mercado Pago (#90) | **Ativo e testado na página em produção**: Checkout Transparente/API de Orders, 5% de desconto no pagamento antecipado, janela de 30 minutos, flags do frontend e do backend ligadas |
+| Cartão Mercado Pago (#100) | Implementado **flag desligada** (frontend e backend, Public Key vazia): Brick tokeniza no navegador, crédito/débito à vista; sandbox e produção pendentes de configuração/autorização |
 | Catálogo e comandos WhatsApp | Em produção: catálogo no Firestore; Amanda altera preços/disponibilidade e bloqueia horários pelo WhatsApp, sempre com confirmação "sim" |
 
 A tag `v1.0.0` marca esta entrada oficial em produção e é criada após os
@@ -61,7 +62,7 @@ sempre reconfirma o pedido na API.
 | `images/` | Fotos dos procedimentos (JPG original + WebP responsivo) |
 | `backend/index.js` | Servidor HTTP: `/freebusy`, `/book`, `/catalog`, pagamentos, webhooks, notificações, reconciliação |
 | `backend/catalog.js` | Catálogo dinâmico no Firestore (seed, cache, fallback estático) |
-| `backend/mercadopago.js` | Cliente Mercado Pago: Orders/Pix (#90) e assinatura `x-signature` do webhook |
+| `backend/mercadopago.js` | Cliente Mercado Pago: Orders Pix (#90) e cartão (#100), assinatura `x-signature` do webhook |
 | `backend/pix-store.js` | Persistência durável dos pedidos de pagamento no Firestore |
 | `backend/whatsapp-webhook.js`, `backend/whatsapp-commands.js` | Webhook de entrada (#68) e comandos da profissional (#69/#70/#77) |
 | `backend/alerts.js` | Alertas de falha silenciosa (#61) |
@@ -133,7 +134,8 @@ em `js/data.js` (`CONFIG`):
 | `STUDIO_NAME`, `STUDIO_ADDRESS` | Nome e endereço exibidos na página |
 | `BOOKING_WINDOW_DAYS` | Janela máxima de agendamento em dias corridos (30) |
 | `MIN_BOOKING_LEAD_MINUTES` | Antecedência mínima em minutos (60) |
-| `MERCADOPAGO_PIX_ENABLED` | Pix transparente Mercado Pago na página (#90), único meio antecipado; **`true` em produção** |
+| `MERCADOPAGO_PIX_ENABLED` | Pix transparente Mercado Pago na página (#90); **`true` em produção** |
+| `MERCADOPAGO_CARD_ENABLED` / `MERCADOPAGO_PUBLIC_KEY` | Cartão transparente Mercado Pago (#100); flag `false` e Public Key vazia por padrão (fail-closed, nenhum botão/SDK) |
 | `PIX_DISCOUNT_PERCENT` / `PIX_PAYMENT_WINDOW_MINUTES` | Desconto do pagamento antecipado (5%) e janela de pagamento em minutos (30); o valor cobrado é sempre calculado no servidor |
 
 ## Variáveis de ambiente do backend
@@ -168,6 +170,7 @@ o único provedor de pagamento do projeto.
 | `META_WEBHOOK_AUTHORIZED_NUMBERS` | Números que podem comandar pelo WhatsApp, separados por vírgula (só dígitos, com DDI); aceita a forma brasileira com ou sem o 9º dígito | sem padrão (obrigatória para o webhook responder; sem ela vale `META_PROFESSIONAL_RECIPIENTS`, e sem as duas ninguém é autorizado) |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Caminho do JSON da conta de serviço (só local; no Cloud Run usa a conta anexada) | sem padrão |
 | `MERCADOPAGO_PIX_ENABLED` | Habilita os endpoints de Pix Mercado Pago (#90); fail-closed sem ambiente/token | `false` |
+| `MERCADOPAGO_CARD_ENABLED` | Habilita os endpoints de cartão Mercado Pago (#100); fail-closed sem ambiente/token/store | `false` |
 | `MERCADOPAGO_ENVIRONMENT` | Ambiente Mercado Pago: `test` ou `production` (obrigatório e explícito) | sem padrão |
 | `MERCADOPAGO_TEST_ACCESS_TOKEN` | Access Token de teste da aplicação Checkout Transparente (Secret Manager) | sem padrão |
 | `MERCADOPAGO_PRODUCTION_ENABLED` | Habilita produção Mercado Pago, junto com token de produção separado | `false` |
@@ -175,6 +178,8 @@ o único provedor de pagamento do projeto.
 | `MERCADOPAGO_WEBHOOK_SECRET` | Segredo de assinatura dos webhooks da aplicação (valida `x-signature`); guarde no Secret Manager. **Em produção está temporariamente sem segredo** (diagnóstico pendente) | sem padrão (sem ele, o webhook só reconfirma na API e nunca confia no payload) |
 | `MERCADOPAGO_PIX_PAYMENT_STORE` | Persistência durável dos pedidos Pix Mercado Pago; use `firestore` | sem padrão (Pix retorna 503) |
 | `FIRESTORE_MERCADOPAGO_PIX_COLLECTION` | Coleção dos pedidos Pix Mercado Pago | `mercadopago_pix_orders` (teste) / `mercadopago_pix_orders_production` |
+| `MERCADOPAGO_CARD_PAYMENT_STORE` | Persistência durável dos pedidos de cartão Mercado Pago; use `firestore` | sem padrão (cartão retorna 503) |
+| `FIRESTORE_MERCADOPAGO_CARD_COLLECTION` | Coleção dos pedidos de cartão Mercado Pago | `mercadopago_card_orders` (teste) / `mercadopago_card_orders_production` |
 | `FIRESTORE_PROJECT_ID` | Projeto do Firestore — **obrigatória e explícita** com `MERCADOPAGO_PIX_PAYMENT_STORE=firestore` (o Cloud Run não injeta `GOOGLE_CLOUD_PROJECT` automaticamente; sem ela o Pix responde 503) | sem padrão |
 | `CATALOG_STORE` | Catálogo dinâmico (#67): com `FIRESTORE_PROJECT_ID` definido, preços/promoção/disponibilidade vêm da coleção `catalog` do Firestore (seed automático do catálogo atual, cache de 30s, fallback estático se o Firestore cair); use `off`/`static` para desligar | ligado com projeto |
 | `FIRESTORE_CATALOG_COLLECTION` | Coleção do catálogo dinâmico | `catalog` |
@@ -219,6 +224,29 @@ WhatsApp. Pendência conhecida: a validação de assinatura
 (`MERCADOPAGO_WEBHOOK_SECRET` vazio, diagnóstico pendente) — nesse
 estado o webhook não confia em nada do payload e só usa a notificação
 como gatilho para reconfirmar o pedido na API.
+
+### Cartão Mercado Pago (issue #100) — flag desligada
+
+Crédito/débito transparente na própria página via Checkout
+Transparente/API de Orders, **desligado por padrão** nos dois lados
+(`MERCADOPAGO_CARD_ENABLED` no frontend e no backend, Public Key
+vazia no frontend = nenhum botão e nenhum SDK carregado). O Card
+Payment Brick oficial tokeniza o cartão no navegador (campos PCI do
+SDK): número, validade e CVV nunca chegam ao nosso backend, que
+recebe só o token de uso único e cria a order com
+`payment_method {id: bandeira, type: credit_card|debit_card, token,
+installments: 1}` — à vista até decisão de parcelamento (#43/#50).
+Mesmas regras do Pix: 5% de desconto calculado no servidor, janela
+de 30 minutos, reserva confirmada ao clicar em pagar antecipado,
+nunca cancela automaticamente, anti-dupla-cobrança com o Pix, teto
+de 5 tentativas após recusa (referência nova por tentativa),
+confirmação por webhook reconfirmado na API + polling + reconciliação
+(inclusive estado em análise), segunda mensagem WhatsApp e Calendar
+PAGO na confirmação. E-mail/CPF só em memória da página e na chamada
+ao Mercado Pago; nunca persistidos/logados. Para ativar: configurar
+Public Key (teste, depois produção), `MERCADOPAGO_CARD_PAYMENT_STORE=firestore`,
+testar no sandbox com cartões de teste e só então, com autorização
+explícita, teste real mínimo em produção.
 
 ### Notificação à profissional por WhatsApp
 

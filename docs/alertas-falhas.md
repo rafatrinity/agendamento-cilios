@@ -8,6 +8,7 @@
 | Criação de evento no Calendar (`POST /book`) | API do Google 5xx/403 | Não — cliente via erro | Alerta `calendar_create_failed` (conflito 409/412 não alerta) |
 | Consulta freeBusy | API do Google 5xx/403 | Não — site mostrava erro | Retry curto (leitura idempotente) + alerta `calendar_freebusy_failed` |
 | Webhook Mercado Pago (reconfirmar pedido / atualizar registro Pix) | API Mercado Pago fora, Firestore fora | Parcial — Pix pago podia não refletir | Alerta `mercadopago_webhook_failed`; reentrega do Mercado Pago + reconfirmação na API já são o retry natural |
+| Criação de cobrança de cartão | Mercado Pago 5xx | Não — cliente via mensagem e reserva seguia válida | Alerta `mercadopago_card_create_failed` só em erro de servidor |
 | Criação de cobrança Pix | Mercado Pago 5xx | Não — cliente via mensagem e reserva seguia válida | Alerta `mercadopago_pix_create_failed` só em erro de servidor |
 | Erro interno no `/book` | bug/exceção | Não | Alerta `booking_internal_error` |
 | Catálogo dinâmico indisponível | Firestore fora | Degrada para fallback estático com log | Sem alerta WhatsApp (site continua vendendo); log existente basta nesta escala |
