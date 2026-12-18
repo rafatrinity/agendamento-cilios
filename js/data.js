@@ -8,6 +8,12 @@ export const CONFIG = {
   // antecipado. Só funciona junto com MERCADOPAGO_PIX_ENABLED=true,
   // ambiente/token e store durável no backend.
   MERCADOPAGO_PIX_ENABLED: true,
+  // Cartão Mercado Pago (#100): desligado por padrão e fail-closed
+  // sem a Public Key da aplicação (pública por desenho, mas ainda
+  // não configurada). Só habilita junto com MERCADOPAGO_CARD_ENABLED
+  // e store durável no backend; sandbox primeiro.
+  MERCADOPAGO_CARD_ENABLED: false,
+  MERCADOPAGO_PUBLIC_KEY: "",
   PIX_DISCOUNT_PERCENT: 5,
   PIX_PAYMENT_WINDOW_MINUTES: 30,
   BOOKING_WINDOW_DAYS: 30,

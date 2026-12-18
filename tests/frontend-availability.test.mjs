@@ -8,6 +8,8 @@ import {
   syncToGoogleCalendarAPI,
   createPixOrder,
   fetchPixOrderStatus,
+  createCardOrder,
+  fetchCardOrderStatus,
 } from "../js/api.js";
 import { state } from "../js/state.js";
 import { maskPhone } from "../js/ui.js";
@@ -603,4 +605,68 @@ test("Mercado Pago: único fluxo Pix e paymentIntent próprio", async () => {
   assert.match(mainSource, /CONFIG\.MERCADOPAGO_PIX_ENABLED/);
   assert.match(mainSource, /"mercadopago_pix_advance"/);
   assert.doesNotMatch(mainSource, /mercadopago\.com\.br\/.*ticket/);
+});
+
+test("Cartão Mercado Pago: flag desligada e Public Key vazia (fail-closed)", () => {
+  assert.equal(CONFIG.MERCADOPAGO_CARD_ENABLED, false);
+  assert.equal(CONFIG.MERCADOPAGO_PUBLIC_KEY, "");
+});
+
+test("Cartão Mercado Pago: api envia só token e consulta status, sem redirect", async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    return {
+      ok: true,
+      status: 201,
+      async json() {
+        return {
+          ok: true,
+          order: {
+            orderId: "ORDTST99999999888847776666555555555555",
+            status: "PAID",
+            amountCents: 12350,
+            brand: "visa",
+          },
+        };
+      },
+    };
+  };
+  const order = await createCardOrder({
+    bookingEventId: "evento-100",
+    procId: "volume-brasileiro",
+    clientName: "Maria Silva",
+    clientEmail: "maria.teste@example.com",
+    clientTaxId: "52998224725",
+    cardToken: "token-cartao-teste-123",
+    paymentMethodId: "visa",
+    paymentType: "credit_card",
+  });
+  assert.equal(order.status, "PAID");
+  assert.match(calls[0].url, /\/mercadopago\/card\/orders$/);
+  const sent = JSON.parse(calls[0].options.body);
+  assert.equal(sent.cardToken, "token-cartao-teste-123");
+  assert.equal("cardNumber" in sent, false);
+  const status = await fetchCardOrderStatus(order.orderId);
+  assert.equal(status.orderId, order.orderId);
+  assert.match(calls[1].url, /\/mercadopago\/card\/orders\/ORDTST/);
+});
+
+test("Cartão Mercado Pago: Brick tokeniza no navegador, 1x, sem dado bruto", async () => {
+  const [mainSource, indexSource] = await Promise.all([
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+  ]);
+  assert.match(indexSource, /id="payCardBtn"[^>]*>Pagar antecipado no cartão/);
+  assert.match(indexSource, /id="cardSheetModal"/);
+  assert.match(mainSource, /function isCardEnabled\(\)/);
+  assert.match(mainSource, /MERCADOPAGO_PUBLIC_KEY/);
+  assert.match(mainSource, /sdk\.mercadopago\.com\/js\/v2/);
+  assert.match(mainSource, /bricksBuilder\.create\("cardPayment", "cardBrickContainer"/);
+  assert.match(mainSource, /included: \["credit_card", "debit_card"\]/);
+  assert.match(mainSource, /maxInstallments: 1/);
+  assert.match(mainSource, /cardToken: formData\?\.token/);
+  assert.match(mainSource, /mercadopago_card_advance/);
+  assert.match(mainSource, /Fechar o sheet não cancela agendamento nem pagamento/);
+  assert.doesNotMatch(mainSource, /cardNumber|securityCode|expirationDate/);
 });

@@ -3373,3 +3373,15 @@ img {
 @media (prefers-reduced-motion: reduce) {
   #pixSheetModal .pix-sheet-card { animation: none; }
 }
+
+/* Cartão Mercado Pago (#100): mesmo sheet do Pix. */
+#cardSheetModal .pix-sheet-body {
+  padding-bottom: max(26px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+#cardSheetModal .pix-payment { border: 0; background: transparent; padding: 4px 0 0; }
+#cardBrickContainer { min-height: 120px; margin: 12px 0; }
+.card-retry { width: 100%; margin-top: 10px; }
+@media (prefers-reduced-motion: reduce) {
+  #cardSheetModal .pix-sheet-card { animation: none; }
+}

@@ -264,8 +264,31 @@ function createConfiguredMercadoPagoPixStore(env = process.env, options = {}) {
   });
 }
 
+// Store do cartão Mercado Pago (#100): mesma implementação durável,
+// coleção própria separada por ambiente para nunca misturar com o
+// ledger do Pix. Só com MERCADOPAGO_CARD_PAYMENT_STORE=firestore.
+function cardPaymentCollectionName(env = process.env) {
+  const production = String(env.MERCADOPAGO_ENVIRONMENT || "").trim().toLowerCase() === "production";
+  return String(env.FIRESTORE_MERCADOPAGO_CARD_COLLECTION || "").trim()
+    || (production ? "mercadopago_card_orders_production" : "mercadopago_card_orders");
+}
+
+function createConfiguredMercadoPagoCardStore(env = process.env, options = {}) {
+  const mode = String(env.MERCADOPAGO_CARD_PAYMENT_STORE || "").trim().toLowerCase();
+  if (mode !== "firestore") return null;
+  return createFirestorePixStore({
+    projectId: env.FIRESTORE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT,
+    collection: cardPaymentCollectionName(env),
+    fetchImpl: options.fetchImpl,
+    tokenFn: options.tokenFn,
+    timeoutMs: options.timeoutMs,
+  });
+}
+
 module.exports = {
   paymentCollectionName,
+  cardPaymentCollectionName,
+  createConfiguredMercadoPagoCardStore,
   createConfiguredMercadoPagoPixStore,
   createFirestorePixStore,
   createMemoryPixStore,
