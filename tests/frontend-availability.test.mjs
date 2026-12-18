@@ -661,10 +661,13 @@ test("frontend fetchCatalog retorna null em falha e mantém o estático", async 
 });
 
 // --- Google Pay (issue #49, slice sandbox) ---
-test("Google Pay: flag desligada e parâmetros vazios por padrão (fail-closed)", () => {
+test("Google Pay: flag desligada, gateway pagbank confirmado e IDs vazios (fail-closed)", () => {
   assert.equal(CONFIG.GOOGLE_PAY_ENABLED, false);
   assert.equal(CONFIG.GOOGLE_PAY_MERCHANT_ID, "");
-  assert.equal(CONFIG.GOOGLE_PAY_GATEWAY, "");
+  // Gateway doméstico confirmado na tabela oficial da Google Pay API;
+  // sozinho ele não habilita nada: flag desligada e IDs vazios mantêm
+  // o botão oculto (fail-closed).
+  assert.equal(CONFIG.GOOGLE_PAY_GATEWAY, "pagbank");
   assert.equal(CONFIG.GOOGLE_PAY_GATEWAY_MERCHANT_ID, "");
 });
 
