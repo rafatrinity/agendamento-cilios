@@ -1271,7 +1271,7 @@ function pixRawOrder(referenceId, status) {
     customer: { name: "Maria Silva", email: "maria.teste@example.com", tax_id: "52998224725" },
     qr_codes: [{
       amount: { value: 12350 },
-      expiration_date: new Date(FIXED_NOW + 5 * 60_000).toISOString(),
+      expiration_date: new Date(FIXED_NOW + 30 * 60_000).toISOString(),
       text: "pix-copia-e-cola-teste",
       links: [{ rel: "QRCODE.PNG", href: "https://sandbox.example/qr.png" }],
     }],
@@ -1322,7 +1322,7 @@ test("Pix: flag desligada por padrão retorna 403 sem chamar o PagBank", async (
   );
 });
 
-test("Pix: criação usa catálogo com desconto de 5%, expira em 5 min, persiste e deduplica", async () => {
+test("Pix: criação usa catálogo com desconto de 5%, expira em 30 min, persiste e deduplica", async () => {
   assert.equal(calculatePixAmountCents(130), 12350);
   const options = pixServerOptions();
   let createCalls = 0;
@@ -1342,7 +1342,7 @@ test("Pix: criação usa catálogo com desconto de 5%, expira em 5 min, persiste
     assert.equal(first.body.order.qrCodeText, "pix-copia-e-cola-teste");
     assert.equal(
       first.body.order.expiresAt,
-      new Date(FIXED_NOW + 5 * 60_000).toISOString()
+      new Date(FIXED_NOW + 30 * 60_000).toISOString()
     );
     assert.equal(seenPayload.amountCents, 12350);
     assert.equal(seenPayload.referenceId, pixReferenceId(PIX_PAYLOAD.bookingEventId));
@@ -1364,13 +1364,13 @@ test("Pix: criação usa catálogo com desconto de 5%, expira em 5 min, persiste
   });
 });
 
-test("Pix: janela de 5 minutos expirada retorna 410 sem criar cobrança e mantém a reserva", async () => {
+test("Pix: janela de 30 minutos expirada retorna 410 sem criar cobrança e mantém a reserva", async () => {
   let createCalls = 0;
   await withServer(
     pixServerOptions({
       pixBookingVerifyFn: async () => ({
         procId: "volume-brasileiro",
-        createdAtMs: FIXED_NOW - 6 * 60_000,
+        createdAtMs: FIXED_NOW - 31 * 60_000,
       }),
       pagbankPixCreateFn: async () => { createCalls += 1; },
     }),
@@ -1401,7 +1401,7 @@ test("Pix: polling reconfirma PAID e cobrança vencida vira EXPIRED sem tocar no
   });
   await withServer(expiring, async (baseUrl) => {
     await postPixOrder(baseUrl);
-    now = FIXED_NOW + 6 * 60_000;
+    now = FIXED_NOW + 31 * 60_000;
     const res = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
     assert.equal((await res.json()).order.status, "EXPIRED");
     const stored = await expiring.pixStore.getByOrderId(PIX_ORDER_ID);
@@ -1648,7 +1648,7 @@ test("Cartão: dado bruto, criptografia inválida e janela expirada não criam c
     cardServerOptions({
       pixBookingVerifyFn: async () => ({
         procId: "volume-brasileiro",
-        createdAtMs: FIXED_NOW - 6 * 60_000,
+        createdAtMs: FIXED_NOW - 31 * 60_000,
       }),
       pagbankCardCreateFn: async () => { calls += 1; },
     }),
@@ -4093,7 +4093,7 @@ test("Google Pay: credencial inválida/ausente, dado bruto e janela expirada nã
     googlePayServerOptions({
       pixBookingVerifyFn: async () => ({
         procId: "volume-brasileiro",
-        createdAtMs: FIXED_NOW - 6 * 60_000,
+        createdAtMs: FIXED_NOW - 31 * 60_000,
       }),
       pagbankGooglePayCreateFn: async () => { calls += 1; },
     }),
@@ -4694,6 +4694,7 @@ test("Mercado Pago: paymentIntent mercadopago_pix_advance reserva e profissional
 
 test("Mercado Pago: idempotency key é a própria referência, sem prefixo duplicado", async () => {
   let seenHeaders = null;
+  let seenBody = null;
   const client = createMercadoPagoClient({
     env: {
       MERCADOPAGO_PIX_ENABLED: "true",
@@ -4702,6 +4703,7 @@ test("Mercado Pago: idempotency key é a própria referência, sem prefixo dupli
     },
     fetchImpl: async (url, options) => {
       seenHeaders = options.headers;
+      seenBody = JSON.parse(options.body);
       return { ok: true, status: 201, async json() { return mpRawOrder("mp90-abc"); } };
     },
   });
@@ -4713,4 +4715,10 @@ test("Mercado Pago: idempotency key é a própria referência, sem prefixo dupli
     expiresAt: "2026-12-18T03:35:00.000Z",
   });
   assert.equal(seenHeaders["X-Idempotency-Key"], "mp90-abc");
+  // Mercado Pago recusa validade de Pix menor que 30 minutos:
+  // mesmo com expiresAt curto, date_of_expiration tem piso de 31 min.
+  const sentExpiration = Date.parse(
+    seenBody.transactions.payments[0].date_of_expiration
+  );
+  assert.ok(sentExpiration >= Date.now() + 30 * 60_000);
 });

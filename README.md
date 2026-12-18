@@ -169,7 +169,7 @@ na revisão e escolhe: **pagar antecipado com Pix** (5% de desconto
 calculado no servidor) ou **concluir o agendamento** e pagar o valor
 cheio no salão. Clicar em pagar antecipado **confirma o agendamento,
 bloqueia a agenda, avisa a profissional e abre o bottom sheet** com QR
-Code e copia-e-cola, numa janela de 5 minutos. Se não pagar, o
+Code e copia-e-cola, numa janela de 30 minutos. Se não pagar, o
 agendamento continua pelo valor cheio, como não pago, para a profissional
 conversar pelo WhatsApp — **nenhum cancelamento é automático**; cancelar
 é só manual, na agenda, após conversa. O pedido é registrado de forma
@@ -185,7 +185,7 @@ Etapa B da #51 e autorização explícita.
 ### Pix Mercado Pago (issue #90)
 
 Mesmo fluxo e regras do Pix PagBank (#57) — bottom sheet com QR e
-copia-e-cola, 5% de desconto, janela de 5 minutos, reserva confirmada
+copia-e-cola, 5% de desconto, janela de 30 minutos, reserva confirmada
 ao clicar em pagar antecipado, nunca cancela automaticamente — via
 Checkout Transparente / API de Orders do Mercado Pago
 (`POST /v1/orders`, `payment_method {id: "pix", type:
@@ -210,7 +210,7 @@ explícita.
 Mesmo fluxo do Pix: pagar antecipado com cartão (crédito ou débito,
 **à vista** até a decisão de parcelamento de #43/#50) confirma a
 reserva, abre o bottom sheet com formulário na identidade do Atelier e
-aplica os mesmos 5% de desconto na janela de 5 minutos. O número,
+aplica os mesmos 5% de desconto na janela de 30 minutos. O número,
 validade e CVV são criptografados **no navegador** pelo PagBank.js com
 a chave pública da conta (`GET /pagbank/sandbox/card/public-key`); só o
 texto criptografado vai ao backend, que recusa payload com dado bruto
@@ -230,7 +230,7 @@ produção só após a Etapa B da #51, com chave pública e token próprios.
 
 Mesmo fluxo do Pix/cartão: pagar antecipado com Google Pay confirma a
 reserva, abre o bottom sheet com o **botão oficial do Google Pay**
-(`pay.js`) e aplica os mesmos 5% de desconto à vista na janela de 5
+(`pay.js`) e aplica os mesmos 5% de desconto à vista na janela de 30
 minutos. Neste slice o ambiente do Google Pay é **sempre `TEST`** e o
 backend é **fail-closed fora de sandbox**: `PAGBANK_GOOGLE_PAY_ENABLED`
 só habilita com `PAGBANK_ENVIRONMENT=sandbox`; em produção os
