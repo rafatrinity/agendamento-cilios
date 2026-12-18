@@ -3899,3 +3899,37 @@ test("homologação (#98): booking bloqueado sem Calendar de teste", () => {
     CALENDAR_ID: "calendario-teste@group.calendar.google.com",
   }), false);
 });
+
+test("homologação (#98): Calendar sem fallback e MP production recusado", async () => {
+  const {
+    resolveCalendarId, homologationMercadoPagoBlocked,
+    createCalendarScheduleBlocks,
+  } = require("./index");
+  const prod = "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com";
+  assert.equal(resolveCalendarId({}), prod);
+  assert.equal(resolveCalendarId({ APP_ENVIRONMENT: "homologacao" }), "");
+  assert.equal(resolveCalendarId({
+    APP_ENVIRONMENT: "homologacao", CALENDAR_ID: prod,
+  }), "");
+  assert.equal(resolveCalendarId({
+    APP_ENVIRONMENT: "homologacao", CALENDAR_ID: "teste@group.calendar.google.com",
+  }), "teste@group.calendar.google.com");
+  assert.equal(homologationMercadoPagoBlocked({
+    APP_ENVIRONMENT: "homologacao", MERCADOPAGO_ENVIRONMENT: "production",
+  }), true);
+  assert.equal(homologationMercadoPagoBlocked({
+    APP_ENVIRONMENT: "homologacao", MERCADOPAGO_PRODUCTION_ENABLED: "true",
+  }), true);
+  assert.equal(homologationMercadoPagoBlocked({
+    APP_ENVIRONMENT: "homologacao", MERCADOPAGO_ENVIRONMENT: "test",
+  }), false);
+  assert.equal(homologationMercadoPagoBlocked({
+    MERCADOPAGO_ENVIRONMENT: "production",
+  }), false);
+  const blocks = createCalendarScheduleBlocks({
+    auth: { getClient: async () => { throw new Error("não deveria chamar"); } },
+    calendarId: "",
+  });
+  await assert.rejects(() => blocks.listFuture(Date.now()), /Calendar de teste/);
+  await assert.rejects(() => blocks.create({}), /Calendar de teste/);
+});

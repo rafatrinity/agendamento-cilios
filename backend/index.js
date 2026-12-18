@@ -28,17 +28,30 @@ const {
   createWhatsAppCommandService,
 } = require("./whatsapp-commands");
 const PRODUCTION_CALENDAR_ID = "5c8714c84c638cf37e3879178c4837c0d911431ff6ec11b02c9d59acad1b9a3d@group.calendar.google.com";
-const CALENDAR_ID = process.env.CALENDAR_ID || PRODUCTION_CALENDAR_ID;
 // Homologação (#98): com APP_ENVIRONMENT=homologacao o serviço nunca
-// agenda no Calendar real nem notifica os destinatários padrão.
-const IS_HOMOLOGATION = String(process.env.APP_ENVIRONMENT || "")
-  .trim().toLowerCase() === "homologacao";
-function homologationBookingBlocked(env = process.env) {
-  if (String(env.APP_ENVIRONMENT || "").trim().toLowerCase() !== "homologacao") {
-    return false;
-  }
+// agenda no Calendar real nem notifica os destinatários padrão, e
+// Mercado Pago em produção é recusado. Sem Calendar de teste válido
+// o Calendar fica vazio e toda operação de agenda responde 503 —
+// nunca há fallback para o Calendar de produção.
+function isHomologationEnv(env = process.env) {
+  return String(env.APP_ENVIRONMENT || "").trim().toLowerCase() === "homologacao";
+}
+function resolveCalendarId(env = process.env) {
   const calendarId = String(env.CALENDAR_ID || "").trim();
-  return !calendarId || calendarId === PRODUCTION_CALENDAR_ID;
+  if (isHomologationEnv(env)) {
+    return calendarId && calendarId !== PRODUCTION_CALENDAR_ID ? calendarId : "";
+  }
+  return calendarId || PRODUCTION_CALENDAR_ID;
+}
+const CALENDAR_ID = resolveCalendarId();
+const IS_HOMOLOGATION = isHomologationEnv();
+function homologationBookingBlocked(env = process.env) {
+  return isHomologationEnv(env) && !resolveCalendarId(env);
+}
+function homologationMercadoPagoBlocked(env = process.env) {
+  if (!isHomologationEnv(env)) return false;
+  return String(env.MERCADOPAGO_ENVIRONMENT || "").trim().toLowerCase() === "production"
+    || String(env.MERCADOPAGO_PRODUCTION_ENABLED || "").trim().toLowerCase() === "true";
 }
 const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ";
 const TIME_ZONE = "America/Sao_Paulo";
@@ -521,6 +534,11 @@ function createRateLimiter({ windowMs = 60_000, maxRequests = 30 } = {}) {
 }
 
 async function queryFreeBusy(dateIso, token, fetchImpl = fetch) {
+  if (!CALENDAR_ID) {
+    const err = new Error("Homologação sem Calendar de teste configurado.");
+    err.status = 503;
+    throw err;
+  }
   // Leitura idempotente: retry curto em falha transitória (#61).
   const fbRes = await withTransientRetry(() => fetchImpl("https://www.googleapis.com/calendar/v3/freeBusy", {
     method: "POST",
@@ -700,6 +718,13 @@ function blockDateTimeIso(dateIso, minutes) {
 
 function createCalendarScheduleBlocks({ auth, fetchImpl = fetch, calendarId = CALENDAR_ID } = {}) {
   const base = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`;
+  function assertCalendarConfigured() {
+    if (!calendarId) {
+      const err = new Error("Homologação sem Calendar de teste configurado.");
+      err.status = 503;
+      throw err;
+    }
+  }
   async function call(url, options = {}) {
     const client = await auth.getClient();
     const { token } = await client.getAccessToken();
@@ -747,6 +772,7 @@ function createCalendarScheduleBlocks({ auth, fetchImpl = fetch, calendarId = CA
   }
   return {
     async listFuture(nowMs) {
+      assertCalendarConfigured();
       const events = await listEvents(nowMs, nowMs + 91 * 86_400_000, true);
       return events
         .filter((event) => event.status !== "cancelled")
@@ -756,6 +782,7 @@ function createCalendarScheduleBlocks({ auth, fetchImpl = fetch, calendarId = CA
         .sort((a, b) => `${a.dateIso}${a.startMin}`.localeCompare(`${b.dateIso}${b.startMin}`));
     },
     async create(block) {
+      assertCalendarConfigured();
       const response = await call(base, {
         method: "POST",
         body: JSON.stringify({
@@ -782,6 +809,7 @@ function createCalendarScheduleBlocks({ auth, fetchImpl = fetch, calendarId = CA
       return { id: event?.id || null };
     },
     async remove(id) {
+      assertCalendarConfigured();
       if (!id) return;
       const response = await call(`${base}/${encodeURIComponent(id)}`, {
         method: "DELETE",
@@ -792,6 +820,7 @@ function createCalendarScheduleBlocks({ auth, fetchImpl = fetch, calendarId = CA
     },
     // Agendamentos de cliente no período (nunca cancelados daqui).
     async countConflicts(block) {
+      assertCalendarConfigured();
       const startMs = Date.parse(blockDateTimeIso(block.dateIso, block.startMin));
       const endMs = Date.parse(blockDateTimeIso(block.dateIso, block.endMin));
       const events = await listEvents(startMs, endMs, false);
@@ -850,7 +879,22 @@ function createAppServer(options = {}) {
   // decide inicializar a store: flag ligada sem config válida não
   // inicializa store à toa; reconciliação inicializa por conta
   // própria para pedido pendente nunca ficar órfão.
-  const mpEnv = options.mercadopagoEnv || process.env;
+  const rawMpEnv = options.mercadopagoEnv || process.env;
+  // Homologação nunca cobra de verdade: ambiente production ou
+  // production_enabled ligado desligam todos os métodos (fail-closed).
+  const mpEnv = homologationMercadoPagoBlocked({
+    ...rawMpEnv,
+    APP_ENVIRONMENT: rawMpEnv.APP_ENVIRONMENT ?? process.env.APP_ENVIRONMENT,
+  }) ? {
+      ...rawMpEnv,
+      MERCADOPAGO_ENVIRONMENT: "blocked",
+      MERCADOPAGO_PRODUCTION_ENABLED: "false",
+      MERCADOPAGO_PIX_ENABLED: "false",
+      MERCADOPAGO_CARD_ENABLED: "false",
+      MERCADOPAGO_GOOGLE_PAY_ENABLED: "false",
+      MERCADOPAGO_PRODUCTION_ACCESS_TOKEN: "",
+      MERCADOPAGO_TEST_ACCESS_TOKEN: "",
+    } : rawMpEnv;
   const mercadoPagoConfig = getMercadoPagoConfig(mpEnv);
   const mercadoPagoPixEnabled = (mercadoPagoConfig.configured
     || Boolean(options.mercadopagoPixCreateFn))
@@ -1034,6 +1078,11 @@ function createAppServer(options = {}) {
     if (typeof options.pixBookingVerifyFn === "function") {
       return options.pixBookingVerifyFn(bookingEventId);
     }
+    if (!CALENDAR_ID) {
+      const err = new Error("Homologação sem Calendar de teste configurado.");
+      err.status = 503;
+      throw err;
+    }
     const client = await auth.getClient();
     const { token } = await client.getAccessToken();
     const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
@@ -1214,6 +1263,11 @@ function createAppServer(options = {}) {
   const PAID_FOLLOW_UP_CLAIM_TTL_MS = 2 * 60_000;
 
   async function updateCalendarEventPaid(record, method) {
+    if (!CALENDAR_ID) {
+      const err = new Error("Homologação sem Calendar de teste configurado.");
+      err.status = 503;
+      throw err;
+    }
     const client = await auth.getClient();
     const { token } = await client.getAccessToken();
     const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
@@ -2574,6 +2628,9 @@ function createAppServer(options = {}) {
         });
       }
 
+      if (homologationBookingBlocked()) {
+        return sendJson(req, res, 503, { error: "Homologação sem Calendar de teste configurado." });
+      }
       const date = url.searchParams.get("date");
       if (!parseValidDateIso(date)) {
         return sendJson(req, res, 400, { error: "Parâmetro 'date' inválido. Use YYYY-MM-DD." });
@@ -2801,4 +2858,6 @@ module.exports = {
   validateAndResolveBooking,
   getBookingRules,
   homologationBookingBlocked,
+  homologationMercadoPagoBlocked,
+  resolveCalendarId,
 };

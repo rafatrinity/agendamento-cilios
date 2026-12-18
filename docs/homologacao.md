@@ -14,10 +14,12 @@ Pix de produção e sem expor botão de teste a clientes.
   ligado, Google Pay desligado. Backend e Public Key de teste vêm da
   query e ficam na sessão:
   `homologacao.html?api=https://<serviço>.run.app&pk=TEST-...`
-  Validação fail-closed: `api` precisa ser `https://*.run.app` e
-  `pk` precisa começar com `TEST-`; sem isso, `FREEBUSY_API_URL`
-  fica vazio (nunca cai no backend de produção) e o cartão fica sem
-  Public Key (botão não aparece).
+  Validação fail-closed: `api` precisa ser o host do serviço
+  `agendamento-cilios-homologacao` em `run.app` (a URL de produção e
+  qualquer outro serviço são recusados, e valor inválido limpa a
+  sessão) e `pk` precisa começar com `TEST-`; sem isso,
+  `FREEBUSY_API_URL` fica vazio (nunca cai no backend de produção) e
+  o cartão fica sem Public Key (botão não aparece).
 - **Backend:** serviço Cloud Run separado
   `agendamento-cilios-homologacao`, mesmo código/imagem do backend.
 - **Produção intocada:** flags e config de `index.html`/`js/data.js`
@@ -27,16 +29,19 @@ Pix de produção e sem expor botão de teste a clientes.
 
 | Peça | Homologação |
 | --- | --- |
-| Mercado Pago | `MERCADOPAGO_ENVIRONMENT=test`, token de teste; `MERCADOPAGO_PRODUCTION_ENABLED` ausente |
+| Mercado Pago | `MERCADOPAGO_ENVIRONMENT=test`, token de teste; em homologação o backend recusa `MERCADOPAGO_ENVIRONMENT=production` ou `MERCADOPAGO_PRODUCTION_ENABLED=true` (todos os métodos desligam) |
 | Stores Firestore | coleções sem sufixo `_production` (já separadas por ambiente no código) |
-| Calendar | `CALENDAR_ID` de um calendário de teste **obrigatório**: com `APP_ENVIRONMENT=homologacao`, `/book` responde 503 se `CALENDAR_ID` estiver ausente ou for o real |
+| Calendar | `CALENDAR_ID` de um calendário de teste **obrigatório**: com `APP_ENVIRONMENT=homologacao` não há fallback para o Calendar real; sem teste válido, `/book`, `/freebusy`, bloqueios de agenda e confirmações respondem 503 |
 | WhatsApp | sem `META_ACCESS_TOKEN`/`META_PHONE_NUMBER_ID` nada é enviado; destinatários padrão desligados em homologação. Para validar as 2 mensagens, configurar token + número de teste e `META_PROFESSIONAL_RECIPIENTS` só com o número do Rafael |
 | Catálogo | `CATALOG_STORE=static` (não lê/escreve o catálogo real) |
 | Alertas | `ALERT_WHATSAPP_ENABLED=off` |
 | Webhook MP | configurar na aba **Teste** do painel apontando para `https://<serviço>/mercadopago/webhook`, evento Order |
 
 Pré-requisitos manuais: criar calendário de teste e compartilhar com
-a service account do Cloud Run (permissão de edição); Public Key de
+a service account do Cloud Run
+`beauty-amanda-souza@beauty-amanda-souza.iam.gserviceaccount.com`
+(a mesma do serviço de produção, conferida via `gcloud run services
+describe`; permissão de edição); Public Key de
 teste da aplicação; Access Token de teste no Secret Manager
 (`mercadopago-test-access-token`, entrada oculta).
 

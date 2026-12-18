@@ -793,6 +793,28 @@ test("homologação: config de teste só com api run.app e Public Key TEST-", as
   assert.equal(CONFIG.HOMOLOGATION, false);
 });
 
+test("homologação: ?api= de produção recusado e sessão limpa", async () => {
+  const { applyHomologationConfig } = await import("../js/data.js");
+  const store = new Map([
+    ["homologacao_api", "https://agendamento-cilios-homologacao-abc-rj.a.run.app"],
+    ["homologacao_pk", "TEST-123"],
+  ]);
+  const storage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, v),
+    removeItem: (k) => store.delete(k),
+  };
+  const prod = applyHomologationConfig({ ...CONFIG },
+    { search: "?api=https://agendamento-cilios-freebusy-72i374rkrq-rj.a.run.app&pk=TEST-123" },
+    storage);
+  assert.equal(prod.FREEBUSY_API_URL, "");
+  assert.equal(store.has("homologacao_api"), false);
+  const other = applyHomologationConfig({ ...CONFIG },
+    { search: "?api=https://outro-servico-abc-rj.a.run.app" }, storage);
+  assert.equal(other.FREEBUSY_API_URL, "");
+  assert.equal(store.has("homologacao_api"), false);
+});
+
 test("homologação: página gerada tem banner, noindex e está em sincronia", async () => {
   const { buildHomologationHtml } = await import("../scripts/build-homologacao.mjs");
   const index = await readFile(new URL("../index.html", import.meta.url), "utf8");
