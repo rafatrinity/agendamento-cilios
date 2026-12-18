@@ -28,6 +28,7 @@ const ALERT_LABELS = Object.freeze({
   calendar_paid_update_failed: "atualizar evento como pago no Calendar falhou",
   mercadopago_pix_create_failed: "criação de cobrança Pix Mercado Pago falhou",
   mercadopago_card_create_failed: "criação de cobrança de cartão Mercado Pago falhou",
+  mercadopago_google_pay_create_failed: "criação de cobrança Google Pay Mercado Pago falhou",
   mercadopago_webhook_failed: "processamento de webhook Mercado Pago falhou",
   payment_reconcile_failed: "reconciliação de pagamento pendente falhou",
 });

@@ -15,6 +15,7 @@ bloqueios pelo **WhatsApp** (Cloud API).
 | Agendamento | Em produção: disponibilidade real, reserva no Google Calendar, notificação WhatsApp à profissional |
 | Pix Mercado Pago (#90) | **Ativo e testado na página em produção**: Checkout Transparente/API de Orders, 5% de desconto no pagamento antecipado, janela de 30 minutos, flags do frontend e do backend ligadas |
 | Cartão Mercado Pago (#100) | Implementado **flag desligada** (frontend e backend, Public Key vazia): Brick tokeniza no navegador, crédito/débito à vista; sandbox e produção pendentes de configuração/autorização |
+| Google Pay Mercado Pago (#101) | Implementado **flag desligada** (frontend e backend, Public Key/Merchant ID vazios): SDK exibe o botão e gera o token, preço cheio; habilitação comercial, Wallet Console e sandbox pendentes |
 | Catálogo e comandos WhatsApp | Em produção: catálogo no Firestore; Amanda altera preços/disponibilidade e bloqueia horários pelo WhatsApp, sempre com confirmação "sim" |
 
 A tag `v1.0.0` marca esta entrada oficial em produção e é criada após os
@@ -136,6 +137,7 @@ em `js/data.js` (`CONFIG`):
 | `MIN_BOOKING_LEAD_MINUTES` | Antecedência mínima em minutos (60) |
 | `MERCADOPAGO_PIX_ENABLED` | Pix transparente Mercado Pago na página (#90); **`true` em produção** |
 | `MERCADOPAGO_CARD_ENABLED` / `MERCADOPAGO_PUBLIC_KEY` | Cartão transparente Mercado Pago (#100); flag `false` e Public Key vazia por padrão (fail-closed, nenhum botão/SDK) |
+| `MERCADOPAGO_GOOGLE_PAY_ENABLED` / `GOOGLE_PAY_MERCHANT_ID` / `GOOGLE_PAY_ENVIRONMENT` | Google Pay via Mercado Pago (#101); flag `false`, Merchant ID vazio e ambiente `TEST` por padrão (fail-closed; `PRODUCTION` exige Merchant ID e site aprovado no Wallet Console) |
 | `PIX_DISCOUNT_PERCENT` / `PIX_PAYMENT_WINDOW_MINUTES` | Desconto do pagamento antecipado (5%) e janela de pagamento em minutos (30); o valor cobrado é sempre calculado no servidor |
 
 ## Variáveis de ambiente do backend
@@ -171,6 +173,7 @@ o único provedor de pagamento do projeto.
 | `GOOGLE_APPLICATION_CREDENTIALS` | Caminho do JSON da conta de serviço (só local; no Cloud Run usa a conta anexada) | sem padrão |
 | `MERCADOPAGO_PIX_ENABLED` | Habilita os endpoints de Pix Mercado Pago (#90); fail-closed sem ambiente/token | `false` |
 | `MERCADOPAGO_CARD_ENABLED` | Habilita os endpoints de cartão Mercado Pago (#100); fail-closed sem ambiente/token/store | `false` |
+| `MERCADOPAGO_GOOGLE_PAY_ENABLED` | Habilita os endpoints de Google Pay Mercado Pago (#101); fail-closed sem ambiente/token/store | `false` |
 | `MERCADOPAGO_ENVIRONMENT` | Ambiente Mercado Pago: `test` ou `production` (obrigatório e explícito) | sem padrão |
 | `MERCADOPAGO_TEST_ACCESS_TOKEN` | Access Token de teste da aplicação Checkout Transparente (Secret Manager) | sem padrão |
 | `MERCADOPAGO_PRODUCTION_ENABLED` | Habilita produção Mercado Pago, junto com token de produção separado | `false` |
@@ -180,6 +183,8 @@ o único provedor de pagamento do projeto.
 | `FIRESTORE_MERCADOPAGO_PIX_COLLECTION` | Coleção dos pedidos Pix Mercado Pago | `mercadopago_pix_orders` (teste) / `mercadopago_pix_orders_production` |
 | `MERCADOPAGO_CARD_PAYMENT_STORE` | Persistência durável dos pedidos de cartão Mercado Pago; use `firestore` | sem padrão (cartão retorna 503) |
 | `FIRESTORE_MERCADOPAGO_CARD_COLLECTION` | Coleção dos pedidos de cartão Mercado Pago | `mercadopago_card_orders` (teste) / `mercadopago_card_orders_production` |
+| `MERCADOPAGO_GOOGLE_PAY_PAYMENT_STORE` | Persistência durável dos pedidos Google Pay Mercado Pago; use `firestore` | sem padrão (Google Pay retorna 503) |
+| `FIRESTORE_MERCADOPAGO_GOOGLE_PAY_COLLECTION` | Coleção dos pedidos Google Pay Mercado Pago | `mercadopago_google_pay_orders` (teste) / `mercadopago_google_pay_orders_production` |
 | `FIRESTORE_PROJECT_ID` | Projeto do Firestore — **obrigatória e explícita** com `MERCADOPAGO_PIX_PAYMENT_STORE=firestore` (o Cloud Run não injeta `GOOGLE_CLOUD_PROJECT` automaticamente; sem ela o Pix responde 503) | sem padrão |
 | `CATALOG_STORE` | Catálogo dinâmico (#67): com `FIRESTORE_PROJECT_ID` definido, preços/promoção/disponibilidade vêm da coleção `catalog` do Firestore (seed automático do catálogo atual, cache de 30s, fallback estático se o Firestore cair); use `off`/`static` para desligar | ligado com projeto |
 | `FIRESTORE_CATALOG_COLLECTION` | Coleção do catálogo dinâmico | `catalog` |
@@ -247,6 +252,34 @@ ao Mercado Pago; nunca persistidos/logados. Para ativar: configurar
 Public Key (teste, depois produção), `MERCADOPAGO_CARD_PAYMENT_STORE=firestore`,
 testar no sandbox com cartões de teste e só então, com autorização
 explícita, teste real mínimo em produção.
+
+### Google Pay via Mercado Pago (issue #101) — flag desligada
+
+Google Pay dentro da própria página via SDK JS do Mercado Pago,
+**desligado por padrão** nos dois lados
+(`MERCADOPAGO_GOOGLE_PAY_ENABLED` no frontend e no backend, Public
+Key e Merchant ID vazios no frontend = nenhum botão e nenhum SDK
+carregado; ambiente `TEST`). O SDK verifica a carteira, exibe o
+botão oficial e gera um token Mercado Pago a partir dos dados
+protegidos do Google Pay — `gateway`/`gatewayMerchantId` são
+configurados automaticamente pelo SDK — e o backend cria a order na
+API de Orders com esse token (crédito Visa/Mastercard à vista).
+**Preço cheio calculado no servidor (o desconto de 5% vale só no
+Pix)**, janela de 30 minutos, reserva confirmada ao clicar em pagar
+antecipado, nunca cancela automaticamente, anti-dupla-cobrança com
+Pix e cartão, teto de 5 tentativas após recusa, confirmação por
+webhook reconfirmado na API + polling + reconciliação, segunda
+mensagem WhatsApp e Calendar PAGO na confirmação. Token/credencial
+nunca persistidos/logados; e-mail/CPF só em memória da página e na
+chamada ao Mercado Pago.
+
+Pendências antes de ligar: habilitação comercial da conta para
+Google Pay no Mercado Pago, Public Key (teste, depois produção),
+`MERCADOPAGO_GOOGLE_PAY_PAYMENT_STORE=firestore`, confirmar no
+sandbox a forma exata do callback do SDK e do `payment_method`,
+aprovação do site no Google Pay & Wallet Console com Merchant ID
+(ambiente `PRODUCTION`) e, com autorização explícita, teste real
+mínimo em produção.
 
 ### Notificação à profissional por WhatsApp
 

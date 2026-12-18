@@ -3610,3 +3610,274 @@ test("Pix MP: store configurada por env inicializa sem injeção (regressão imp
     assert.ok([201, 502].includes(status));
   });
 });
+
+// --- Google Pay via Mercado Pago (#101) -------------------------------------
+const { mercadoPagoGooglePayReferenceId: googlePayReferenceId } = require("./index");
+const { sanitizeMercadoPagoGooglePayOrder } = require("./mercadopago");
+const { createConfiguredMercadoPagoGooglePayStore } = require("./pix-store");
+
+const GOOGLE_PAY_ORDER_ID = "ORDTST11111111222243334444555555555555";
+const GOOGLE_PAY_PAYLOAD = {
+  bookingEventId: "evento-calendario-101",
+  procId: "volume-brasileiro",
+  clientName: "Maria Silva",
+  clientEmail: "maria.teste@example.com",
+  clientTaxId: "529.982.247-25",
+  googlePayToken: "token-google-pay-teste-123",
+  paymentMethodId: "visa",
+  amountCents: 1, // ignorado: valor vem do servidor
+};
+
+function googlePayRawOrder(referenceId, status = "PAID", orderId = GOOGLE_PAY_ORDER_ID) {
+  const raw = cardRawOrder(referenceId, status, orderId);
+  raw.total_amount = "130.00";
+  raw.transactions.payments[0].amount = "130.00";
+  return raw;
+}
+
+function googlePayServerOptions(overrides = {}) {
+  const googlePayStore = overrides.mercadopagoGooglePayStore || createMemoryPixStore();
+  const options = cardServerOptions(overrides);
+  options.mercadopagoEnv = {
+    ...options.mercadopagoEnv,
+    MERCADOPAGO_GOOGLE_PAY_ENABLED: "true",
+  };
+  options.mercadopagoGooglePayCreateFn = overrides.mercadopagoGooglePayCreateFn
+    || (async (payload) => googlePayRawOrder(payload.referenceId));
+  options.mercadopagoGooglePayGetFn = overrides.mercadopagoGooglePayGetFn
+    || (async () => googlePayRawOrder(
+      googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1), "PAID"
+    ));
+  options.mercadopagoGooglePayStore = googlePayStore;
+  return options;
+}
+
+async function postGooglePayOrder(baseUrl, payload = GOOGLE_PAY_PAYLOAD) {
+  const res = await fetch(`${baseUrl}/mercadopago/google-pay/orders`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+test("Google Pay MP: flag desligada responde 403 e não cobra", async () => {
+  let calls = 0;
+  const options = googlePayServerOptions({
+    mercadopagoGooglePayCreateFn: async () => { calls += 1; },
+  });
+  options.mercadopagoEnv = {
+    ...options.mercadopagoEnv, MERCADOPAGO_GOOGLE_PAY_ENABLED: "false",
+  };
+  await withServer(options, async (baseUrl) => {
+    const { status } = await postGooglePayOrder(baseUrl);
+    assert.equal(status, 403);
+    assert.equal(calls, 0);
+  });
+});
+
+test("Google Pay MP: aprovação cobra preço cheio, sem token/CPF persistidos", async () => {
+  let seen = null;
+  const options = googlePayServerOptions({
+    mercadopagoGooglePayCreateFn: async (payload) => {
+      seen = payload;
+      return googlePayRawOrder(payload.referenceId, "PAID");
+    },
+  });
+  await withServer(options, async (baseUrl) => {
+    const { status, body } = await postGooglePayOrder(baseUrl);
+    assert.equal(status, 201);
+    assert.equal(body.order.status, "PAID");
+    assert.equal(body.order.amountCents, 13000);
+    assert.equal(body.order.discountPercent, 0);
+    assert.equal(body.order.paymentState, "paid");
+    assert.equal(JSON.stringify(body).includes("token-google"), false);
+    assert.equal(seen.amountCents, 13000);
+    assert.equal(seen.referenceId, googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1));
+    const stored = await options.mercadopagoGooglePayStore.getByReference(seen.referenceId);
+    assert.equal(stored.status, "PAID");
+    assert.equal(stored.discountPercent, 0);
+    assert.equal(stored.paymentState, "paid");
+    assert.equal(JSON.stringify(stored).includes("52998224725"), false);
+    assert.equal(JSON.stringify(stored).includes("token-google"), false);
+    assert.equal(JSON.stringify(stored).includes("maria.teste"), false);
+  });
+});
+
+test("Google Pay MP: recusa permite nova tentativa até o teto; bandeira inválida 400", async () => {
+  const refs = [];
+  const options = googlePayServerOptions({
+    mercadopagoGooglePayCreateFn: async (payload) => {
+      refs.push(payload.referenceId);
+      return googlePayRawOrder(payload.referenceId, "DECLINED",
+        `ORDTST${String(refs.length).padStart(28, "0")}`);
+    },
+  });
+  await withServer(options, async (baseUrl) => {
+    const invalid = await postGooglePayOrder(baseUrl, {
+      ...GOOGLE_PAY_PAYLOAD, paymentMethodId: "amex",
+    });
+    assert.equal(invalid.status, 400);
+    for (let i = 1; i <= 5; i += 1) {
+      const { status, body } = await postGooglePayOrder(baseUrl);
+      assert.equal(status, 201);
+      assert.equal(body.order.status, "DECLINED");
+      assert.equal(body.order.attempt, i);
+    }
+    const sixth = await postGooglePayOrder(baseUrl);
+    assert.equal(sixth.status, 409);
+    assert.equal(new Set(refs).size, 5);
+  });
+});
+
+test("Google Pay MP: em análise não vira PAID e polling confirma depois", async () => {
+  const options = googlePayServerOptions({
+    mercadopagoGooglePayCreateFn: async (payload) => googlePayRawOrder(payload.referenceId, "IN_ANALYSIS"),
+  });
+  await withServer(options, async (baseUrl) => {
+    const created = await postGooglePayOrder(baseUrl);
+    assert.equal(created.body.order.status, "IN_ANALYSIS");
+    const res = await fetch(`${baseUrl}/mercadopago/google-pay/orders/${GOOGLE_PAY_ORDER_ID}`);
+    const body = await res.json();
+    assert.equal(body.order.status, "PAID");
+  });
+});
+
+test("Google Pay MP: anti-dupla-cobrança com Pix e cartão pagos", async () => {
+  const options = googlePayServerOptions();
+  await options.mercadopagoPixStore.create({
+    referenceId: pixReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId),
+    bookingEventId: GOOGLE_PAY_PAYLOAD.bookingEventId,
+    orderId: PIX_ORDER_ID, status: "PAID", amountCents: 12350,
+    createdAt: new Date(FIXED_NOW).toISOString(),
+  });
+  await withServer(options, async (baseUrl) => {
+    assert.equal((await postGooglePayOrder(baseUrl)).status, 409);
+  });
+
+  const options2 = googlePayServerOptions();
+  await options2.mercadopagoCardStore.create({
+    referenceId: cardReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1),
+    bookingEventId: GOOGLE_PAY_PAYLOAD.bookingEventId,
+    orderId: CARD_ORDER_ID, status: "PAID", amountCents: 12350,
+    createdAt: new Date(FIXED_NOW).toISOString(),
+  });
+  await withServer(options2, async (baseUrl) => {
+    assert.equal((await postGooglePayOrder(baseUrl)).status, 409);
+  });
+
+  const options3 = googlePayServerOptions();
+  await options3.mercadopagoGooglePayStore.create({
+    referenceId: googlePayReferenceId(PIX_PAYLOAD.bookingEventId, 1),
+    bookingEventId: PIX_PAYLOAD.bookingEventId,
+    orderId: GOOGLE_PAY_ORDER_ID, status: "PAID", amountCents: 13000,
+    createdAt: new Date(FIXED_NOW).toISOString(),
+  });
+  await withServer(options3, async (baseUrl) => {
+    assert.equal((await postPixOrder(baseUrl)).status, 409);
+    assert.equal((await postCardOrder(baseUrl, {
+      ...CARD_PAYLOAD, bookingEventId: PIX_PAYLOAD.bookingEventId,
+    })).status, 409);
+  });
+});
+
+test("Google Pay MP: janela expirada responde 410 sem cobrar", async () => {
+  let calls = 0;
+  const options = googlePayServerOptions({
+    pixBookingVerifyFn: async () => ({
+      procId: "volume-brasileiro", createdAtMs: FIXED_NOW - 31 * 60_000,
+    }),
+    mercadopagoGooglePayCreateFn: async () => { calls += 1; },
+  });
+  await withServer(options, async (baseUrl) => {
+    assert.equal((await postGooglePayOrder(baseUrl)).status, 410);
+    assert.equal(calls, 0);
+  });
+});
+
+test("Google Pay MP: webhook reconfirma na API e duplicado não repete follow-up", async () => {
+  let followUps = 0;
+  const options = googlePayServerOptions({
+    paidFollowUpFn: async () => { followUps += 1; },
+    mercadopagoGooglePayCreateFn: async (payload) => googlePayRawOrder(payload.referenceId, "IN_ANALYSIS"),
+  });
+  await withServer(options, async (baseUrl) => {
+    await postGooglePayOrder(baseUrl);
+    for (let i = 0; i < 2; i += 1) {
+      const res = await fetch(`${baseUrl}/mercadopago/webhook?data.id=${GOOGLE_PAY_ORDER_ID}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "order", action: "order.processed", data: { id: GOOGLE_PAY_ORDER_ID } }),
+      });
+      assert.equal(res.status, 200);
+    }
+    const stored = await options.mercadopagoGooglePayStore.getByOrderId(GOOGLE_PAY_ORDER_ID);
+    assert.equal(stored.status, "PAID");
+    assert.equal(followUps, 1);
+  });
+});
+
+test("Google Pay MP: reconciliação confirma IN_ANALYSIS pendente", async () => {
+  const options = googlePayServerOptions({
+    mercadopagoGooglePayCreateFn: async (payload) => googlePayRawOrder(payload.referenceId, "IN_ANALYSIS"),
+  });
+  const server = createAppServer({ auth: makeAuthMock(), nowFn: () => FIXED_NOW, ...options });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = server.address();
+    await postGooglePayOrder(`http://127.0.0.1:${port}`);
+    const counts = await server.reconcilePendingPayments();
+    assert.equal(counts.mercadoPagoGooglePay.paid, 1);
+    const stored = await options.mercadopagoGooglePayStore.getByOrderId(GOOGLE_PAY_ORDER_ID);
+    assert.equal(stored.status, "PAID");
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("Google Pay MP: cliente monta payload Orders 1x com idempotency da tentativa", async () => {
+  let seenHeaders = null;
+  let seenBody = null;
+  const client = createMercadoPagoClient({
+    env: {
+      MERCADOPAGO_GOOGLE_PAY_ENABLED: "true",
+      MERCADOPAGO_ENVIRONMENT: "test",
+      MERCADOPAGO_TEST_ACCESS_TOKEN: "TEST-token",
+    },
+    flagEnvName: "MERCADOPAGO_GOOGLE_PAY_ENABLED",
+    fetchImpl: async (url, options) => {
+      seenHeaders = options.headers;
+      seenBody = JSON.parse(options.body);
+      return { ok: true, status: 201, async json() { return googlePayRawOrder("mp101-abc-1"); } };
+    },
+  });
+  await client.createGooglePayOrder({
+    referenceId: "mp101-abc-1",
+    customerEmail: "maria.teste@example.com",
+    customerTaxId: "529.982.247-25",
+    itemName: "Volume Brasileiro",
+    amountCents: 13000,
+    googlePayToken: "token-google-pay-teste-123",
+    paymentMethodId: "visa",
+  });
+  assert.equal(seenHeaders["X-Idempotency-Key"], "mp101-abc-1");
+  assert.equal(seenBody.total_amount, "130.00");
+  assert.deepEqual(seenBody.transactions.payments[0].payment_method, {
+    id: "visa", type: "credit_card",
+    token: "token-google-pay-teste-123", installments: 1,
+  });
+  const sanitized = sanitizeMercadoPagoGooglePayOrder(googlePayRawOrder("mp101-abc-1"));
+  assert.equal(JSON.stringify(sanitized).includes("token"), false);
+  assert.equal(
+    createConfiguredMercadoPagoGooglePayStore({ MERCADOPAGO_GOOGLE_PAY_PAYMENT_STORE: "memory" }),
+    null
+  );
+  assert.equal(
+    createConfiguredMercadoPagoGooglePayStore({
+      MERCADOPAGO_GOOGLE_PAY_PAYMENT_STORE: "firestore",
+      FIRESTORE_PROJECT_ID: "beauty-amanda-souza",
+      MERCADOPAGO_ENVIRONMENT: "production",
+    }).collection,
+    "mercadopago_google_pay_orders_production"
+  );
+});
