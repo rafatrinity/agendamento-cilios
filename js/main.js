@@ -527,7 +527,7 @@ function stopPixTimers() {
 // CSS), título, valor e procedimento. Sem isso, o PAID detectado pelo
 // polling mudava só um texto pequeno de status e o QR continuava na
 // tela, sem a cliente perceber que pagou.
-function showPaymentSuccess(section, { title, amountFormatted, procName }) {
+function showPaymentSuccess(section, { title, amountFormatted, procName, note }) {
   section.querySelector(".payment-success")?.remove();
   const success = document.createElement("div");
   success.className = "payment-success";
@@ -541,11 +541,13 @@ function showPaymentSuccess(section, { title, amountFormatted, procName }) {
     </span>
     <strong class="payment-success-title"></strong>
     <p class="payment-success-detail"></p>
-    <p class="payment-success-note">Seu horário está reservado e pago com desconto. A profissional confirmará pelo WhatsApp. 💅</p>`;
+    <p class="payment-success-note"></p>`;
   // textContent: valor/procedimento nunca viram HTML.
   success.querySelector(".payment-success-title").textContent = title;
   success.querySelector(".payment-success-detail").textContent =
     [amountFormatted, procName].filter(Boolean).join(" · ");
+  success.querySelector(".payment-success-note").textContent = note
+    || "Seu horário está reservado e pago. A profissional confirmará pelo WhatsApp. 💅";
   section.prepend(success);
   return success;
 }
@@ -666,6 +668,7 @@ function restorePixPaymentSection() {
       title: "Pix recebido com sucesso",
       amountFormatted: saved.amountFormatted || "",
       procName: saved.procName,
+      note: "Seu horário está reservado e pago com desconto de 5%. A profissional confirmará pelo WhatsApp. 💅",
     });
     return;
   }
@@ -702,6 +705,7 @@ function restorePixPaymentSection() {
           title: "Pix recebido com sucesso",
           amountFormatted: updated.amountFormatted || saved.amountFormatted || "",
           procName: saved.procName,
+          note: "Seu horário está reservado e pago com desconto de 5%. A profissional confirmará pelo WhatsApp. 💅",
         });
         return;
       }
@@ -818,6 +822,7 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
         title: "Pix recebido com sucesso",
         amountFormatted: order?.amountFormatted || formatBRL(discounted),
         procName: booking.proc.name,
+        note: "Seu horário está reservado e pago com desconto de 5%. A profissional confirmará pelo WhatsApp. 💅",
       });
     }
     if (pixSheetState) { pixSheetState.finished = true; pixSheetState.paid = paid; }
@@ -1138,23 +1143,23 @@ async function unmountCardBrick() {
 
 function setupCardPaymentSection(content, booking, apiResult, options = {}, restoredOrder = null) {
   stopCardTimers();
-  const discounted = discountedAmountCents(booking.proc.price) / 100;
+  // Cartão é preço cheio: os 5% de desconto valem só no Pix.
+  const fullPrice = booking.proc.price;
   const section = document.createElement("div");
   section.className = "pix-payment card-payment";
   section.innerHTML = `
     <p class="pix-reserved-banner">✓ Horário reservado para você</p>
-    <p class="pix-payment-note">Pague <strong class="card-amount"></strong> (em vez de
-      <s class="card-original"></s>) no crédito ou débito, à vista, dentro de
-      ${CONFIG.PIX_PAYMENT_WINDOW_MINUTES} minutos para garantir os
-      ${CONFIG.PIX_DISCOUNT_PERCENT}% de desconto. Se não pagar, seu agendamento
+    <p class="pix-payment-note">Pague <strong class="card-amount"></strong>
+      no crédito ou débito, à vista, dentro de
+      ${CONFIG.PIX_PAYMENT_WINDOW_MINUTES} minutos. O desconto de
+      ${CONFIG.PIX_DISCOUNT_PERCENT}% vale só no Pix. Se não pagar, seu agendamento
       continua pelo valor cheio e a profissional confirma pelo WhatsApp — nada é cancelado automaticamente.</p>
     <div id="cardBrickContainer"></div>
     <button class="btn btn-primary card-retry hidden" type="button">Tentar outro cartão</button>
     <p class="pix-status card-status" role="status" aria-live="polite"></p>
     <p class="pix-payment-note">Dados do cartão são tokenizados pelo Mercado Pago no seu navegador e nunca passam pelo nosso servidor.</p>
   `;
-  section.querySelector(".card-amount").textContent = formatBRL(discounted);
-  section.querySelector(".card-original").textContent = formatBRL(booking.proc.price);
+  section.querySelector(".card-amount").textContent = formatBRL(fullPrice);
   content.appendChild(section);
   const statusEl = section.querySelector(".card-status");
   const retryBtn = section.querySelector(".card-retry");
@@ -1175,8 +1180,9 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
     statusEl.classList.add("hidden");
     showPaymentSuccess(section, {
       title: "Pagamento no cartão confirmado",
-      amountFormatted: order?.amountFormatted || formatBRL(discounted),
+      amountFormatted: order?.amountFormatted || formatBRL(fullPrice),
       procName: booking.proc.name,
+      note: "Seu horário está reservado e pago. A profissional confirmará pelo WhatsApp. 💅",
     });
     if (cardSheetState) { cardSheetState.finished = true; cardSheetState.paid = true; cardSheetState.order = order; }
     updateCardReopenNote(true);
@@ -1228,7 +1234,7 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
       const bricksBuilder = mp.bricks();
       cardBrickController = await bricksBuilder.create("cardPayment", "cardBrickContainer", {
         initialization: {
-          amount: discounted,
+          amount: fullPrice,
           payer: { email: options.clientEmail || "" },
         },
         customization: {
@@ -1340,7 +1346,7 @@ function addCardReopenNote(card, booking, apiResult, options = {}) {
   note.className = "pix-reopen-note card-reopen-note";
   note.innerHTML = `
     <p class="card-reopen-text" role="status">Pagamento no cartão aguardando — seu horário já está reservado. Se não pagar, o agendamento continua pelo valor cheio.</p>
-    <button id="cardReopenBtn" class="btn btn-primary" type="button">Pagar no cartão com desconto</button>`;
+    <button id="cardReopenBtn" class="btn btn-primary" type="button">Pagar no cartão</button>`;
   card.appendChild(note);
   note.querySelector("#cardReopenBtn").addEventListener("click", () => {
     openCardSheet(booking, apiResult, options);
@@ -1353,7 +1359,7 @@ function updateCardReopenNote(paid = false) {
   const text = note.querySelector(".card-reopen-text");
   const button = note.querySelector("#cardReopenBtn");
   if (paid) {
-    text.textContent = "Pagamento no cartão confirmado com desconto ✓ Seu horário está reservado.";
+    text.textContent = "Pagamento no cartão confirmado ✓ Seu horário está reservado.";
     button?.classList.add("hidden");
   } else if (cardSheetState?.finished || loadCardSession()) {
     text.textContent = "Pagamento no cartão em análise ou não concluído — seu agendamento continua reservado e a profissional confirmará pelo WhatsApp.";
@@ -1381,12 +1387,13 @@ function restoreCardPaymentSection() {
     const statusText = card.querySelector(".booking-notification-status");
     if (updated.status === "PAID") {
       clearCardSession();
-      if (statusText) statusText.textContent = "Seu horário está reservado e o pagamento no cartão com desconto já foi confirmado.";
+      if (statusText) statusText.textContent = "Seu horário está reservado e o pagamento no cartão já foi confirmado.";
       if (!card.querySelector(".payment-success")) {
         showPaymentSuccess(card, {
           title: "Pagamento no cartão confirmado",
           amountFormatted: updated.amountFormatted || saved.amountFormatted || "",
           procName: saved.procName,
+          note: "Seu horário está reservado e pago. A profissional confirmará pelo WhatsApp. 💅",
         });
       }
       return true;
@@ -1465,10 +1472,16 @@ function renderPixOffer(proc) {
     `De ${formatBRL(proc.price)} por ${formatBRL(discounted)} pagando agora. ` +
     `Prefere pagar no salão? Conclua o agendamento e pague ${formatBRL(proc.price)} no atendimento.`;
   payBtn.textContent = `Pagar antecipado com Pix · ${formatBRL(discounted)}`;
-  if (cardBtn) cardBtn.textContent = `Pagar antecipado no cartão · ${formatBRL(discounted)}`;
+  // Cartão é preço cheio; desconto de 5% só no Pix.
+  if (cardBtn) cardBtn.textContent = `Pagar antecipado no cartão · ${formatBRL(proc.price)}`;
+  const badge = card?.querySelector(".pix-offer-badge");
+  if (badge) badge.textContent = pixEnabled ? "5% de desconto no Pix" : "Pagamento antecipado";
   if (!pixEnabled && cardEnabled) {
     document.getElementById("pixOfferTitle").textContent =
-      `Pague antecipado no cartão e economize ${formatBRL(savings)}`;
+      "Pague antecipado no cartão";
+    document.getElementById("pixOfferText").textContent =
+      `Valor cheio de ${formatBRL(proc.price)} no crédito ou débito, à vista. ` +
+      "Prefere pagar no salão? Conclua o agendamento e pague no atendimento.";
   }
   if (bookingReviewStage) confirmBtn.textContent = "Concluir agendamento";
 }
