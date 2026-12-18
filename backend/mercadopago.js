@@ -3,9 +3,9 @@
 const crypto = require("crypto");
 
 // Cliente Mercado Pago (issue #90): Pix transparente via Checkout
-// Transparente / API de Orders, alternativa ao PagBank bloqueado
-// (#51). Fail-closed por padrão, no mesmo espírito do Google Pay
-// (#49): só habilita com MERCADOPAGO_PIX_ENABLED=true E
+// Transparente / API de Orders, único provedor de pagamento do
+// projeto. Fail-closed por padrão: só habilita com
+// MERCADOPAGO_PIX_ENABLED=true E
 // MERCADOPAGO_ENVIRONMENT explicitamente "test" ou "production" E o
 // Access Token do ambiente correspondente. Produção exige ainda
 // MERCADOPAGO_PRODUCTION_ENABLED=true e token de produção separado,

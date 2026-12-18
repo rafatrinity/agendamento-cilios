@@ -14,7 +14,6 @@ bloqueios pelo **WhatsApp** (Cloud API).
 | --- | --- |
 | Agendamento | Em produção: disponibilidade real, reserva no Google Calendar, notificação WhatsApp à profissional |
 | Pix Mercado Pago (#90) | **Ativo e testado na página em produção**: Checkout Transparente/API de Orders, 5% de desconto no pagamento antecipado, janela de 30 minutos, flags do frontend e do backend ligadas |
-| Pix/cartão/Google Pay PagBank (#51/#57/#58/#49) | Implementados e validados em sandbox, **flags desligadas**: a produção PagBank está bloqueada por allowlist/homologação da API de Pedidos (issue #51, protocolo de suporte 76490505) |
 | Catálogo e comandos WhatsApp | Em produção: catálogo no Firestore; Amanda altera preços/disponibilidade e bloqueia horários pelo WhatsApp, sempre com confirmação "sim" |
 
 A tag `v1.0.0` marca esta entrada oficial em produção e é criada após os
@@ -63,7 +62,6 @@ sempre reconfirma o pedido na API.
 | `backend/index.js` | Servidor HTTP: `/freebusy`, `/book`, `/catalog`, pagamentos, webhooks, notificações, reconciliação |
 | `backend/catalog.js` | Catálogo dinâmico no Firestore (seed, cache, fallback estático) |
 | `backend/mercadopago.js` | Cliente Mercado Pago: Orders/Pix (#90) e assinatura `x-signature` do webhook |
-| `backend/pagbank.js` | Cliente PagBank: Pedidos Pix/cartão/Google Pay, sandbox/produção fail-closed (#51) |
 | `backend/pix-store.js` | Persistência durável dos pedidos de pagamento no Firestore |
 | `backend/whatsapp-webhook.js`, `backend/whatsapp-commands.js` | Webhook de entrada (#68) e comandos da profissional (#69/#70/#77) |
 | `backend/alerts.js` | Alertas de falha silenciosa (#61) |
@@ -74,7 +72,6 @@ sempre reconfirma o pedido na API.
 | `.github/workflows/test.yml` | CI: executa as duas suítes em PRs e em pushes para `master` |
 | `.github/workflows/deploy-backend.yml` | Deploy automático do backend no Cloud Run em push para `master` que toque `backend/**` (testes + smoke check antes) |
 | `docs/guia-comandos-whatsapp-amanda.md` | Guia de comandos WhatsApp para a Amanda (#75) |
-| `docs/pagbank-etapa-b-producao.md` | Checklist de ativação da produção PagBank (#51) |
 | `docs/alertas-falhas.md` | Mapa de alertas de falha silenciosa (#61) |
 | `docs/plano-limpeza-css.md` | Plano de limpeza dos overrides duplicados de `styles.css` |
 
@@ -136,13 +133,8 @@ em `js/data.js` (`CONFIG`):
 | `STUDIO_NAME`, `STUDIO_ADDRESS` | Nome e endereço exibidos na página |
 | `BOOKING_WINDOW_DAYS` | Janela máxima de agendamento em dias corridos (30) |
 | `MIN_BOOKING_LEAD_MINUTES` | Antecedência mínima em minutos (60) |
-| `PIX_TRANSPARENT_ENABLED` | Pix transparente PagBank na página (#57); `false` (produção PagBank bloqueada, #51) |
-| `MERCADOPAGO_PIX_ENABLED` | Pix transparente Mercado Pago na página (#90); **`true` em produção**; com os dois Pix ligados, o Mercado Pago tem prioridade na oferta |
+| `MERCADOPAGO_PIX_ENABLED` | Pix transparente Mercado Pago na página (#90), único meio antecipado; **`true` em produção** |
 | `PIX_DISCOUNT_PERCENT` / `PIX_PAYMENT_WINDOW_MINUTES` | Desconto do pagamento antecipado (5%) e janela de pagamento em minutos (30); o valor cobrado é sempre calculado no servidor |
-| `CARD_TRANSPARENT_ENABLED` | Cartão transparente PagBank na página (#58); `false` (produção PagBank bloqueada, #51) |
-| `GOOGLE_PAY_ENABLED` | Google Pay na página (#49, slice sandbox); `false` por padrão e fail-closed sem os parâmetros abaixo |
-| `GOOGLE_PAY_MERCHANT_ID` / `GOOGLE_PAY_MERCHANT_NAME` | Merchant do Google Pay & Wallet Console; ID vazio por padrão (obrigatório para exibir o botão) |
-| `GOOGLE_PAY_GATEWAY` / `GOOGLE_PAY_GATEWAY_MERCHANT_ID` | Parâmetros `PAYMENT_GATEWAY` do PagBank doméstico; gateway `"pagbank"` confirmado na tabela oficial da Google Pay API, `gatewayMerchantId` vazio até confirmação do PagBank (não usar PagSeguro International) |
 
 ## Variáveis de ambiente do backend
 
@@ -151,8 +143,8 @@ Nenhuma delas contém segredo neste repositório; os valores reais ficam
 só na configuração do serviço. A coluna "Padrão" é o comportamento do
 código sem a variável; em produção, as flags do Pix Mercado Pago estão
 ligadas (`MERCADOPAGO_PIX_ENABLED`, `MERCADOPAGO_ENVIRONMENT=production`,
-`MERCADOPAGO_PRODUCTION_ENABLED` e store Firestore) e as do PagBank
-estão desligadas.
+`MERCADOPAGO_PRODUCTION_ENABLED` e store Firestore). O Mercado Pago é
+o único provedor de pagamento do projeto.
 
 | Variável | Finalidade | Padrão |
 | --- | --- | --- |
@@ -175,29 +167,15 @@ estão desligadas.
 | `META_APP_SECRET` | App secret do app `beauty amanda` (valida `X-Hub-Signature-256`); guarde no Secret Manager, nunca no Git/chat | sem padrão (sem ele, o webhook responde 503) |
 | `META_WEBHOOK_AUTHORIZED_NUMBERS` | Números que podem comandar pelo WhatsApp, separados por vírgula (só dígitos, com DDI); aceita a forma brasileira com ou sem o 9º dígito | sem padrão (obrigatória para o webhook responder; sem ela vale `META_PROFESSIONAL_RECIPIENTS`, e sem as duas ninguém é autorizado) |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Caminho do JSON da conta de serviço (só local; no Cloud Run usa a conta anexada) | sem padrão |
-| `PAGBANK_ENVIRONMENT` | Ambiente PagBank: `sandbox` ou `production`; produção é fail-closed e exige as duas variáveis abaixo | `sandbox` |
-| `PAGBANK_ACCESS_TOKEN` | Token PagBank Sandbox (Secret Manager no Cloud Run) | sem padrão |
-| `PAGBANK_PRODUCTION_ENABLED` | Habilita produção PagBank, junto com `PAGBANK_ENVIRONMENT=production` e token separado | `false` |
-| `PAGBANK_PRODUCTION_ACCESS_TOKEN` | Access Token de produção PagBank (Secret Manager; nunca igual ao de sandbox) | sem padrão |
-| `PAGBANK_PIX_TRANSPARENT_ENABLED` | Habilita os endpoints de Pix transparente (#57) | `false` |
-| `PAGBANK_CARD_TRANSPARENT_ENABLED` | Habilita os endpoints de cartão transparente (#58) | `false` |
-| `PAGBANK_GOOGLE_PAY_ENABLED` | Habilita os endpoints Google Pay (#49) **somente em sandbox**; em produção responde 403 mesmo ligada | `false` |
-| `GOOGLE_PAY_PAYMENT_STORE` | Persistência durável dos pedidos Google Pay; use `firestore` (sem ela, vale `PIX_PAYMENT_STORE`) | sem padrão (Google Pay retorna 503) |
-| `FIRESTORE_GOOGLE_PAY_COLLECTION` | Coleção dos pedidos Google Pay | `google_pay_orders` |
 | `MERCADOPAGO_PIX_ENABLED` | Habilita os endpoints de Pix Mercado Pago (#90); fail-closed sem ambiente/token | `false` |
 | `MERCADOPAGO_ENVIRONMENT` | Ambiente Mercado Pago: `test` ou `production` (obrigatório e explícito) | sem padrão |
 | `MERCADOPAGO_TEST_ACCESS_TOKEN` | Access Token de teste da aplicação Checkout Transparente (Secret Manager) | sem padrão |
 | `MERCADOPAGO_PRODUCTION_ENABLED` | Habilita produção Mercado Pago, junto com token de produção separado | `false` |
 | `MERCADOPAGO_PRODUCTION_ACCESS_TOKEN` | Access Token de produção (Secret Manager; nunca igual ao de teste) | sem padrão |
 | `MERCADOPAGO_WEBHOOK_SECRET` | Segredo de assinatura dos webhooks da aplicação (valida `x-signature`); guarde no Secret Manager. **Em produção está temporariamente sem segredo** (diagnóstico pendente) | sem padrão (sem ele, o webhook só reconfirma na API e nunca confia no payload) |
-| `MERCADOPAGO_PIX_PAYMENT_STORE` | Persistência durável dos pedidos Pix Mercado Pago; use `firestore` (sem ela, vale `PIX_PAYMENT_STORE`) | sem padrão (Pix retorna 503) |
+| `MERCADOPAGO_PIX_PAYMENT_STORE` | Persistência durável dos pedidos Pix Mercado Pago; use `firestore` | sem padrão (Pix retorna 503) |
 | `FIRESTORE_MERCADOPAGO_PIX_COLLECTION` | Coleção dos pedidos Pix Mercado Pago | `mercadopago_pix_orders` (teste) / `mercadopago_pix_orders_production` |
-| `CARD_PAYMENT_STORE` | Persistência durável dos pedidos de cartão; use `firestore` (sem ela, vale `PIX_PAYMENT_STORE`) | sem padrão (cartão retorna 503) |
-| `FIRESTORE_CARD_COLLECTION` | Coleção dos pedidos de cartão | `card_orders` |
-| `PAGBANK_WEBHOOK_URL` | URL pública do webhook enviada como `notification_urls` no pedido Pix | sem padrão |
-| `PIX_PAYMENT_STORE` | Persistência durável dos pedidos Pix; use `firestore` | sem padrão (Pix retorna 503) |
-| `FIRESTORE_PROJECT_ID` | Projeto do Firestore dos pedidos Pix — **obrigatória e explícita** com `PIX_PAYMENT_STORE=firestore` (o Cloud Run não injeta `GOOGLE_CLOUD_PROJECT` automaticamente; sem ela o Pix responde 503) | sem padrão |
-| `FIRESTORE_PIX_COLLECTION` | Coleção dos pedidos Pix | `pix_orders` |
+| `FIRESTORE_PROJECT_ID` | Projeto do Firestore — **obrigatória e explícita** com `MERCADOPAGO_PIX_PAYMENT_STORE=firestore` (o Cloud Run não injeta `GOOGLE_CLOUD_PROJECT` automaticamente; sem ela o Pix responde 503) | sem padrão |
 | `CATALOG_STORE` | Catálogo dinâmico (#67): com `FIRESTORE_PROJECT_ID` definido, preços/promoção/disponibilidade vêm da coleção `catalog` do Firestore (seed automático do catálogo atual, cache de 30s, fallback estático se o Firestore cair); use `off`/`static` para desligar | ligado com projeto |
 | `FIRESTORE_CATALOG_COLLECTION` | Coleção do catálogo dinâmico | `catalog` |
 | `WHATSAPP_COMMAND_STORE` | Estado/auditoria/dedupe dos comandos pelo WhatsApp (#69) no Firestore (coleções `whatsapp_state`, `whatsapp_audit`, `whatsapp_processed`); use `off` para desligar | ligado com `FIRESTORE_PROJECT_ID` |
@@ -210,43 +188,16 @@ estão desligadas.
 | `ALERT_COOLDOWN_MINUTES` | Intervalo mínimo entre alertas repetidos do mesmo tipo (#61) | `15` |
 | `PAYMENT_RECONCILE_SECRET` | Segredo do `POST /internal/reconcile-payments` (Cloud Scheduler reconfirma pagamentos pendentes na API); guarde no Secret Manager | sem padrão (sem ele, o endpoint responde 503) |
 
-### Pix transparente PagBank (issue #57) — desligado, produção bloqueada
-
-> Estado: validado em sandbox; **flags desligadas** nos dois lados. A
-> produção PagBank está bloqueada por allowlist/homologação da API de
-> Pedidos (issue #51, protocolo de suporte 76490505): a conta foi
-> aprovada e o token autentica, mas criar pedido retorna 403. Quem
-> atende a cliente hoje é o Pix Mercado Pago (#90, abaixo). Retestar
-> PagBank só após a resposta do suporte.
-
-Pagamento antecipado **opcional** dentro da própria página, sem
-redirecionamento. A cliente preenche os dados, vê a mensagem de desconto
-na revisão e escolhe: **pagar antecipado com Pix** (5% de desconto
-calculado no servidor) ou **concluir o agendamento** e pagar o valor
-cheio no salão. Clicar em pagar antecipado **confirma o agendamento,
-bloqueia a agenda, avisa a profissional e abre o bottom sheet** com QR
-Code e copia-e-cola, numa janela de 30 minutos. Se não pagar, o
-agendamento continua pelo valor cheio, como não pago, para a profissional
-conversar pelo WhatsApp — **nenhum cancelamento é automático**; cancelar
-é só manual, na agenda, após conversa. O pedido é registrado de forma
-durável (Firestore) com referência idempotente ligada ao evento do
-Calendar e estado `awaiting_payment`/`paid_discount`/`unpaid_full_price`;
-CPF/e-mail não são persistidos. A confirmação financeira vem do webhook
-reconfirmado na API, com polling sanitizado como complemento. Atrás de flag desligada nos dois lados
-(`PIX_TRANSPARENT_ENABLED` no frontend e
-`PAGBANK_PIX_TRANSPARENT_ENABLED` no backend); produção só após a
-liberação da Etapa B da #51 e autorização explícita (checklist em
-`docs/pagbank-etapa-b-producao.md`).
-
 ### Pix Mercado Pago (issue #90) — ativo em produção
 
 > Estado: **ativo e testado na página em produção** (2026-12-18), com
 > flags ligadas nos dois lados (`MERCADOPAGO_PIX_ENABLED` no frontend e
 > no backend, ambiente `production` com token próprio no Secret
-> Manager e store Firestore). É o Pix que a cliente usa enquanto a
-> produção PagBank está bloqueada (#51).
+> Manager e store Firestore). É o único meio de pagamento antecipado
+> do projeto.
 
-Mesmo fluxo e regras do Pix PagBank (#57) — bottom sheet com QR e
+Pagamento antecipado **opcional** dentro da própria página, sem
+redirecionamento: bottom sheet com QR e
 copia-e-cola, 5% de desconto calculado no servidor, janela de 30
 minutos (a ordem nasce com `expiration_time: "PT30M"`), reserva
 confirmada/bloqueada ao clicar em pagar antecipado, nunca cancela
@@ -269,56 +220,6 @@ WhatsApp. Pendência conhecida: a validação de assinatura
 estado o webhook não confia em nada do payload e só usa a notificação
 como gatilho para reconfirmar o pedido na API.
 
-### Cartão transparente (issue #58)
-
-Mesmo fluxo do Pix: pagar antecipado com cartão (crédito ou débito,
-**à vista** até a decisão de parcelamento de #43/#50) confirma a
-reserva, abre o bottom sheet com formulário na identidade do Atelier e
-aplica os mesmos 5% de desconto na janela de 30 minutos. O número,
-validade e CVV são criptografados **no navegador** pelo PagBank.js com
-a chave pública da conta (`GET /pagbank/sandbox/card/public-key`); só o
-texto criptografado vai ao backend, que recusa payload com dado bruto
-de cartão e nunca loga nem persiste cartão/CPF/e-mail. Estados:
-aprovado (`PAID`), recusado com mensagem amigável e nova tentativa
-(referência nova por tentativa, teto de 5) e `IN_ANALYSIS` aguardando
-confirmação por webhook reconfirmado/polling — estado de produção, não
-simulável no Sandbox, onde os cartões fictícios só aprovam ou recusam.
-Débito pode exigir autenticação adicional do emissor em produção; no
-Sandbox o comportamento é o mesmo da cobrança comum. Não pagar nunca
-cancela: continua pelo valor cheio para conversa no WhatsApp. Flags
-desligadas nos dois lados (`CARD_TRANSPARENT_ENABLED` e
-`PAGBANK_CARD_TRANSPARENT_ENABLED`); produção bloqueada junto com o
-restante do PagBank (Etapa B da #51, protocolo 76490505), e depois da
-liberação ainda exige chave pública e token próprios.
-
-### Google Pay (issue #49, slice sandbox)
-
-Mesmo fluxo do Pix/cartão: pagar antecipado com Google Pay confirma a
-reserva, abre o bottom sheet com o **botão oficial do Google Pay**
-(`pay.js`) e aplica os mesmos 5% de desconto à vista na janela de 30
-minutos. Neste slice o ambiente do Google Pay é **sempre `TEST`** e o
-backend é **fail-closed fora de sandbox**: `PAGBANK_GOOGLE_PAY_ENABLED`
-só habilita com `PAGBANK_ENVIRONMENT=sandbox`; em produção os
-endpoints respondem 403 mesmo com a flag ligada. O botão só aparece
-com flag do frontend ligada, configuração completa
-(`GOOGLE_PAY_MERCHANT_ID` e `GOOGLE_PAY_GATEWAY_MERCHANT_ID` em
-`js/data.js`, vazios por padrão; `GOOGLE_PAY_GATEWAY` é `"pagbank"`,
-confirmado na tabela oficial de gateways da Google Pay API) e
-`isReadyToPay` positivo. A credencial que o Google devolve vai uma
-única vez ao backend e ao PagBank (objeto `wallet`
-`{type: "GOOGLE_PAY", credential}` na API de Pedidos); nunca é
-persistida nem logada, e dado bruto de cartão é recusado. Estados:
-aprovado (`PAID`), recusado com nova tentativa (referência nova por
-tentativa, teto de 5) e `IN_ANALYSIS`/`WAITING` aguardando webhook
-reconfirmado/polling/reconciliação. Não pagar nunca cancela: continua
-pelo valor cheio para conversa no WhatsApp. Pendências antes de
-qualquer produção: confirmar o `gatewayMerchantId` com o PagBank
-doméstico (`gateway: "pagbank"` já confirmado; não usar PagSeguro
-International, produto diferente) e a forma exata do
-`payment_method`, aprovação do site no Google Pay & Wallet Console e
-liberação da API de Pedidos em produção (#51, protocolo 76490505).
-Apple Pay e Pix por biometria continuam fora deste slice, na #49.
-
 ### Notificação à profissional por WhatsApp
 
 Após criar o evento, o backend envia o template `notificacao_profissional`
@@ -332,7 +233,7 @@ cliente, procedimento, data, horário, telefone da cliente só com dígitos
 formulário. Sem `META_ACCESS_TOKEN`/`META_PHONE_NUMBER_ID`, o agendamento
 continua sendo registrado e cada destinatário retorna `not_configured` em
 `notifications` (números mascarados na resposta). Quando o pagamento
-antecipado (Pix, cartão ou Google Pay) é confirmado (`PAID` reconfirmado na API,
+antecipado no Pix é confirmado (`PAID` reconfirmado na API,
 via webhook ou polling), o evento do Calendar é atualizado para
 **PAGO com desconto** (`paymentState: paid_discount`) e os mesmos
 destinatários recebem uma mensagem de acompanhamento "Pagamento

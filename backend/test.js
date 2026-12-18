@@ -814,449 +814,13 @@ test("backend aplica janela de 30 dias e antecedência mínima sem pausa fixa", 
   }, FIXED_NOW).ok, true);
 });
 
-const {
-  PAGBANK_PRODUCTION_BASE_URL,
-  PAGBANK_SANDBOX_BASE_URL,
-  createPagBankClient,
-  getPagBankConfig,
-  getPagBankSandboxStatus,
-} = require("./pagbank");
-
-test("PagBank: sandbox é padrão e produção exige três chaves (#51 Etapa B)", () => {
-  assert.equal(getPagBankConfig({}).configured, false);
-  assert.equal(getPagBankConfig({}).reason, "missing_access_token");
-  assert.equal(getPagBankConfig({}).environment, "sandbox");
-
-  // production sem flag explícita: fail-closed mesmo com token presente.
-  const disabled = getPagBankConfig({
-    PAGBANK_ENVIRONMENT: "production",
-    PAGBANK_PRODUCTION_ACCESS_TOKEN: "token-producao-de-teste",
-  });
-  assert.equal(disabled.configured, false);
-  assert.equal(disabled.baseUrl, null);
-  assert.equal(disabled.reason, "production_disabled");
-
-  // flag ligada sem token separado de produção: fail-closed.
-  const noToken = getPagBankConfig({
-    PAGBANK_ENVIRONMENT: "production",
-    PAGBANK_PRODUCTION_ENABLED: "true",
-    PAGBANK_ACCESS_TOKEN: "token-sandbox-de-teste",
-  });
-  assert.equal(noToken.configured, false);
-  assert.equal(noToken.reason, "missing_production_access_token");
-
-  // token de produção igual ao de sandbox: credencial trocada, recusa.
-  const sameToken = getPagBankConfig({
-    PAGBANK_ENVIRONMENT: "production",
-    PAGBANK_PRODUCTION_ENABLED: "true",
-    PAGBANK_ACCESS_TOKEN: "mesmo-token",
-    PAGBANK_PRODUCTION_ACCESS_TOKEN: "mesmo-token",
-  });
-  assert.equal(sameToken.configured, false);
-  assert.equal(sameToken.reason, "production_token_equals_sandbox");
-
-  const production = getPagBankConfig({
-    PAGBANK_ENVIRONMENT: "production",
-    PAGBANK_PRODUCTION_ENABLED: "true",
-    PAGBANK_ACCESS_TOKEN: "token-sandbox-de-teste",
-    PAGBANK_PRODUCTION_ACCESS_TOKEN: "token-producao-de-teste",
-  });
-  assert.equal(production.configured, true);
-  assert.equal(production.baseUrl, PAGBANK_PRODUCTION_BASE_URL);
-
-  const sandbox = getPagBankConfig({
-    PAGBANK_ENVIRONMENT: "sandbox",
-    PAGBANK_ACCESS_TOKEN: "token-de-teste",
-  });
-  assert.equal(sandbox.configured, true);
-  assert.equal(sandbox.baseUrl, PAGBANK_SANDBOX_BASE_URL);
-});
-
-test("PagBank: verifyAuthentication usa leitura inofensiva e não expõe o token", async () => {
-  const calls = [];
-  const fetchMock = async (url, options) => {
-    calls.push({ url: String(url), options });
-    return {
-      ok: false,
-      status: 404,
-      async json() {
-        return { error_messages: [{ code: "NOT_FOUND", description: "Not Found" }] };
-      },
-    };
-  };
-
-  const status = await getPagBankSandboxStatus({
-    fetchImpl: fetchMock,
-    env: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-secreto-de-teste" },
-  });
-
-  assert.equal(status.configured, true);
-  assert.equal(status.environment, "sandbox");
-  assert.equal(status.authenticated, true);
-  assert.equal(status.httpStatus, 404);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].url.startsWith(`${PAGBANK_SANDBOX_BASE_URL}/orders/ORDE_`), true);
-  assert.equal(calls[0].options.method, "GET");
-  assert.equal(calls[0].options.headers.Authorization, "Bearer token-secreto-de-teste");
-  assert.equal(JSON.stringify(status).includes("token-secreto-de-teste"), false);
-});
-
-test("PagBank: token recusado retorna authenticated=false sem vazar credencial", async () => {
-  const fetchMock = async () => ({
-    ok: false,
-    status: 401,
-    async json() {
-      return { error_messages: [{ code: "UNAUTHORIZED", description: "token-secreto-de-teste" }] };
-    },
-  });
-
-  const status = await getPagBankSandboxStatus({
-    fetchImpl: fetchMock,
-    env: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-secreto-de-teste" },
-  });
-
-  assert.equal(status.authenticated, false);
-  assert.equal(status.httpStatus, 401);
-  assert.equal(JSON.stringify(status).includes("token-secreto-de-teste"), false);
-});
-
-test("PagBank: cliente rejeita URL base incompatível com o ambiente e pedido inválido", async () => {
-  assert.throws(
-    () => createPagBankClient({
-      config: {
-        configured: true,
-        environment: "sandbox",
-        baseUrl: "https://api.pagseguro.com",
-        accessToken: "token-de-teste",
-        reason: null,
-      },
-    }),
-    /URL base não corresponde ao ambiente/
-  );
-
-  const client = createPagBankClient({
-    fetchImpl: async () => { throw new Error("não deveria chamar a rede"); },
-    env: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-de-teste" },
-  });
-  await assert.rejects(() => client.getOrder("pedido-invalido"), /inválido/);
-});
-
-test("GET /pagbank/sandbox/status retorna diagnóstico sanitizado", async () => {
-  await withServer(
-    {
-      pagbankStatusFn: async () => ({
-        configured: true,
-        environment: "sandbox",
-        reason: null,
-        authenticated: true,
-        httpStatus: 404,
-      }),
-    },
-    async (baseUrl) => {
-      const res = await fetch(`${baseUrl}/pagbank/sandbox/status`);
-      assert.equal(res.status, 200);
-      const body = await res.json();
-      assert.equal(body.ok, true);
-      assert.equal(body.pagbank.configured, true);
-      assert.equal(body.pagbank.environment, "sandbox");
-      assert.equal(body.pagbank.authenticated, true);
-      assert.equal(JSON.stringify(body).toLowerCase().includes("token"), false);
-    }
-  );
-});
-
-test("PagBank: cliente envia AbortSignal de timeout para fetchImpl", async () => {
-  let receivedSignal = null;
-  const fetchMock = async (_url, options) => {
-    receivedSignal = options.signal;
-    return {
-      ok: false,
-      status: 404,
-      async json() {
-        return { error_messages: [{ code: "NOT_FOUND" }] };
-      },
-    };
-  };
-
-  const status = await getPagBankSandboxStatus({
-    fetchImpl: fetchMock,
-    env: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-de-teste" },
-    timeoutMs: 2500,
-  });
-
-  assert.equal(status.authenticated, true);
-  assert.equal(receivedSignal instanceof AbortSignal, true);
-});
-
-test("GET /pagbank/sandbox/status não cacheia authenticated=false e usa config no erro 502", async () => {
-  let calls = 0;
-  let authResult = false;
-
-  await withServer(
-    {
-      pagbankEnv: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-de-teste" },
-      pagbankStatusFn: async () => {
-        calls += 1;
-        return {
-          configured: true,
-          environment: "sandbox",
-          reason: null,
-          authenticated: authResult,
-          httpStatus: authResult ? 404 : 401,
-        };
-      },
-    },
-    async (baseUrl) => {
-      const r1 = await fetch(`${baseUrl}/pagbank/sandbox/status`);
-      assert.equal(r1.status, 200);
-      assert.equal((await r1.json()).pagbank.authenticated, false);
-
-      const r2 = await fetch(`${baseUrl}/pagbank/sandbox/status`);
-      assert.equal(r2.status, 200);
-      assert.equal((await r2.json()).pagbank.authenticated, false);
-      assert.equal(calls, 2);
-
-      authResult = true;
-      const r3 = await fetch(`${baseUrl}/pagbank/sandbox/status`);
-      assert.equal((await r3.json()).pagbank.authenticated, true);
-      const r4 = await fetch(`${baseUrl}/pagbank/sandbox/status`);
-      assert.equal((await r4.json()).pagbank.authenticated, true);
-      assert.equal(calls, 3);
-    }
-  );
-
-  await withServer(
-    {
-      pagbankEnv: {},
-      pagbankStatusFn: async () => {
-        throw new Error("timeout simulado");
-      },
-    },
-    async (baseUrl) => {
-      const res = await fetch(`${baseUrl}/pagbank/sandbox/status`);
-      assert.equal(res.status, 502);
-      const body = await res.json();
-      assert.equal(body.ok, false);
-      assert.equal(body.pagbank.configured, false);
-      assert.equal(body.pagbank.authenticated, false);
-    }
-  );
-});
-
-test("POST /pagbank/sandbox/webhook valida autenticidade, reconfirma e deduplica", async () => {
-  const crypto = require("crypto");
-  const token = "token-de-teste";
-  const payload = {
-    id: "ORDE_0964CDBB-5641-4309-8EC5-DECE2903BB34",
-    reference_id: "teste-webhook",
-    customer: { name: "Cliente Teste", email: "cliente.teste@example.com" },
-    charges: [{
-      id: "CHAR_A0F4E9AF-A140-45E9-8098-CC9D5AB22BD3",
-      status: "PAID",
-      amount: { value: 1000, currency: "BRL" },
-      payment_method: { type: "CREDIT_CARD" },
-    }],
-  };
-  const rawBody = JSON.stringify(payload);
-  const authenticity = crypto.createHash("sha256").update(`${token}-${rawBody}`).digest("hex");
-  let orderLookups = 0;
-
-  await withServer(
-    {
-      pagbankEnv: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: token },
-      pagbankWebhookOrderFn: async (orderId) => {
-        orderLookups += 1;
-        assert.equal(orderId, payload.id);
-        return payload;
-      },
-    },
-    async (baseUrl) => {
-      const post = (headers) => fetch(`${baseUrl}/pagbank/sandbox/webhook`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...headers },
-        body: rawBody,
-      });
-
-      const forged = await post({ "x-authenticity-token": "0".repeat(64) });
-      assert.equal(forged.status, 401);
-
-      // Sandbox nem sempre assina: sem header, o pedido é aceito somente
-      // após reconfirmação na API, e a reentrega assinada deduplica.
-      const missing = await post({});
-      assert.equal(missing.status, 200);
-      const missingBody = await missing.json();
-      assert.equal(missingBody.duplicate, false);
-      assert.equal(missingBody.charges[0].status, "PAID");
-      assert.equal(JSON.stringify(missingBody).includes("cliente.teste@example.com"), false);
-      assert.equal(orderLookups, 1);
-
-      const first = await post({ "x-authenticity-token": authenticity });
-      assert.equal(first.status, 200);
-      const firstBody = await first.json();
-      assert.equal(firstBody.ok, true);
-      assert.equal(firstBody.duplicate, true);
-      assert.equal(orderLookups, 1);
-
-      const redelivery = await post({ "x-authenticity-token": authenticity });
-      assert.equal(redelivery.status, 200);
-      assert.equal((await redelivery.json()).duplicate, true);
-      assert.equal(orderLookups, 1);
-    }
-  );
-});
-
-test("POST /pagbank/sandbox/webhook sem configuração retorna 503", async () => {
-  await withServer({ pagbankEnv: {} }, async (baseUrl) => {
-    const res = await fetch(`${baseUrl}/pagbank/sandbox/webhook`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-    assert.equal(res.status, 503);
-  });
-});
-
-test("POST /pagbank/webhook em produção exige assinatura válida (#51 Etapa B)", async () => {
-  const payload = { id: "ORDE_0964CDBB-5641-4309-8EC5-DECE2903BB34", reference_id: "teste", charges: [] };
-  await withServer(
-    {
-      pagbankEnv: {
-        PAGBANK_ENVIRONMENT: "production",
-        PAGBANK_PRODUCTION_ENABLED: "true",
-        PAGBANK_ACCESS_TOKEN: "token-sandbox-de-teste",
-        PAGBANK_PRODUCTION_ACCESS_TOKEN: "token-producao-de-teste",
-      },
-      pagbankWebhookOrderFn: async () => { throw new Error("não deveria reconfirmar sem assinatura"); },
-    },
-    async (baseUrl) => {
-      const res = await fetch(`${baseUrl}/pagbank/webhook`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      assert.equal(res.status, 401);
-    }
-  );
-});
-
-test("coleções Firestore de pagamento são distintas por ambiente (#51 Etapa B)", () => {
-  const { paymentCollectionName } = require("./pix-store");
-  // Sandbox mantém as coleções atuais (sem migração/quebra).
-  assert.equal(paymentCollectionName({}, "pix"), "pix_orders");
-  assert.equal(paymentCollectionName({ PAGBANK_ENVIRONMENT: "sandbox" }, "card"), "card_orders");
-  // Produção usa coleções próprias por padrão.
-  assert.equal(paymentCollectionName({ PAGBANK_ENVIRONMENT: "production" }, "pix"), "pix_orders_production");
-  assert.equal(paymentCollectionName({ PAGBANK_ENVIRONMENT: "production" }, "card"), "card_orders_production");
-  // Override explícito continua valendo.
-  assert.equal(
-    paymentCollectionName({ PAGBANK_ENVIRONMENT: "production", FIRESTORE_PIX_COLLECTION: "pix_real" }, "pix"),
-    "pix_real"
-  );
-});
-
-test("HTTP fail-closed: produção sem flag de método responde 403 e alias sandbox 404 (#51 Etapa B)", async () => {
-  await withServer(
-    {
-      pagbankEnv: {
-        PAGBANK_ENVIRONMENT: "production",
-        PAGBANK_PRODUCTION_ENABLED: "true",
-        PAGBANK_ACCESS_TOKEN: "token-sandbox-de-teste",
-        PAGBANK_PRODUCTION_ACCESS_TOKEN: "token-producao-de-teste",
-        // PAGBANK_PIX_TRANSPARENT_ENABLED / CARD ausentes = desligadas.
-      },
-    },
-    async (baseUrl) => {
-      const post = (path) => fetch(`${baseUrl}${path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
-      assert.equal((await post("/pagbank/pix/orders")).status, 403);
-      assert.equal((await post("/pagbank/card/orders")).status, 403);
-      assert.equal((await fetch(`${baseUrl}/pagbank/card/public-key`)).status, 403);
-      // Alias /pagbank/sandbox/* não existe em produção.
-      assert.equal((await post("/pagbank/sandbox/pix/orders")).status, 404);
-      assert.equal((await fetch(`${baseUrl}/pagbank/sandbox/status`)).status, 404);
-    }
-  );
-});
-
-test("HTTP fail-closed: produção sem PAGBANK_PRODUCTION_ENABLED responde 403 mesmo com flags de método (#51 Etapa B)", async () => {
-  await withServer(
-    {
-      pagbankEnv: {
-        PAGBANK_ENVIRONMENT: "production",
-        // Sem PAGBANK_PRODUCTION_ENABLED: cliente desconfigurado.
-        PAGBANK_ACCESS_TOKEN: "token-sandbox-de-teste",
-        PAGBANK_PRODUCTION_ACCESS_TOKEN: "token-producao-de-teste",
-        PAGBANK_PIX_TRANSPARENT_ENABLED: "true",
-        PAGBANK_CARD_TRANSPARENT_ENABLED: "true",
-      },
-    },
-    async (baseUrl) => {
-      const post = (path) => fetch(`${baseUrl}${path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
-      assert.equal((await post("/pagbank/pix/orders")).status, 403);
-      assert.equal((await post("/pagbank/card/orders")).status, 403);
-    }
-  );
-});
-
-test("POST /pagbank/sandbox/webhook resume notificação avulsa CHAR_ com campos na raiz", async () => {
-  const crypto = require("crypto");
-  const token = "token-de-teste";
-  const payload = {
-    id: "CHAR_A0F4E9AF-A140-45E9-8098-CC9D5AB22BD3",
-    reference_id: "teste-webhook-charge",
-    status: "PAID",
-    amount: { value: 1000, currency: "BRL" },
-    payment_method: { type: "CREDIT_CARD" },
-    customer: { name: "Cliente Teste", email: "cliente.teste@example.com" },
-  };
-  const rawBody = JSON.stringify(payload);
-  const authenticity = crypto.createHash("sha256").update(`${token}-${rawBody}`).digest("hex");
-
-  await withServer(
-    { pagbankEnv: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: token } },
-    async (baseUrl) => {
-      const unsigned = await fetch(`${baseUrl}/pagbank/sandbox/webhook`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: rawBody,
-      });
-      assert.equal(unsigned.status, 401);
-
-      const res = await fetch(`${baseUrl}/pagbank/sandbox/webhook`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-authenticity-token": authenticity,
-        },
-        body: rawBody,
-      });
-      assert.equal(res.status, 200);
-      const body = await res.json();
-      assert.equal(body.ok, true);
-      assert.equal(body.charges.length, 1);
-      assert.equal(body.charges[0].id, payload.id);
-      assert.equal(body.charges[0].status, "PAID");
-      assert.equal(body.charges[0].amountCents, 1000);
-      assert.equal(body.charges[0].method, "CREDIT_CARD");
-      assert.equal(JSON.stringify(body).includes("cliente.teste@example.com"), false);
-    }
-  );
-});
-
-// --- Pix transparente (#57) -------------------------------------------------
+// --- Pix Mercado Pago (#90): helpers compartilhados ------------------------
 const { createMemoryPixStore } = require("./pix-store");
-const { calculatePixAmountCents, pixReferenceId, pixPaymentState } = require("./index");
+const { mercadoPagoPixReferenceId: pixReferenceId, pixPaymentState } = require("./index");
 
-const PIX_ORDER_ID = "ORDE_11111111-2222-4333-8444-555555555555";
+const PIX_ORDER_ID = "ORDTST11111111222243338444555555555555";
 const PIX_PAYLOAD = {
-  bookingEventId: "evento-calendario-57",
+  bookingEventId: "evento-calendario-90",
   procId: "volume-brasileiro",
   clientName: "Maria Silva",
   clientEmail: "maria.teste@example.com",
@@ -1264,39 +828,60 @@ const PIX_PAYLOAD = {
   amountCents: 1, // deve ser ignorado: valor vem do catálogo do servidor
 };
 
-function pixRawOrder(referenceId, status) {
+function pixRawOrder(referenceId, status = "WAITING", orderId = PIX_ORDER_ID) {
+  const mapped = {
+    WAITING: ["action_required", "waiting_transfer"],
+    PAID: ["processed", "accredited"],
+    EXPIRED: ["canceled", "expired"],
+    DECLINED: ["failed", "failed"],
+    CANCELED: ["canceled", "canceled"],
+  }[status] || ["action_required", "waiting_transfer"];
   return {
-    id: PIX_ORDER_ID,
-    reference_id: referenceId,
-    customer: { name: "Maria Silva", email: "maria.teste@example.com", tax_id: "52998224725" },
-    qr_codes: [{
-      amount: { value: 12350 },
-      expiration_date: new Date(FIXED_NOW + 30 * 60_000).toISOString(),
-      text: "pix-copia-e-cola-teste",
-      links: [{ rel: "QRCODE.PNG", href: "https://sandbox.example/qr.png" }],
-    }],
-    charges: status ? [{ id: "CHAR_teste", status, amount: { value: 12350 } }] : [],
+    id: orderId,
+    type: "online",
+    status: mapped[0],
+    status_detail: mapped[1],
+    total_amount: "123.50",
+    external_reference: referenceId,
+    payer: { email: "maria.teste@example.com" },
+    transactions: {
+      payments: [{
+        id: "PAYTST11111111222243338444555555555555",
+        status: mapped[0],
+        status_detail: mapped[1],
+        amount: "123.50",
+        payment_method: {
+          id: "pix",
+          type: "bank_transfer",
+          qr_code: "pix-copia-e-cola-teste",
+          qr_code_base64: "aVZCT1J3MEtHZ28=",
+          ticket_url: "https://www.mercadopago.com.br/payments/teste/ticket",
+        },
+      }],
+    },
   };
 }
 
 function pixServerOptions(overrides = {}) {
+  const store = overrides.pixStore || overrides.mercadopagoPixStore || createMemoryPixStore();
   return {
-    pagbankEnv: {
-      PAGBANK_ENVIRONMENT: "sandbox",
-      PAGBANK_ACCESS_TOKEN: "token-de-teste",
-      PAGBANK_PIX_TRANSPARENT_ENABLED: "true",
+    mercadopagoEnv: {
+      MERCADOPAGO_PIX_ENABLED: "true",
+      MERCADOPAGO_ENVIRONMENT: "test",
+      MERCADOPAGO_TEST_ACCESS_TOKEN: "token-de-teste",
     },
-    pixStore: createMemoryPixStore(),
     paidFollowUpFn: async () => {},
     pixBookingVerifyFn: async () => ({ procId: "volume-brasileiro", createdAtMs: FIXED_NOW }),
-    pagbankPixCreateFn: async (payload) => pixRawOrder(payload.referenceId),
-    pagbankPixGetFn: async () => pixRawOrder(pixReferenceId(PIX_PAYLOAD.bookingEventId), "PAID"),
+    mercadopagoPixCreateFn: async (payload) => pixRawOrder(payload.referenceId),
+    mercadopagoPixGetFn: async () => pixRawOrder(pixReferenceId(PIX_PAYLOAD.bookingEventId), "PAID"),
     ...overrides,
+    pixStore: store,
+    mercadopagoPixStore: store,
   };
 }
 
 async function postPixOrder(baseUrl, payload = PIX_PAYLOAD) {
-  const res = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders`, {
+  const res = await fetch(`${baseUrl}/mercadopago/pix/orders`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -1304,161 +889,8 @@ async function postPixOrder(baseUrl, payload = PIX_PAYLOAD) {
   return { status: res.status, body: await res.json() };
 }
 
-test("Pix: flag desligada por padrão retorna 403 sem chamar o PagBank", async () => {
-  let calls = 0;
-  await withServer(
-    pixServerOptions({
-      pagbankEnv: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-de-teste" },
-      pagbankPixCreateFn: async () => { calls += 1; },
-      pagbankPixGetFn: async () => { calls += 1; },
-    }),
-    async (baseUrl) => {
-      const created = await postPixOrder(baseUrl);
-      assert.equal(created.status, 403);
-      const status = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
-      assert.equal(status.status, 403);
-      assert.equal(calls, 0);
-    }
-  );
-});
-
-test("Pix: criação usa catálogo com desconto de 5%, expira em 30 min, persiste e deduplica", async () => {
-  assert.equal(calculatePixAmountCents(130), 12350);
-  const options = pixServerOptions();
-  let createCalls = 0;
-  let seenPayload = null;
-  options.pagbankPixCreateFn = async (payload) => {
-    createCalls += 1;
-    seenPayload = payload;
-    return pixRawOrder(payload.referenceId);
-  };
-  await withServer(options, async (baseUrl) => {
-    const first = await postPixOrder(baseUrl);
-    assert.equal(first.status, 201);
-    assert.equal(first.body.order.amountCents, 12350);
-    assert.equal(first.body.order.originalAmountCents, 13000);
-    assert.equal(first.body.order.discountPercent, 5);
-    assert.equal(first.body.order.status, "WAITING");
-    assert.equal(first.body.order.qrCodeText, "pix-copia-e-cola-teste");
-    assert.equal(
-      first.body.order.expiresAt,
-      new Date(FIXED_NOW + 30 * 60_000).toISOString()
-    );
-    assert.equal(seenPayload.amountCents, 12350);
-    assert.equal(seenPayload.referenceId, pixReferenceId(PIX_PAYLOAD.bookingEventId));
-    const serialized = JSON.stringify(first.body);
-    assert.equal(serialized.includes("52998224725"), false);
-    assert.equal(serialized.includes("maria.teste@example.com"), false);
-
-    const stored = await options.pixStore.getByReference(seenPayload.referenceId);
-    assert.equal(stored.orderId, PIX_ORDER_ID);
-    assert.equal(stored.bookingEventId, PIX_PAYLOAD.bookingEventId);
-    assert.equal("clientTaxId" in stored, false);
-    assert.equal("clientEmail" in stored, false);
-
-    const duplicate = await postPixOrder(baseUrl);
-    assert.equal(duplicate.status, 200);
-    assert.equal(duplicate.body.duplicate, true);
-    assert.equal(duplicate.body.order.orderId, PIX_ORDER_ID);
-    assert.equal(createCalls, 1);
-  });
-});
-
-test("Pix: janela de 30 minutos expirada retorna 410 sem criar cobrança e mantém a reserva", async () => {
-  let createCalls = 0;
-  await withServer(
-    pixServerOptions({
-      pixBookingVerifyFn: async () => ({
-        procId: "volume-brasileiro",
-        createdAtMs: FIXED_NOW - 31 * 60_000,
-      }),
-      pagbankPixCreateFn: async () => { createCalls += 1; },
-    }),
-    async (baseUrl) => {
-      const result = await postPixOrder(baseUrl);
-      assert.equal(result.status, 410);
-      assert.match(result.body.error, /reserva segue válida/);
-      assert.equal(createCalls, 0);
-    }
-  );
-});
-
-test("Pix: polling reconfirma PAID e cobrança vencida vira EXPIRED sem tocar no agendamento", async () => {
-  const options = pixServerOptions();
-  await withServer(options, async (baseUrl) => {
-    await postPixOrder(baseUrl);
-    const paid = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
-    assert.equal(paid.status, 200);
-    assert.equal((await paid.json()).order.status, "PAID");
-    const stored = await options.pixStore.getByOrderId(PIX_ORDER_ID);
-    assert.equal(stored.status, "PAID");
-  });
-
-  let now = FIXED_NOW;
-  const expiring = pixServerOptions({
-    nowFn: () => now,
-    pagbankPixGetFn: async () => pixRawOrder(pixReferenceId(PIX_PAYLOAD.bookingEventId)),
-  });
-  await withServer(expiring, async (baseUrl) => {
-    await postPixOrder(baseUrl);
-    now = FIXED_NOW + 31 * 60_000;
-    const res = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
-    assert.equal((await res.json()).order.status, "EXPIRED");
-    const stored = await expiring.pixStore.getByOrderId(PIX_ORDER_ID);
-    assert.equal(stored.status, "EXPIRED");
-  });
-});
-
-test("Pix: falha do PagBank, CPF inválido e procedimento divergente não criam cobrança", async () => {
-  const options = pixServerOptions({
-    pagbankPixCreateFn: async () => { throw new Error("PagBank Sandbox respondeu HTTP 502."); },
-  });
-  await withServer(options, async (baseUrl) => {
-    const failed = await postPixOrder(baseUrl);
-    assert.equal(failed.status, 502);
-    assert.match(failed.body.error, /reserva segue válida/);
-    assert.equal(
-      await options.pixStore.getByReference(pixReferenceId(PIX_PAYLOAD.bookingEventId)),
-      null
-    );
-    const badCpf = await postPixOrder(baseUrl, { ...PIX_PAYLOAD, clientTaxId: "111.111.111-11" });
-    assert.equal(badCpf.status, 400);
-    const unavailable = await postPixOrder(baseUrl, { ...PIX_PAYLOAD, procId: "fio-a-fio" });
-    assert.equal(unavailable.status, 409); // diverge da reserva, não do catálogo atual
-  });
-});
-
-test("Pix: webhook reconfirmado atualiza o registro durável e reentrega deduplica", async () => {
-  const crypto = require("crypto");
-  const token = "token-de-teste";
-  const referenceId = pixReferenceId(PIX_PAYLOAD.bookingEventId);
-  const payload = pixRawOrder(referenceId, "PAID");
-  const rawBody = JSON.stringify(payload);
-  const authenticity = crypto.createHash("sha256").update(`${token}-${rawBody}`).digest("hex");
-  const options = pixServerOptions({
-    pagbankWebhookOrderFn: async () => payload,
-  });
-  await withServer(options, async (baseUrl) => {
-    await postPixOrder(baseUrl);
-    const post = () => fetch(`${baseUrl}/pagbank/sandbox/webhook`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-authenticity-token": authenticity,
-      },
-      body: rawBody,
-    });
-    const first = await post();
-    assert.equal(first.status, 200);
-    assert.equal((await options.pixStore.getByReference(referenceId)).status, "PAID");
-    const redelivery = await post();
-    assert.equal((await redelivery.json()).duplicate, true);
-    assert.equal((await options.pixStore.getByReference(referenceId)).status, "PAID");
-  });
-});
-
-// --- Store Firestore do Pix: unidade com fetch mockado (#57) ----------------
-const { createConfiguredPixStore, createFirestorePixStore } = require("./pix-store");
+// --- Store Firestore do Pix: unidade com fetch mockado (#90) ----------------
+const { createConfiguredMercadoPagoPixStore, createFirestorePixStore } = require("./pix-store");
 
 function firestoreMockFetch(responses) {
   const calls = [];
@@ -1476,210 +908,14 @@ function firestoreMockFetch(responses) {
 }
 
 const FIRESTORE_RECORD = {
-  referenceId: "pix57-abc",
+  referenceId: "mp90-abc",
   orderId: PIX_ORDER_ID,
   status: "WAITING",
   amountCents: 12350,
 };
 
 
-// --- Cartão transparente (#58) ---------------------------------------------
-const { cardReferenceId, cardPaymentState } = require("./index");
-const CARD_ORDER_ID = "ORDE_22222222-3333-4444-8555-666666666666";
-const ENCRYPTED_CARD = "Q2FydGFvQ3JpcHRvZ3JhZmFkb1Rlc3Rl".repeat(6);
-const CARD_PAYLOAD = {
-  bookingEventId: "evento-calendario-58",
-  procId: "volume-brasileiro",
-  clientName: "Maria Silva",
-  clientEmail: "maria.teste@example.com",
-  clientTaxId: "529.982.247-25",
-  holderName: "MARIA SILVA",
-  cardType: "CREDIT_CARD",
-  encryptedCard: ENCRYPTED_CARD,
-  amountCents: 1, // ignorado: valor vem do catálogo/snapshot do servidor
-};
-
-function cardRawOrder(referenceId, status = "PAID", type = "CREDIT_CARD") {
-  return {
-    id: CARD_ORDER_ID,
-    reference_id: referenceId,
-    customer: { name: "Maria Silva", email: "maria.teste@example.com", tax_id: "52998224725" },
-    charges: [{
-      id: "CHAR_cartao_teste",
-      status,
-      amount: { value: 12350 },
-      payment_method: {
-        type,
-        installments: 1,
-        card: { brand: "visa", last_digits: "1111", encrypted: ENCRYPTED_CARD },
-      },
-    }],
-  };
-}
-
-function cardServerOptions(overrides = {}) {
-  return {
-    pagbankEnv: {
-      PAGBANK_ENVIRONMENT: "sandbox",
-      PAGBANK_ACCESS_TOKEN: "token-de-teste",
-      PAGBANK_CARD_TRANSPARENT_ENABLED: "true",
-    },
-    cardStore: createMemoryPixStore(),
-    paidFollowUpFn: async () => {},
-    pixBookingVerifyFn: async () => ({ procId: "volume-brasileiro", createdAtMs: FIXED_NOW }),
-    pagbankCardPublicKeyFn: async () => "chave-publica-teste",
-    pagbankCardCreateFn: async (payload) => cardRawOrder(payload.referenceId, "PAID", payload.cardType),
-    pagbankCardGetFn: async () => cardRawOrder(cardReferenceId(CARD_PAYLOAD.bookingEventId, 1), "PAID"),
-    ...overrides,
-  };
-}
-
-async function postCardOrder(baseUrl, payload = CARD_PAYLOAD) {
-  const res = await fetch(`${baseUrl}/pagbank/sandbox/card/orders`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  return { status: res.status, body: await res.json() };
-}
-
-test("Cartão: flag desligada por padrão retorna 403 sem chamar o PagBank", async () => {
-  let calls = 0;
-  await withServer(
-    cardServerOptions({
-      pagbankEnv: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-de-teste" },
-      pagbankCardPublicKeyFn: async () => { calls += 1; },
-      pagbankCardCreateFn: async () => { calls += 1; },
-      pagbankCardGetFn: async () => { calls += 1; },
-    }),
-    async (baseUrl) => {
-      assert.equal((await fetch(`${baseUrl}/pagbank/sandbox/card/public-key`)).status, 403);
-      assert.equal((await postCardOrder(baseUrl)).status, 403);
-      assert.equal((await fetch(`${baseUrl}/pagbank/sandbox/card/orders/${CARD_ORDER_ID}`)).status, 403);
-      assert.equal(calls, 0);
-    }
-  );
-});
-
-test("Cartão: chave pública, aprovação à vista com 5%, persiste sanitizado e deduplica", async () => {
-  assert.equal(cardPaymentState("PAID"), "paid_discount");
-  assert.equal(cardPaymentState("IN_ANALYSIS"), "awaiting_payment");
-  assert.equal(cardPaymentState("DECLINED"), "unpaid_full_price");
-  const options = cardServerOptions();
-  let seenPayload = null;
-  options.pagbankCardCreateFn = async (payload) => {
-    seenPayload = payload;
-    return cardRawOrder(payload.referenceId, "PAID", payload.cardType);
-  };
-  await withServer(options, async (baseUrl) => {
-    const keyRes = await fetch(`${baseUrl}/pagbank/sandbox/card/public-key`);
-    assert.equal(keyRes.status, 200);
-    assert.equal((await keyRes.json()).publicKey, "chave-publica-teste");
-
-    const first = await postCardOrder(baseUrl);
-    assert.equal(first.status, 201);
-    assert.equal(first.body.order.status, "PAID");
-    assert.equal(first.body.order.amountCents, 12350);
-    assert.equal(first.body.order.installments, 1);
-    assert.equal(first.body.order.brand, "visa");
-    assert.equal(first.body.order.lastDigits, "1111");
-    assert.equal(first.body.order.paymentState, "paid_discount");
-    assert.equal(seenPayload.encryptedCard, ENCRYPTED_CARD);
-    assert.equal(seenPayload.amountCents, 12350);
-    // Nada sensível na resposta nem no registro persistido.
-    assert.doesNotMatch(JSON.stringify(first.body), /52998224725|maria\.teste|Q2FydGFv/);
-    const stored = await options.cardStore.getByReference(cardReferenceId(CARD_PAYLOAD.bookingEventId, 1));
-    assert.equal(stored.status, "PAID");
-    assert.doesNotMatch(JSON.stringify(stored), /52998224725|maria\.teste|Q2FydGFv/);
-
-    const duplicate = await postCardOrder(baseUrl);
-    assert.equal(duplicate.status, 200);
-    assert.equal(duplicate.body.duplicate, true);
-  });
-});
-
-test("Cartão: recusa amigável permite nova tentativa; IN_ANALYSIS aguarda e deduplica", async () => {
-  let attempt = 0;
-  const options = cardServerOptions({
-    pagbankCardCreateFn: async (payload) => {
-      attempt += 1;
-      return cardRawOrder(payload.referenceId, attempt === 1 ? "DECLINED" : "IN_ANALYSIS", payload.cardType);
-    },
-  });
-  await withServer(options, async (baseUrl) => {
-    const declined = await postCardOrder(baseUrl);
-    assert.equal(declined.status, 201);
-    assert.equal(declined.body.order.status, "DECLINED");
-    assert.equal(declined.body.order.paymentState, "unpaid_full_price");
-    assert.match(declined.body.order.message, /recusado/);
-    assert.match(declined.body.order.message, /continua reservado/);
-
-    const retry = await postCardOrder(baseUrl, { ...CARD_PAYLOAD, cardType: "DEBIT_CARD" });
-    assert.equal(retry.status, 201);
-    assert.equal(retry.body.order.status, "IN_ANALYSIS");
-    assert.equal(retry.body.order.paymentState, "awaiting_payment");
-    assert.equal(retry.body.order.referenceId, cardReferenceId(CARD_PAYLOAD.bookingEventId, 2));
-
-    const duplicate = await postCardOrder(baseUrl);
-    assert.equal(duplicate.status, 200);
-    assert.equal(duplicate.body.duplicate, true);
-    assert.equal(attempt, 2);
-  });
-});
-
-test("Cartão: dado bruto, criptografia inválida e janela expirada não criam cobrança", async () => {
-  let calls = 0;
-  const options = cardServerOptions({
-    pagbankCardCreateFn: async () => { calls += 1; },
-  });
-  await withServer(options, async (baseUrl) => {
-    for (const badPayload of [null, [], "texto", 42]) {
-      assert.equal((await postCardOrder(baseUrl, badPayload)).status, 400);
-    }
-    const raw = await postCardOrder(baseUrl, { ...CARD_PAYLOAD, cardNumber: "4111111111111111", cvv: "123" });
-    assert.equal(raw.status, 400);
-    const badEncrypted = await postCardOrder(baseUrl, { ...CARD_PAYLOAD, encryptedCard: "curto" });
-    assert.equal(badEncrypted.status, 400);
-    const badType = await postCardOrder(baseUrl, { ...CARD_PAYLOAD, cardType: "BOLETO" });
-    assert.equal(badType.status, 400);
-    assert.equal(calls, 0);
-  });
-  await withServer(
-    cardServerOptions({
-      pixBookingVerifyFn: async () => ({
-        procId: "volume-brasileiro",
-        createdAtMs: FIXED_NOW - 31 * 60_000,
-      }),
-      pagbankCardCreateFn: async () => { calls += 1; },
-    }),
-    async (baseUrl) => {
-      const expired = await postCardOrder(baseUrl);
-      assert.equal(expired.status, 410);
-      assert.match(expired.body.error, /reserva segue válida/);
-      assert.equal(calls, 0);
-    }
-  );
-});
-
-test("Cartão: polling reconfirma IN_ANALYSIS para PAID e atualiza o registro", async () => {
-  const options = cardServerOptions({
-    pagbankCardCreateFn: async (payload) => cardRawOrder(payload.referenceId, "IN_ANALYSIS", payload.cardType),
-    pagbankCardGetFn: async () => cardRawOrder(cardReferenceId(CARD_PAYLOAD.bookingEventId, 1), "PAID"),
-  });
-  await withServer(options, async (baseUrl) => {
-    await postCardOrder(baseUrl);
-    const res = await fetch(`${baseUrl}/pagbank/sandbox/card/orders/${CARD_ORDER_ID}`);
-    assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.equal(body.order.status, "PAID");
-    assert.equal(body.order.paymentState, "paid_discount");
-    const stored = await options.cardStore.getByOrderId(CARD_ORDER_ID);
-    assert.equal(stored.status, "PAID");
-  });
-});
-
-
-// --- Acompanhamento de pagamento confirmado (Pix/cartão PAID) --------------
+// --- Acompanhamento de pagamento confirmado (Pix PAID) --------------
 function paidFollowUpFetchMock({ whatsappStatus = 200, description = null } = {}) {
   const calls = { calendarPatch: [], whatsapp: [] };
   const event = {
@@ -1735,10 +971,10 @@ test("Pix PAID: atualiza Calendar como pago e avisa profissional uma única vez"
     const options = pixServerOptions({ fetchImpl, paidFollowUpFn: undefined });
     await withServer(options, async (baseUrl) => {
       await postPixOrder(baseUrl);
-      const paid = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
+      const paid = await fetch(`${baseUrl}/mercadopago/pix/orders/${PIX_ORDER_ID}`);
       assert.equal((await paid.json()).order.status, "PAID");
       // Polling repetido não duplica mensagem nem PATCH.
-      const again = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
+      const again = await fetch(`${baseUrl}/mercadopago/pix/orders/${PIX_ORDER_ID}`);
       assert.equal((await again.json()).order.status, "PAID");
 
       assert.equal(calls.whatsapp.length, 1);
@@ -1760,29 +996,6 @@ test("Pix PAID: atualiza Calendar como pago e avisa profissional uma única vez"
   });
 });
 
-test("Cartão PAID na criação: avisa profissional uma vez, duplicado não repete", async () => {
-  await withMetaEnv(async () => {
-    const { calls, fetchImpl } = paidFollowUpFetchMock();
-    const options = cardServerOptions({ fetchImpl, paidFollowUpFn: undefined });
-    await withServer(options, async (baseUrl) => {
-      const first = await postCardOrder(baseUrl);
-      assert.equal(first.body.order.status, "PAID");
-      const duplicate = await postCardOrder(baseUrl);
-      assert.equal(duplicate.body.duplicate, true);
-      const polling = await fetch(`${baseUrl}/pagbank/sandbox/card/orders/${CARD_ORDER_ID}`);
-      assert.equal((await polling.json()).order.status, "PAID");
-
-      assert.equal(calls.whatsapp.length, 1);
-      assert.match(calls.whatsapp[0].text.body, /pagou antecipado no cartão/);
-      assert.match(calls.whatsapp[0].text.body, /R\$ 123,50/);
-      assert.equal(calls.calendarPatch.length, 1);
-      assert.match(calls.calendarPatch[0].description, /Pagamento: PAGO antecipado no cartão/);
-      const stored = await options.cardStore.getByOrderId(CARD_ORDER_ID);
-      assert.ok(stored.paidFollowUpSentAt);
-    });
-  });
-});
-
 test("Falha do aviso de pago gera alerta e não quebra o polling PAID", async () => {
   await withMetaEnv(async () => {
     const { fetchImpl } = paidFollowUpFetchMock({ whatsappStatus: 500 });
@@ -1794,7 +1007,7 @@ test("Falha do aviso de pago gera alerta e não quebra o polling PAID", async ()
     });
     await withServer(options, async (baseUrl) => {
       await postPixOrder(baseUrl);
-      const paid = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
+      const paid = await fetch(`${baseUrl}/mercadopago/pix/orders/${PIX_ORDER_ID}`);
       assert.equal(paid.status, 200);
       assert.equal((await paid.json()).order.status, "PAID");
       assert.ok(alerts.some((a) => a.type === "paid_notification_failed"));
@@ -1827,12 +1040,7 @@ async function postReconcile(baseUrl, secret) {
 test("Reconciliação: Pix WAITING vira PAID e dispara follow-up uma única vez", async () => {
   const followUps = [];
   const options = pixServerOptions({
-    pagbankEnv: {
-      PAGBANK_ENVIRONMENT: "sandbox",
-      PAGBANK_ACCESS_TOKEN: "token-de-teste",
-      PAGBANK_PIX_TRANSPARENT_ENABLED: "true",
-      PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET,
-    },
+    reconcileEnv: { PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET },
     paidFollowUpFn: async (record, method) => { followUps.push({ record, method }); },
   });
   await withServer(options, async (baseUrl) => {
@@ -1843,17 +1051,17 @@ test("Reconciliação: Pix WAITING vira PAID e dispara follow-up uma única vez"
     const first = await postReconcile(baseUrl, RECONCILE_SECRET);
     assert.equal(first.status, 200);
     assert.equal(first.body.ok, true);
-    assert.deepEqual(first.body.reconcile.pix, {
+    assert.deepEqual(first.body.reconcile.mercadoPagoPix, {
       checked: 1, updated: 1, paid: 1, expired: 0, errors: 0, skipped: 0,
       followUpRetried: 0,
     });
     assert.equal(first.body.reconcile.checked, 1);
     assert.equal(first.body.reconcile.paid, 1);
     // Resposta só com contagens: nenhum dado de pedido/cliente.
-    assert.doesNotMatch(JSON.stringify(first.body), /ORDE_|maria\.teste|52998224725|pix-copia/);
+    assert.doesNotMatch(JSON.stringify(first.body), /ORDTST|maria\.teste|52998224725|pix-copia/);
     assert.equal((await options.pixStore.getByOrderId(PIX_ORDER_ID)).status, "PAID");
     assert.equal(followUps.length, 1);
-    assert.equal(followUps[0].method, "pix");
+    assert.equal(followUps[0].method, "mercadopago_pix");
     assert.equal(followUps[0].record.status, "PAID");
 
     // Segunda varredura não encontra pendente nem repete o follow-up.
@@ -1869,7 +1077,7 @@ test("Reconciliação: sem segredo configurado 503 fail-closed, segredo errado 4
   const countingGet = async () => { getCalls += 1; };
   // Sem PAYMENT_RECONCILE_SECRET: 503 mesmo mandando header.
   await withServer(
-    pixServerOptions({ pagbankPixGetFn: countingGet }),
+    pixServerOptions({ mercadopagoPixGetFn: countingGet }),
     async (baseUrl) => {
       assert.equal((await postReconcile(baseUrl)).status, 503);
       assert.equal((await postReconcile(baseUrl, RECONCILE_SECRET)).status, 503);
@@ -1878,13 +1086,8 @@ test("Reconciliação: sem segredo configurado 503 fail-closed, segredo errado 4
   // Com segredo: ausente/errado é 401 e nada é varrido; certo é 200.
   await withServer(
     pixServerOptions({
-      pagbankEnv: {
-        PAGBANK_ENVIRONMENT: "sandbox",
-        PAGBANK_ACCESS_TOKEN: "token-de-teste",
-        PAGBANK_PIX_TRANSPARENT_ENABLED: "true",
-        PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET,
-      },
-      pagbankPixGetFn: countingGet,
+      reconcileEnv: { PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET },
+      mercadopagoPixGetFn: countingGet,
     }),
     async (baseUrl) => {
       assert.equal((await postReconcile(baseUrl)).status, 401);
@@ -1898,46 +1101,12 @@ test("Reconciliação: sem segredo configurado 503 fail-closed, segredo errado 4
   assert.equal(getCalls, 0);
 });
 
-test("Reconciliação: cartão IN_ANALYSIS vira PAID com follow-up uma única vez", async () => {
-  const followUps = [];
-  const options = cardServerOptions({
-    pagbankEnv: {
-      PAGBANK_ENVIRONMENT: "sandbox",
-      PAGBANK_ACCESS_TOKEN: "token-de-teste",
-      PAGBANK_CARD_TRANSPARENT_ENABLED: "true",
-      PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET,
-    },
-    paidFollowUpFn: async (record, method) => { followUps.push({ record, method }); },
-    pagbankCardCreateFn: async (payload) => cardRawOrder(payload.referenceId, "IN_ANALYSIS", payload.cardType),
-    pagbankCardGetFn: async () => cardRawOrder(cardReferenceId(CARD_PAYLOAD.bookingEventId, 1), "PAID"),
-  });
-  await withServer(options, async (baseUrl) => {
-    const created = await postCardOrder(baseUrl);
-    assert.equal(created.body.order.status, "IN_ANALYSIS");
-    assert.equal(followUps.length, 0);
-
-    const first = await postReconcile(baseUrl, RECONCILE_SECRET);
-    assert.equal(first.status, 200);
-    assert.deepEqual(first.body.reconcile.card, {
-      checked: 1, updated: 1, paid: 1, expired: 0, errors: 0, skipped: 0,
-      followUpRetried: 0,
-    });
-    assert.equal((await options.cardStore.getByOrderId(CARD_ORDER_ID)).status, "PAID");
-    assert.equal(followUps.length, 1);
-    assert.equal(followUps[0].method, "card");
-
-    const second = await postReconcile(baseUrl, RECONCILE_SECRET);
-    assert.equal(second.body.reconcile.checked, 0);
-    assert.equal(followUps.length, 1);
-  });
-});
-
 test("Reconciliação: erro isolado com alerta, órfão >48h expira após última reconfirmação e vencido vira EXPIRED", async () => {
   const pixStore = createMemoryPixStore();
   const recent = new Date(FIXED_NOW - 10 * 60_000).toISOString();
   const seed = async (suffix, orderId, createdAt, expiresAt) => {
     await pixStore.create({
-      referenceId: `pix57-${suffix}`,
+      referenceId: `mp90-${suffix}`,
       bookingEventId: `evento-${suffix}`,
       procId: "volume-brasileiro",
       orderId,
@@ -1951,56 +1120,33 @@ test("Reconciliação: erro isolado com alerta, órfão >48h expira após últim
     });
   };
   const futureExpiry = new Date(FIXED_NOW + 5 * 60_000).toISOString();
-  await seed("erro", "ORDE_aaaaaaaa-1111-4111-8111-111111111111", recent, futureExpiry);
+  await seed("erro", "ORDAAAAAAAAA111141118111111111111111", recent, futureExpiry);
   await seed("pago", PIX_ORDER_ID, recent, futureExpiry);
-  await seed("velho", "ORDE_cccccccc-3333-4333-8333-333333333333",
+  await seed("velho", "ORDCCCCCCCCC333343338333333333333333",
     new Date(FIXED_NOW - 49 * 60 * 60_000).toISOString(), futureExpiry);
-  await seed("vencido", "ORDE_dddddddd-4444-4444-8444-444444444444",
+  await seed("vencido", "ORDDDDDDDDDD444444448444444444444444",
     recent, new Date(FIXED_NOW - 60_000).toISOString());
 
   const followUps = [];
   const alerts = [];
   const options = pixServerOptions({
-    pagbankEnv: {
-      PAGBANK_ENVIRONMENT: "sandbox",
-      PAGBANK_ACCESS_TOKEN: "token-de-teste",
-      PAGBANK_PIX_TRANSPARENT_ENABLED: "true",
-      PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET,
-    },
+    reconcileEnv: { PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET },
     pixStore,
     paidFollowUpFn: async (record, method) => { followUps.push({ record, method }); },
     alerter: { report: async (type, details) => { alerts.push({ type, details }); } },
-    pagbankPixGetFn: async (orderId) => {
-      if (orderId.startsWith("ORDE_aaaa")) {
-        const err = new Error("PagBank Sandbox respondeu HTTP 502.");
+    mercadopagoPixGetFn: async (orderId) => {
+      if (orderId.startsWith("ORDAAAA")) {
+        const err = new Error("Mercado Pago respondeu HTTP 502.");
         err.status = 502;
         throw err;
       }
-      if (orderId === PIX_ORDER_ID) return pixRawOrder("pix57-pago", "PAID");
-      if (orderId.startsWith("ORDE_cccc")) {
-        // Órfão velho: última reconfirmação segue WAITING (sem charges).
-        return {
-          id: orderId,
-          reference_id: "pix57-velho",
-          qr_codes: [{
-            amount: { value: 12350 },
-            expiration_date: futureExpiry,
-            text: "pix-copia-e-cola-teste",
-          }],
-          charges: [],
-        };
+      if (orderId === PIX_ORDER_ID) return pixRawOrder("mp90-pago", "PAID");
+      if (orderId.startsWith("ORDCCCC")) {
+        // Órfão velho: última reconfirmação segue WAITING.
+        return pixRawOrder("mp90-velho", "WAITING", orderId);
       }
-      if (orderId.startsWith("ORDE_dddd")) {
-        return {
-          id: orderId,
-          reference_id: "pix57-vencido",
-          qr_codes: [{
-            amount: { value: 12350 },
-            expiration_date: new Date(FIXED_NOW - 60_000).toISOString(),
-            text: "pix-copia-e-cola-teste",
-          }],
-          charges: [],
-        };
+      if (orderId.startsWith("ORDDDDD")) {
+        return pixRawOrder("mp90-vencido", "WAITING", orderId);
       }
       throw new Error("pedido inesperado na reconciliação");
     },
@@ -2008,19 +1154,19 @@ test("Reconciliação: erro isolado com alerta, órfão >48h expira após últim
   await withServer(options, async (baseUrl) => {
     const result = await postReconcile(baseUrl, RECONCILE_SECRET);
     assert.equal(result.status, 200);
-    assert.deepEqual(result.body.reconcile.pix, {
+    assert.deepEqual(result.body.reconcile.mercadoPagoPix, {
       checked: 4, updated: 3, paid: 1, expired: 2, errors: 1, skipped: 0,
       followUpRetried: 0,
     });
-    assert.equal((await pixStore.getByReference("pix57-pago")).status, "PAID");
-    assert.equal((await pixStore.getByReference("pix57-vencido")).status, "EXPIRED");
-    assert.equal((await pixStore.getByReference("pix57-erro")).status, "WAITING");
+    assert.equal((await pixStore.getByReference("mp90-pago")).status, "PAID");
+    assert.equal((await pixStore.getByReference("mp90-vencido")).status, "EXPIRED");
+    assert.equal((await pixStore.getByReference("mp90-erro")).status, "WAITING");
     // Órfão >48h saiu do WAITING: não satura mais o listByStatus.
-    const velho = await pixStore.getByReference("pix57-velho");
+    const velho = await pixStore.getByReference("mp90-velho");
     assert.equal(velho.status, "EXPIRED");
     assert.ok(velho.reconcileOrphanedAt);
     assert.equal(followUps.length, 1);
-    assert.equal(followUps[0].record.referenceId, "pix57-pago");
+    assert.equal(followUps[0].record.referenceId, "mp90-pago");
     assert.equal(alerts.filter((a) => a.type === "payment_reconcile_failed").length, 1);
     // listByStatus da memória respeita status e limite.
     assert.equal((await pixStore.listByStatus("WAITING", 1)).length, 1);
@@ -2033,7 +1179,7 @@ test("Store Firestore: listByStatus usa runQuery por status com limite", async (
     status: 200,
     payload: [
       { document: { fields: {
-        referenceId: { stringValue: "pix57-abc" },
+        referenceId: { stringValue: "mp90-abc" },
         status: { stringValue: "WAITING" },
         amountCents: { integerValue: "12350" },
       } } },
@@ -2047,7 +1193,7 @@ test("Store Firestore: listByStatus usa runQuery por status com limite", async (
   });
   const records = await store.listByStatus("WAITING", 5);
   assert.equal(records.length, 1);
-  assert.equal(records[0].referenceId, "pix57-abc");
+  assert.equal(records[0].referenceId, "mp90-abc");
   assert.equal(records[0].amountCents, 12350);
   assert.match(calls[0].url, /:runQuery$/);
   const query = JSON.parse(calls[0].options.body).structuredQuery;
@@ -2061,7 +1207,7 @@ test("Reconciliação: órfãos velhos não saturam a varredura de pedidos novos
   const pixStore = createMemoryPixStore();
   const seed = async (suffix, orderId, createdAtMs) => {
     await pixStore.create({
-      referenceId: `pix57-${suffix}`,
+      referenceId: `mp90-${suffix}`,
       bookingEventId: `evento-${suffix}`,
       procId: "volume-brasileiro",
       orderId,
@@ -2076,33 +1222,19 @@ test("Reconciliação: órfãos velhos não saturam a varredura de pedidos novos
   };
   // Três órfãos >48h inseridos antes do pedido novo: com limite 2 por
   // varredura, a primeira página é só de órfãos.
-  await seed("orfao1", "ORDE_11111111-aaaa-4111-8111-111111111111", FIXED_NOW - 72 * 60 * 60_000);
-  await seed("orfao2", "ORDE_22222222-aaaa-4222-8222-222222222222", FIXED_NOW - 71 * 60 * 60_000);
-  await seed("orfao3", "ORDE_33333333-aaaa-4333-8333-333333333333", FIXED_NOW - 70 * 60 * 60_000);
+  await seed("orfao1", "ORD11111111AAAA41118111111111111111", FIXED_NOW - 72 * 60 * 60_000);
+  await seed("orfao2", "ORD22222222AAAA42228222222222222222", FIXED_NOW - 71 * 60 * 60_000);
+  await seed("orfao3", "ORD33333333AAAA43338333333333333333", FIXED_NOW - 70 * 60 * 60_000);
   await seed("novo", PIX_ORDER_ID, FIXED_NOW - 10 * 60_000);
   const followUps = [];
   const options = pixServerOptions({
-    pagbankEnv: {
-      PAGBANK_ENVIRONMENT: "sandbox",
-      PAGBANK_ACCESS_TOKEN: "token-de-teste",
-      PAGBANK_PIX_TRANSPARENT_ENABLED: "true",
-      PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET,
-    },
+    reconcileEnv: { PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET },
     pixStore,
     reconcileLimitPerStatus: 2,
     paidFollowUpFn: async (record, method) => { followUps.push({ record, method }); },
-    pagbankPixGetFn: async (orderId) => (orderId === PIX_ORDER_ID
-      ? pixRawOrder("pix57-novo", "PAID")
-      : {
-        id: orderId,
-        reference_id: `pix57-orfao${orderId[5]}`,
-        qr_codes: [{
-          amount: { value: 12350 },
-          expiration_date: new Date(FIXED_NOW - 60_000).toISOString(),
-          text: "pix-copia-e-cola-teste",
-        }],
-        charges: [],
-      }),
+    mercadopagoPixGetFn: async (orderId) => (orderId === PIX_ORDER_ID
+      ? pixRawOrder("mp90-novo", "PAID")
+      : pixRawOrder(`mp90-orfao${orderId[3]}`, "WAITING", orderId)),
   });
   await withServer(options, async (baseUrl) => {
     // Varreduras repetidas drenam os órfãos e alcançam o pedido novo.
@@ -2110,10 +1242,10 @@ test("Reconciliação: órfãos velhos não saturam a varredura de pedidos novos
       const result = await postReconcile(baseUrl, RECONCILE_SECRET);
       assert.equal(result.status, 200);
     }
-    assert.equal((await pixStore.getByReference("pix57-novo")).status, "PAID");
+    assert.equal((await pixStore.getByReference("mp90-novo")).status, "PAID");
     assert.equal(followUps.length, 1);
     for (const suffix of ["orfao1", "orfao2", "orfao3"]) {
-      assert.equal((await pixStore.getByReference(`pix57-${suffix}`)).status, "EXPIRED");
+      assert.equal((await pixStore.getByReference(`mp90-${suffix}`)).status, "EXPIRED");
     }
     assert.equal((await pixStore.listByStatus("WAITING", 100)).length, 0);
   });
@@ -2124,10 +1256,10 @@ test("Reconciliação: retry do follow-up de PAID sem duplicar já enviado (#86)
   const recent = new Date(FIXED_NOW - 10 * 60_000).toISOString();
   const seedPaid = async (suffix, extra = {}) => {
     await pixStore.create({
-      referenceId: `pix57-${suffix}`,
+      referenceId: `mp90-${suffix}`,
       bookingEventId: `evento-${suffix}`,
       procId: "volume-brasileiro",
-      orderId: `ORDE_${suffix}0000-1111-4111-8111-111111111111`,
+      orderId: `ORD${suffix.toUpperCase()}0000111141118111111111111111`,
       status: "PAID",
       amountCents: 12350,
       originalAmountCents: 13000,
@@ -2145,34 +1277,29 @@ test("Reconciliação: retry do follow-up de PAID sem duplicar já enviado (#86)
   let attempts = 0;
   const sent = [];
   const options = pixServerOptions({
-    pagbankEnv: {
-      PAGBANK_ENVIRONMENT: "sandbox",
-      PAGBANK_ACCESS_TOKEN: "token-de-teste",
-      PAGBANK_PIX_TRANSPARENT_ENABLED: "true",
-      PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET,
-    },
+    reconcileEnv: { PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET },
     pixStore,
     paidFollowUpFn: async (record) => {
       attempts += 1;
       if (attempts === 1) throw new Error("WhatsApp indisponível");
       sent.push(record.referenceId);
     },
-    pagbankPixGetFn: async () => { throw new Error("PAID não deve ser reconfirmado"); },
+    mercadopagoPixGetFn: async () => { throw new Error("PAID não deve ser reconfirmado"); },
   });
   await withServer(options, async (baseUrl) => {
     const first = await postReconcile(baseUrl, RECONCILE_SECRET);
-    assert.equal(first.body.reconcile.pix.followUpRetried, 1);
+    assert.equal(first.body.reconcile.mercadoPagoPix.followUpRetried, 1);
     assert.equal(sent.length, 0);
     assert.equal(
-      (await pixStore.getByReference("pix57-retry")).paidFollowUpSentAt, undefined
+      (await pixStore.getByReference("mp90-retry")).paidFollowUpSentAt, undefined
     );
     const second = await postReconcile(baseUrl, RECONCILE_SECRET);
-    assert.equal(second.body.reconcile.pix.followUpRetried, 1);
-    assert.deepEqual(sent, ["pix57-retry"]);
-    assert.ok((await pixStore.getByReference("pix57-retry")).paidFollowUpSentAt);
+    assert.equal(second.body.reconcile.mercadoPagoPix.followUpRetried, 1);
+    assert.deepEqual(sent, ["mp90-retry"]);
+    assert.ok((await pixStore.getByReference("mp90-retry")).paidFollowUpSentAt);
     // Terceira varredura: já enviado não repete.
     const third = await postReconcile(baseUrl, RECONCILE_SECRET);
-    assert.equal(third.body.reconcile.pix.followUpRetried, 0);
+    assert.equal(third.body.reconcile.mercadoPagoPix.followUpRetried, 0);
     assert.equal(attempts, 2);
   });
 });
@@ -2187,7 +1314,7 @@ test("Pix PAID: 2ª mensagem identifica cliente pelo nome mesmo sem linha Client
     const options = pixServerOptions({ fetchImpl, paidFollowUpFn: undefined });
     await withServer(options, async (baseUrl) => {
       await postPixOrder(baseUrl);
-      const paid = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
+      const paid = await fetch(`${baseUrl}/mercadopago/pix/orders/${PIX_ORDER_ID}`);
       assert.equal((await paid.json()).order.status, "PAID");
       assert.equal(calls.whatsapp.length, 1);
       assert.match(
@@ -2201,77 +1328,21 @@ test("Pix PAID: 2ª mensagem identifica cliente pelo nome mesmo sem linha Client
   });
 });
 
-test("Cartão: booking já pago via Pix não gera cobrança de cartão", async () => {
-  let calls = 0;
-  const pixStore = createMemoryPixStore();
-  await pixStore.create({
-    referenceId: pixReferenceId(CARD_PAYLOAD.bookingEventId),
-    bookingEventId: CARD_PAYLOAD.bookingEventId,
-    orderId: "ORDE_pix_pago",
-    status: "PAID",
-  });
-  await withServer(
-    cardServerOptions({ pixStore, pagbankCardCreateFn: async () => { calls += 1; } }),
-    async (baseUrl) => {
-      const res = await postCardOrder(baseUrl);
-      assert.equal(res.status, 409);
-      assert.match(res.body.error, /já foi pago via Pix/);
-      assert.equal(calls, 0);
-    }
-  );
-});
-
-test("PagBank: createCardOrder monta charges à vista só com cartão criptografado", async () => {
-  const { createPagBankClient } = require("./pagbank");
-  let seen = null;
-  const client = createPagBankClient({
-    config: {
-      configured: true,
-      environment: "sandbox",
-      baseUrl: "https://sandbox.api.pagseguro.com",
-      accessToken: "token-de-teste",
-    },
-    fetchImpl: async (url, init) => {
-      seen = { url, body: JSON.parse(init.body) };
-      return { ok: true, status: 201, json: async () => ({ id: CARD_ORDER_ID }) };
-    },
-  });
-  await client.createCardOrder({
-    referenceId: "card58-teste-1",
-    customerName: "Maria Silva",
-    customerEmail: "maria.teste@example.com",
-    customerTaxId: "52998224725",
-    itemName: "Volume Brasileiro - Atelier Cílios",
-    amountCents: 12350,
-    encryptedCard: ENCRYPTED_CARD,
-    cardType: "CREDIT_CARD",
-    holderName: "MARIA SILVA",
-  });
-  assert.match(seen.url, /sandbox\.api\.pagseguro\.com\/orders$/);
-  const charge = seen.body.charges[0];
-  assert.equal(charge.amount.value, 12350);
-  assert.equal(charge.payment_method.type, "CREDIT_CARD");
-  assert.equal(charge.payment_method.installments, 1);
-  assert.equal(charge.payment_method.capture, true);
-  assert.equal(charge.payment_method.card.encrypted, ENCRYPTED_CARD);
-  assert.doesNotMatch(JSON.stringify(seen.body), /4111111111111111|"cvv"|security_code/);
-});
-
-test("Pix store: createConfiguredPixStore exige projeto explícito e não usa memória implícita", () => {
-  assert.equal(createConfiguredPixStore({}), null);
-  assert.equal(createConfiguredPixStore({ PIX_PAYMENT_STORE: "memory" }), null);
+test("Pix store: createConfiguredMercadoPagoPixStore exige projeto explícito e não usa memória implícita", () => {
+  assert.equal(createConfiguredMercadoPagoPixStore({}), null);
+  assert.equal(createConfiguredMercadoPagoPixStore({ MERCADOPAGO_PIX_PAYMENT_STORE: "memory" }), null);
   assert.throws(
-    () => createConfiguredPixStore({ PIX_PAYMENT_STORE: "firestore" }),
+    () => createConfiguredMercadoPagoPixStore({ MERCADOPAGO_PIX_PAYMENT_STORE: "firestore" }),
     /FIRESTORE_PROJECT_ID não configurado.*Cloud Run não injeta GOOGLE_CLOUD_PROJECT/
   );
-  const explicit = createConfiguredPixStore(
-    { PIX_PAYMENT_STORE: "firestore", FIRESTORE_PROJECT_ID: "beauty-amanda-souza" },
+  const explicit = createConfiguredMercadoPagoPixStore(
+    { MERCADOPAGO_PIX_PAYMENT_STORE: "firestore", FIRESTORE_PROJECT_ID: "beauty-amanda-souza" },
     { tokenFn: async () => "token" }
   );
   assert.equal(explicit.kind, "firestore");
   // Fallback só quando GOOGLE_CLOUD_PROJECT foi setada manualmente.
-  const manual = createConfiguredPixStore(
-    { PIX_PAYMENT_STORE: "firestore", GOOGLE_CLOUD_PROJECT: "projeto-manual" },
+  const manual = createConfiguredMercadoPagoPixStore(
+    { MERCADOPAGO_PIX_PAYMENT_STORE: "firestore", GOOGLE_CLOUD_PROJECT: "projeto-manual" },
     { tokenFn: async () => "token" }
   );
   assert.equal(manual.kind, "firestore");
@@ -2286,7 +1357,7 @@ test("Pix store Firestore: criação com documentId, timeout e campos codificado
   });
   const created = await store.create(FIRESTORE_RECORD);
   assert.equal(created.created, true);
-  assert.match(calls[0].url, /projects\/beauty-amanda-souza\/databases\/\(default\)\/documents\/pix_orders\?documentId=pix57-abc$/);
+  assert.match(calls[0].url, /projects\/beauty-amanda-souza\/databases\/\(default\)\/documents\/mercadopago_pix_orders\?documentId=mp90-abc$/);
   assert.equal(calls[0].options.method, "POST");
   assert.ok(calls[0].options.signal instanceof AbortSignal, "fetch do Firestore deve ter timeout");
   const body = JSON.parse(calls[0].options.body);
@@ -2301,7 +1372,7 @@ test("Pix store Firestore: conflito 409 devolve o registro existente sem duplica
       status: 200,
       payload: {
         fields: {
-          referenceId: { stringValue: "pix57-abc" },
+          referenceId: { stringValue: "mp90-abc" },
           orderId: { stringValue: PIX_ORDER_ID },
           status: { stringValue: "WAITING" },
           amountCents: { integerValue: "12350" },
@@ -2318,7 +1389,7 @@ test("Pix store Firestore: conflito 409 devolve o registro existente sem duplica
   assert.equal(result.created, false);
   assert.equal(result.record.amountCents, 12350);
   assert.equal(calls.length, 2);
-  assert.match(calls[1].url, /\/pix_orders\/pix57-abc$/);
+  assert.match(calls[1].url, /\/mercadopago_pix_orders\/mp90-abc$/);
 });
 
 test("Pix store Firestore: getByOrderId usa :runQuery e update usa PATCH com updateMask", async () => {
@@ -2328,7 +1399,7 @@ test("Pix store Firestore: getByOrderId usa :runQuery e update usa PATCH com upd
       payload: [{
         document: {
           fields: {
-            referenceId: { stringValue: "pix57-abc" },
+            referenceId: { stringValue: "mp90-abc" },
             orderId: { stringValue: PIX_ORDER_ID },
             status: { stringValue: "WAITING" },
           },
@@ -2339,7 +1410,7 @@ test("Pix store Firestore: getByOrderId usa :runQuery e update usa PATCH com upd
       status: 200,
       payload: {
         fields: {
-          referenceId: { stringValue: "pix57-abc" },
+          referenceId: { stringValue: "mp90-abc" },
           status: { stringValue: "PAID" },
         },
       },
@@ -2351,13 +1422,13 @@ test("Pix store Firestore: getByOrderId usa :runQuery e update usa PATCH com upd
     tokenFn: async () => "token-de-teste",
   });
   const found = await store.getByOrderId(PIX_ORDER_ID);
-  assert.equal(found.referenceId, "pix57-abc");
+  assert.equal(found.referenceId, "mp90-abc");
   assert.match(calls[0].url, /:runQuery$/);
   const query = JSON.parse(calls[0].options.body).structuredQuery;
   assert.equal(query.where.fieldFilter.field.fieldPath, "orderId");
   assert.equal(query.where.fieldFilter.value.stringValue, PIX_ORDER_ID);
 
-  const updated = await store.update("pix57-abc", { status: "PAID", updatedAt: "2026-12-13T00:00:00.000Z" });
+  const updated = await store.update("mp90-abc", { status: "PAID", updatedAt: "2026-12-13T00:00:00.000Z" });
   assert.equal(updated.status, "PAID");
   assert.equal(calls[1].options.method, "PATCH");
   assert.match(calls[1].url, /updateMask\.fieldPaths=status/);
@@ -2394,14 +1465,14 @@ test("Pix: verifyPixBooking chama o Calendar com timeout (AbortSignal)", async (
   assert.ok(calls[0].options.signal instanceof AbortSignal);
 });
 
-test("Pix redesign: pagar antecipado confirma e profissional vê aguardando/não pago, sem cancelamento automático", async () => {
+test("Pix Mercado Pago: pagar antecipado confirma e profissional vê aguardando/não pago, sem cancelamento automático", async () => {
   assert.equal(pixPaymentState("PAID"), "paid_discount");
   assert.equal(pixPaymentState("EXPIRED"), "unpaid_full_price");
   assert.equal(pixPaymentState("WAITING"), "awaiting_payment");
   const validated = validateAndResolveBooking(
-    validBookingPayload({ paymentIntent: "pix_advance" }), FIXED_NOW);
+    validBookingPayload({ paymentIntent: "mercadopago_pix_advance" }), FIXED_NOW);
   assert.equal(validated.ok, true);
-  assert.equal(validated.booking.paymentIntent, "pix_advance");
+  assert.equal(validated.booking.paymentIntent, "mercadopago_pix_advance");
   assert.equal(validateAndResolveBooking(
     validBookingPayload({ paymentIntent: "qualquer" }), FIXED_NOW).booking.paymentIntent, "");
 
@@ -2422,7 +1493,7 @@ test("Pix redesign: pagar antecipado confirma e profissional vê aguardando/não
       eventCreates += 1;
       eventDescription = JSON.parse(options.body).description;
       return { ok: true, status: 200,
-        async json() { return { id: "evt-pix-57", htmlLink: "https://example.com/event" }; } };
+        async json() { return { id: "evt-mp-90", htmlLink: "https://example.com/event" }; } };
     }
     if (target.includes("graph.facebook.com")) {
       const body = JSON.parse(options.body);
@@ -2433,11 +1504,11 @@ test("Pix redesign: pagar antecipado confirma e profissional vê aguardando/não
   };
   try {
     await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
-      const payload = validBookingPayload({ paymentIntent: "pix_advance" });
+      const payload = validBookingPayload({ paymentIntent: "mercadopago_pix_advance" });
       const first = await postBooking(baseUrl, payload);
       const firstBody = await first.json();
       assert.equal(first.status, 201);
-      assert.equal(firstBody.paymentIntent, "pix_advance");
+      assert.equal(firstBody.paymentIntent, "mercadopago_pix_advance");
       assert.equal(firstBody.paymentState, "awaiting_payment");
       // Clique duplo / repetir a mesma solicitação não duplica a reserva.
       const duplicate = await postBooking(baseUrl, payload);
@@ -2626,7 +1697,7 @@ test("revisão Gemini: Pix usa snapshot da reserva e não bloqueia por indisponi
       nowFn: () => FIXED_NOW,
     }),
     pixBookingVerifyFn: async () => ({ procId: "volume-brasileiro", price: 130, createdAtMs: FIXED_NOW }),
-    pagbankPixCreateFn: async (payload) => { seenPayload = payload; return pixRawOrder(payload.referenceId); },
+    mercadopagoPixCreateFn: async (payload) => { seenPayload = payload; return pixRawOrder(payload.referenceId); },
   });
   await withServer(options, async (baseUrl) => {
     const created = await postPixOrder(baseUrl);
@@ -3849,7 +2920,7 @@ test("#61: falha ao alertar não lança nem quebra o fluxo", async () => {
     logger: { error: () => {} },
     nowFn: () => FIXED_NOW,
   });
-  const result = await alerter.report("pix_create_failed", { status: 502 });
+  const result = await alerter.report("mercadopago_pix_create_failed", { status: 502 });
   assert.equal(result.whatsapp, "failed");
 });
 
@@ -3869,519 +2940,6 @@ test("#61: retry só em falha transitória", async () => {
   }, { sleep: async () => {} });
   assert.equal(badRequest.status, 400);
   assert.equal(calls, 1); // 4xx não repete
-});
-
-// --- Google Pay (#49, slice sandbox) ---------------------------------------
-const { googlePayReferenceId, googlePayPaymentState, pixReferenceId: pixRef49 } = require("./index");
-const GOOGLE_PAY_ORDER_ID = "ORDE_33333333-4444-4555-8666-777777777777";
-const GOOGLE_PAY_CREDENTIAL = "credencial-google-pay-teste-nao-persistir-0123456789";
-const GOOGLE_PAY_PAYLOAD = {
-  bookingEventId: "evento-calendario-49",
-  procId: "volume-brasileiro",
-  clientName: "Maria Silva",
-  clientEmail: "maria.teste@example.com",
-  clientTaxId: "529.982.247-25",
-  credential: GOOGLE_PAY_CREDENTIAL,
-  amountCents: 1, // ignorado: valor vem do catálogo/snapshot do servidor
-};
-
-function googlePayRawOrder(referenceId, status = "PAID") {
-  return {
-    id: GOOGLE_PAY_ORDER_ID,
-    reference_id: referenceId,
-    customer: { name: "Maria Silva", email: "maria.teste@example.com", tax_id: "52998224725" },
-    charges: [{
-      id: "CHAR_google_pay_teste",
-      status,
-      amount: { value: 12350 },
-      payment_method: {
-        type: "CREDIT_CARD",
-        installments: 1,
-        wallet: { type: "GOOGLE_PAY", credential: GOOGLE_PAY_CREDENTIAL },
-        card: { brand: "visa", last_digits: "1111" },
-      },
-    }],
-  };
-}
-
-function googlePayServerOptions(overrides = {}) {
-  return {
-    pagbankEnv: {
-      PAGBANK_ENVIRONMENT: "sandbox",
-      PAGBANK_ACCESS_TOKEN: "token-de-teste",
-      PAGBANK_GOOGLE_PAY_ENABLED: "true",
-    },
-    googlePayStore: createMemoryPixStore(),
-    paidFollowUpFn: async () => {},
-    pixBookingVerifyFn: async () => ({ procId: "volume-brasileiro", createdAtMs: FIXED_NOW }),
-    pagbankGooglePayCreateFn: async (payload) => googlePayRawOrder(payload.referenceId, "PAID"),
-    pagbankGooglePayGetFn: async () => googlePayRawOrder(
-      googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1), "PAID"
-    ),
-    ...overrides,
-  };
-}
-
-async function postGooglePayOrder(baseUrl, payload = GOOGLE_PAY_PAYLOAD, path = "/pagbank/sandbox/google-pay/orders") {
-  const res = await fetch(`${baseUrl}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  return { status: res.status, body: await res.json() };
-}
-
-test("Google Pay: flag desligada por padrão retorna 403 sem chamar o PagBank", async () => {
-  let calls = 0;
-  await withServer(
-    googlePayServerOptions({
-      pagbankEnv: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-de-teste" },
-      pagbankGooglePayCreateFn: async () => { calls += 1; },
-      pagbankGooglePayGetFn: async () => { calls += 1; },
-    }),
-    async (baseUrl) => {
-      assert.equal((await postGooglePayOrder(baseUrl)).status, 403);
-      assert.equal(
-        (await fetch(`${baseUrl}/pagbank/sandbox/google-pay/orders/${GOOGLE_PAY_ORDER_ID}`)).status,
-        403
-      );
-      assert.equal(calls, 0);
-    }
-  );
-});
-
-test("Google Pay: produção bloqueada mesmo com flag ligada (fail-closed #49/#51)", async () => {
-  let calls = 0;
-  await withServer(
-    googlePayServerOptions({
-      pagbankEnv: {
-        PAGBANK_ENVIRONMENT: "production",
-        PAGBANK_PRODUCTION_ENABLED: "true",
-        PAGBANK_ACCESS_TOKEN: "token-sandbox-teste",
-        PAGBANK_PRODUCTION_ACCESS_TOKEN: "token-producao-teste",
-        PAGBANK_GOOGLE_PAY_ENABLED: "true",
-      },
-      pagbankGooglePayCreateFn: async () => { calls += 1; },
-      pagbankGooglePayGetFn: async () => { calls += 1; },
-    }),
-    async (baseUrl) => {
-      const created = await postGooglePayOrder(baseUrl, GOOGLE_PAY_PAYLOAD, "/pagbank/google-pay/orders");
-      assert.equal(created.status, 403);
-      assert.match(created.body.error, /ainda não está habilitado/);
-      assert.equal(
-        (await fetch(`${baseUrl}/pagbank/google-pay/orders/${GOOGLE_PAY_ORDER_ID}`)).status,
-        403
-      );
-      assert.equal(calls, 0);
-    }
-  );
-});
-
-test("Google Pay: aprovação à vista com 5% do servidor, persiste sanitizado e deduplica", async () => {
-  assert.equal(googlePayPaymentState("PAID"), "paid_discount");
-  assert.equal(googlePayPaymentState("IN_ANALYSIS"), "awaiting_payment");
-  assert.equal(googlePayPaymentState("DECLINED"), "unpaid_full_price");
-  const options = googlePayServerOptions();
-  let seenPayload = null;
-  let createCalls = 0;
-  options.pagbankGooglePayCreateFn = async (payload) => {
-    createCalls += 1;
-    seenPayload = payload;
-    return googlePayRawOrder(payload.referenceId, "PAID");
-  };
-  await withServer(options, async (baseUrl) => {
-    const first = await postGooglePayOrder(baseUrl);
-    assert.equal(first.status, 201);
-    assert.equal(first.body.order.status, "PAID");
-    assert.equal(first.body.order.amountCents, 12350);
-    assert.equal(first.body.order.originalAmountCents, 13000);
-    assert.equal(first.body.order.installments, 1);
-    assert.equal(first.body.order.walletType, "GOOGLE_PAY");
-    assert.equal(first.body.order.paymentState, "paid_discount");
-    assert.equal(seenPayload.credential, GOOGLE_PAY_CREDENTIAL);
-    assert.equal(seenPayload.amountCents, 12350);
-    // Credencial/CPF/e-mail nunca na resposta nem no registro.
-    assert.doesNotMatch(
-      JSON.stringify(first.body),
-      /credencial-google-pay|52998224725|maria\.teste/
-    );
-    const stored = await options.googlePayStore.getByReference(
-      googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1)
-    );
-    assert.equal(stored.status, "PAID");
-    assert.equal(stored.environment, "sandbox");
-    assert.doesNotMatch(
-      JSON.stringify(stored),
-      /credencial-google-pay|52998224725|maria\.teste/
-    );
-    const duplicate = await postGooglePayOrder(baseUrl);
-    assert.equal(duplicate.status, 200);
-    assert.equal(duplicate.body.duplicate, true);
-    assert.equal(createCalls, 1);
-  });
-});
-
-test("Google Pay: recusa amigável permite nova tentativa; IN_ANALYSIS aguarda e deduplica", async () => {
-  let attempt = 0;
-  const options = googlePayServerOptions({
-    pagbankGooglePayCreateFn: async (payload) => {
-      attempt += 1;
-      return googlePayRawOrder(payload.referenceId, attempt === 1 ? "DECLINED" : "IN_ANALYSIS");
-    },
-  });
-  await withServer(options, async (baseUrl) => {
-    const declined = await postGooglePayOrder(baseUrl);
-    assert.equal(declined.status, 201);
-    assert.equal(declined.body.order.status, "DECLINED");
-    assert.equal(declined.body.order.paymentState, "unpaid_full_price");
-    assert.match(declined.body.order.message, /recusado/);
-    assert.match(declined.body.order.message, /continua reservado/);
-    const retry = await postGooglePayOrder(baseUrl);
-    assert.equal(retry.status, 201);
-    assert.equal(retry.body.order.status, "IN_ANALYSIS");
-    assert.equal(retry.body.order.paymentState, "awaiting_payment");
-    assert.equal(
-      retry.body.order.referenceId,
-      googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 2)
-    );
-    const duplicate = await postGooglePayOrder(baseUrl);
-    assert.equal(duplicate.status, 200);
-    assert.equal(duplicate.body.duplicate, true);
-    assert.equal(attempt, 2);
-  });
-});
-
-test("Google Pay: credencial inválida/ausente, dado bruto e janela expirada não criam cobrança", async () => {
-  let calls = 0;
-  const options = googlePayServerOptions({
-    googlePayCreateMaxPerMin: 100,
-    pagbankGooglePayCreateFn: async () => { calls += 1; },
-  });
-  await withServer(options, async (baseUrl) => {
-    for (const badPayload of [null, [], "texto", 42]) {
-      assert.equal((await postGooglePayOrder(baseUrl, badPayload)).status, 400);
-    }
-    const { credential, ...withoutCredential } = GOOGLE_PAY_PAYLOAD;
-    assert.equal((await postGooglePayOrder(baseUrl, withoutCredential)).status, 400);
-    assert.equal(
-      (await postGooglePayOrder(baseUrl, { ...GOOGLE_PAY_PAYLOAD, credential: "curta" })).status,
-      400
-    );
-    assert.equal(
-      (await postGooglePayOrder(baseUrl, { ...GOOGLE_PAY_PAYLOAD, credential: "x".repeat(8193) })).status,
-      400
-    );
-    assert.equal(
-      (await postGooglePayOrder(baseUrl, { ...GOOGLE_PAY_PAYLOAD, credential: 123 })).status,
-      400
-    );
-    const raw = await postGooglePayOrder(baseUrl, {
-      ...GOOGLE_PAY_PAYLOAD, cardNumber: "4111111111111111", cvv: "123",
-    });
-    assert.equal(raw.status, 400);
-    assert.equal(
-      (await postGooglePayOrder(baseUrl, { ...GOOGLE_PAY_PAYLOAD, clientEmail: "invalido" })).status,
-      400
-    );
-    assert.equal(
-      (await postGooglePayOrder(baseUrl, { ...GOOGLE_PAY_PAYLOAD, clientTaxId: "111.111.111-11" })).status,
-      400
-    );
-    assert.equal(calls, 0);
-  });
-  await withServer(
-    googlePayServerOptions({
-      pixBookingVerifyFn: async () => ({
-        procId: "volume-brasileiro",
-        createdAtMs: FIXED_NOW - 31 * 60_000,
-      }),
-      pagbankGooglePayCreateFn: async () => { calls += 1; },
-    }),
-    async (baseUrl) => {
-      const expired = await postGooglePayOrder(baseUrl);
-      assert.equal(expired.status, 410);
-      assert.match(expired.body.error, /reserva segue válida/);
-      assert.equal(calls, 0);
-    }
-  );
-});
-
-test("Google Pay: polling reconfirma IN_ANALYSIS para PAID e atualiza o registro", async () => {
-  const options = googlePayServerOptions({
-    pagbankGooglePayCreateFn: async (payload) => googlePayRawOrder(payload.referenceId, "IN_ANALYSIS"),
-    pagbankGooglePayGetFn: async () => googlePayRawOrder(
-      googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1), "PAID"
-    ),
-  });
-  await withServer(options, async (baseUrl) => {
-    await postGooglePayOrder(baseUrl);
-    const res = await fetch(`${baseUrl}/pagbank/sandbox/google-pay/orders/${GOOGLE_PAY_ORDER_ID}`);
-    assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.equal(body.order.status, "PAID");
-    assert.equal(body.order.paymentState, "paid_discount");
-    assert.doesNotMatch(JSON.stringify(body), /credencial-google-pay/);
-    const stored = await options.googlePayStore.getByOrderId(GOOGLE_PAY_ORDER_ID);
-    assert.equal(stored.status, "PAID");
-  });
-});
-
-test("Google Pay: webhook reconfirmado atualiza PAID uma vez; duplicado não repete follow-up", async () => {
-  const followUps = [];
-  const options = googlePayServerOptions({
-    pagbankGooglePayCreateFn: async (payload) => googlePayRawOrder(payload.referenceId, "IN_ANALYSIS"),
-    pagbankWebhookOrderFn: async () => googlePayRawOrder(
-      googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1), "PAID"
-    ),
-    paidFollowUpFn: async (record, method) => { followUps.push({ record, method }); },
-  });
-  await withServer(options, async (baseUrl) => {
-    await postGooglePayOrder(baseUrl);
-    const webhookPayload = {
-      id: GOOGLE_PAY_ORDER_ID,
-      reference_id: googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1),
-      charges: [{ id: "CHAR_google_pay_teste", status: "PAID" }],
-    };
-    const postWebhook = () => fetch(`${baseUrl}/pagbank/sandbox/webhook`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(webhookPayload),
-    });
-    const first = await postWebhook();
-    assert.equal(first.status, 200);
-    assert.equal((await first.json()).duplicate, false);
-    const duplicate = await postWebhook();
-    assert.equal(duplicate.status, 200);
-    assert.equal((await duplicate.json()).duplicate, true);
-    const stored = await options.googlePayStore.getByOrderId(GOOGLE_PAY_ORDER_ID);
-    assert.equal(stored.status, "PAID");
-    assert.equal(followUps.length, 1);
-    assert.equal(followUps[0].method, "google_pay");
-  });
-});
-
-test("Google Pay: booking já pago via Pix não gera cobrança; falha do provedor não vaza credencial no log", async () => {
-  let calls = 0;
-  const pixStore = createMemoryPixStore();
-  await pixStore.create({
-    referenceId: pixRef49(GOOGLE_PAY_PAYLOAD.bookingEventId),
-    bookingEventId: GOOGLE_PAY_PAYLOAD.bookingEventId,
-    orderId: "ORDE_11111111-2222-4333-8444-555555555555",
-    status: "PAID",
-  });
-  await withServer(
-    googlePayServerOptions({
-      pixStore,
-      pagbankGooglePayCreateFn: async () => { calls += 1; },
-    }),
-    async (baseUrl) => {
-      const res = await postGooglePayOrder(baseUrl);
-      assert.equal(res.status, 409);
-      assert.match(res.body.error, /já foi pago via Pix/);
-      assert.equal(calls, 0);
-    }
-  );
-
-  const logged = [];
-  const originalError = console.error;
-  console.error = (...args) => logged.push(args.map(String).join(" "));
-  try {
-    await withServer(
-      googlePayServerOptions({
-        pagbankGooglePayCreateFn: async () => { throw new Error("PagBank indisponível (mock)"); },
-      }),
-      async (baseUrl) => {
-        const res = await postGooglePayOrder(baseUrl);
-        assert.equal(res.status, 502);
-        assert.doesNotMatch(JSON.stringify(res.body), /credencial-google-pay/);
-      }
-    );
-  } finally {
-    console.error = originalError;
-  }
-  assert.doesNotMatch(logged.join("\n"), /credencial-google-pay|52998224725|maria\.teste/);
-});
-
-test("PagBank: createGooglePayOrder monta wallet GOOGLE_PAY à vista (forma isolada, a confirmar)", async () => {
-  const { createPagBankClient, buildGooglePayPaymentMethod } = require("./pagbank");
-  assert.deepEqual(buildGooglePayPaymentMethod("credencial-x"), {
-    type: "CREDIT_CARD",
-    installments: 1,
-    capture: true,
-    wallet: { type: "GOOGLE_PAY", credential: "credencial-x" },
-  });
-  let seen = null;
-  const client = createPagBankClient({
-    env: { PAGBANK_ENVIRONMENT: "sandbox", PAGBANK_ACCESS_TOKEN: "token-de-teste" },
-    fetchImpl: async (url, init) => {
-      seen = { url, body: JSON.parse(init.body) };
-      return { ok: true, status: 201, async json() { return { id: GOOGLE_PAY_ORDER_ID }; } };
-    },
-  });
-  await client.createGooglePayOrder({
-    referenceId: "gpay49-teste-1",
-    customerName: "Maria Silva",
-    customerEmail: "maria.teste@example.com",
-    customerTaxId: "52998224725",
-    itemName: "Volume Brasileiro - Atelier Cílios",
-    amountCents: 12350,
-    credential: GOOGLE_PAY_CREDENTIAL,
-    notificationUrls: ["https://example.com/pagbank/webhook"],
-  });
-  assert.match(seen.url, /sandbox\.api\.pagseguro\.com\/orders$/);
-  const charge = seen.body.charges[0];
-  assert.equal(charge.amount.value, 12350);
-  assert.equal(charge.payment_method.wallet.type, "GOOGLE_PAY");
-  assert.equal(charge.payment_method.wallet.credential, GOOGLE_PAY_CREDENTIAL);
-  assert.equal(charge.payment_method.installments, 1);
-  assert.equal(seen.body.notification_urls[0], "https://example.com/pagbank/webhook");
-});
-
-test("Google Pay: paymentIntent google_pay_advance reserva e profissional vê pendente/aguardando", async () => {
-  const validated = validateAndResolveBooking(
-    validBookingPayload({ paymentIntent: "google_pay_advance" }), FIXED_NOW);
-  assert.equal(validated.ok, true);
-  assert.equal(validated.booking.paymentIntent, "google_pay_advance");
-
-  const envKeys = ["META_ACCESS_TOKEN", "META_PHONE_NUMBER_ID", "META_PROFESSIONAL_RECIPIENTS"];
-  const previousEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
-  Object.assign(process.env, {
-    META_ACCESS_TOKEN: "token-meta-teste",
-    META_PHONE_NUMBER_ID: "1534197203101565",
-    META_PROFESSIONAL_RECIPIENTS: "5521974527006",
-  });
-  let eventDescription = "";
-  const whatsappNotes = [];
-  const fetchMock = async (url, options) => {
-    const target = String(url);
-    if (target.includes("/freeBusy")) return freeBusyResponse();
-    if (target.includes("/events")) {
-      eventDescription = JSON.parse(options.body).description;
-      return { ok: true, status: 200,
-        async json() { return { id: "evt-gpay-49", htmlLink: "https://example.com/event" }; } };
-    }
-    if (target.includes("graph.facebook.com")) {
-      const body = JSON.parse(options.body);
-      whatsappNotes.push(body.template.components[0].parameters[5].text);
-      return { ok: true, status: 200, async json() { return {}; } };
-    }
-    throw new Error(`URL inesperada: ${url}`);
-  };
-  try {
-    await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
-      const res = await postBooking(
-        baseUrl, validBookingPayload({ paymentIntent: "google_pay_advance" }));
-      const body = await res.json();
-      assert.equal(res.status, 201);
-      assert.equal(body.paymentIntent, "google_pay_advance");
-      assert.equal(body.paymentState, "awaiting_payment");
-    });
-  } finally {
-    for (const key of envKeys) {
-      if (previousEnv[key] === undefined) delete process.env[key];
-      else process.env[key] = previousEnv[key];
-    }
-  }
-  assert.match(eventDescription, /pagamento antecipado no Google Pay pendente\/aguardando confirmação/);
-  assert.match(eventDescription, /sem cancelamento automático/);
-  assert.doesNotMatch(eventDescription, /NÃO PAGO/);
-  assert.match(whatsappNotes[0], /pagamento antecipado no Google Pay pendente\/aguardando confirmação/);
-});
-
-test("Google Pay: teto de 5 tentativas com registro sem orderId no slot 5 falha fechado, sem referência -6", async () => {
-  let calls = 0;
-  const options = googlePayServerOptions({
-    pagbankGooglePayCreateFn: async () => { calls += 1; },
-  });
-  for (let attempt = 1; attempt <= 5; attempt += 1) {
-    await options.googlePayStore.create({
-      referenceId: googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, attempt),
-      bookingEventId: GOOGLE_PAY_PAYLOAD.bookingEventId,
-      // Slot 5 sem orderId: antes a varredura quebrava aqui e a
-      // segunda gerava a referência -6, fora do teto.
-      orderId: attempt < 5 ? GOOGLE_PAY_ORDER_ID : "",
-      status: "DECLINED",
-    });
-  }
-  await withServer(options, async (baseUrl) => {
-    const res = await postGooglePayOrder(baseUrl);
-    assert.equal(res.status, 429);
-    assert.match(res.body.error, /Muitas tentativas com Google Pay/);
-    assert.match(res.body.error, /reserva segue válida/);
-    assert.equal(calls, 0);
-    assert.equal(
-      await options.googlePayStore.getByReference(
-        googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 6)
-      ),
-      null
-    );
-  });
-});
-
-test("Pagamentos: status PAID não regride por polling fora de ordem (Pix, cartão e Google Pay)", async () => {
-  // Pix: PAID confirmado, polling atrasado devolve WAITING.
-  const pixOptions = pixServerOptions({
-    pagbankPixGetFn: async () => pixRawOrder(pixReferenceId(PIX_PAYLOAD.bookingEventId), "WAITING"),
-  });
-  await pixOptions.pixStore.create({
-    referenceId: pixReferenceId(PIX_PAYLOAD.bookingEventId),
-    bookingEventId: PIX_PAYLOAD.bookingEventId,
-    orderId: PIX_ORDER_ID,
-    status: "PAID",
-    amountCents: 12350,
-    expiresAt: new Date(FIXED_NOW + 5 * 60_000).toISOString(),
-  });
-  await withServer(pixOptions, async (baseUrl) => {
-    const res = await fetch(`${baseUrl}/pagbank/sandbox/pix/orders/${PIX_ORDER_ID}`);
-    assert.equal(res.status, 200);
-    assert.equal((await res.json()).order.status, "PAID");
-    assert.equal((await pixOptions.pixStore.getByOrderId(PIX_ORDER_ID)).status, "PAID");
-  });
-
-  // Cartão: PAID confirmado, polling atrasado devolve DECLINED.
-  const cardOptions = cardServerOptions({
-    pagbankCardGetFn: async () => cardRawOrder(
-      cardReferenceId(CARD_PAYLOAD.bookingEventId, 1), "DECLINED"
-    ),
-  });
-  await cardOptions.cardStore.create({
-    referenceId: cardReferenceId(CARD_PAYLOAD.bookingEventId, 1),
-    bookingEventId: CARD_PAYLOAD.bookingEventId,
-    orderId: CARD_ORDER_ID,
-    status: "PAID",
-    amountCents: 12350,
-  });
-  await withServer(cardOptions, async (baseUrl) => {
-    const res = await fetch(`${baseUrl}/pagbank/sandbox/card/orders/${CARD_ORDER_ID}`);
-    assert.equal(res.status, 200);
-    assert.equal((await res.json()).order.status, "PAID");
-    assert.equal((await cardOptions.cardStore.getByOrderId(CARD_ORDER_ID)).status, "PAID");
-  });
-
-  // Google Pay: PAID confirmado, polling atrasado devolve IN_ANALYSIS.
-  const googlePayOptions = googlePayServerOptions({
-    pagbankGooglePayGetFn: async () => googlePayRawOrder(
-      googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1), "IN_ANALYSIS"
-    ),
-  });
-  await googlePayOptions.googlePayStore.create({
-    referenceId: googlePayReferenceId(GOOGLE_PAY_PAYLOAD.bookingEventId, 1),
-    bookingEventId: GOOGLE_PAY_PAYLOAD.bookingEventId,
-    orderId: GOOGLE_PAY_ORDER_ID,
-    status: "PAID",
-    amountCents: 12350,
-  });
-  await withServer(googlePayOptions, async (baseUrl) => {
-    const res = await fetch(
-      `${baseUrl}/pagbank/sandbox/google-pay/orders/${GOOGLE_PAY_ORDER_ID}`
-    );
-    assert.equal(res.status, 200);
-    assert.equal((await res.json()).order.status, "PAID");
-    assert.equal(
-      (await googlePayOptions.googlePayStore.getByOrderId(GOOGLE_PAY_ORDER_ID)).status,
-      "PAID"
-    );
-  });
 });
 
 // --- Pix Mercado Pago (#90) ------------------------------------------------
@@ -4550,29 +3108,6 @@ test("Mercado Pago: cria Pix com 5% do servidor, persiste sanitizado e deduplica
   });
 });
 
-test("Mercado Pago: booking já pago no Pix PagBank não gera nova cobrança", async () => {
-  const pixStore = createMemoryPixStore();
-  await pixStore.create({
-    referenceId: pixRef49(MP_PAYLOAD.bookingEventId),
-    bookingEventId: MP_PAYLOAD.bookingEventId,
-    orderId: "ORDE_11111111-2222-4333-8444-555555555555",
-    status: "PAID",
-  });
-  let calls = 0;
-  await withServer(
-    mpServerOptions({
-      pixStore,
-      mercadopagoPixCreateFn: async () => { calls += 1; },
-    }),
-    async (baseUrl) => {
-      const res = await postMpOrder(baseUrl);
-      assert.equal(res.status, 409);
-      assert.match(res.body.error, /já foi pago via Pix/);
-      assert.equal(calls, 0);
-    }
-  );
-});
-
 test("Mercado Pago: webhook valida x-signature e reconfirma na API, sem confiar no payload", async () => {
   const secret = "segredo-webhook-teste";
   const options = mpServerOptions({
@@ -4690,6 +3225,40 @@ test("Mercado Pago: paymentIntent mercadopago_pix_advance reserva e profissional
   assert.match(eventDescription, /sem cancelamento automático/);
   assert.doesNotMatch(eventDescription, /NÃO PAGO|não informado/);
   assert.match(whatsappNotes[0], /pagamento antecipado no Pix pendente\/aguardando confirmação/);
+});
+
+test("Mercado Pago: janela de 30 minutos expirada retorna 410 sem criar cobrança", async () => {
+  let calls = 0;
+  const options = mpServerOptions({
+    pixBookingVerifyFn: async () => ({
+      procId: "volume-brasileiro", createdAtMs: FIXED_NOW - 31 * 60_000,
+    }),
+    mercadopagoPixCreateFn: async () => { calls += 1; },
+  });
+  await withServer(options, async (baseUrl) => {
+    const res = await postMpOrder(baseUrl);
+    assert.equal(res.status, 410);
+    assert.match(res.body.error, /janela de 30 minutos/);
+    assert.equal(calls, 0);
+  });
+});
+
+test("Mercado Pago: status PAID não regride por polling fora de ordem", async () => {
+  const options = mpServerOptions();
+  await withServer(options, async (baseUrl) => {
+    await postMpOrder(baseUrl);
+    const paid = await fetch(`${baseUrl}/mercadopago/pix/orders/${MP_ORDER_ID}`);
+    assert.equal((await paid.json()).order.status, "PAID");
+    // Polling atrasado dizendo WAITING não desfaz o PAID.
+    options.mercadopagoPixGetFn = async () => mpRawOrder(
+      mercadoPagoPixReferenceId(MP_PAYLOAD.bookingEventId)
+    );
+    const again = await fetch(`${baseUrl}/mercadopago/pix/orders/${MP_ORDER_ID}`);
+    assert.equal((await again.json()).order.status, "PAID");
+    const stored = await options.mercadopagoPixStore.getByOrderId(MP_ORDER_ID);
+    assert.equal(stored.status, "PAID");
+    assert.equal(stored.paymentState, "paid_discount");
+  });
 });
 
 test("Mercado Pago: idempotency key é a própria referência, sem prefixo duplicado", async () => {
