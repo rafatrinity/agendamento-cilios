@@ -10,6 +10,8 @@ import {
   fetchPixOrderStatus,
   createCardOrder,
   fetchCardOrderStatus,
+  createGooglePayOrder,
+  fetchGooglePayOrderStatus,
 } from "../js/api.js";
 import { state } from "../js/state.js";
 import { maskPhone } from "../js/ui.js";
@@ -693,6 +695,68 @@ test("Cartão Mercado Pago: restauração pós-refresh faz polling com teto", as
   assert.match(restoreBlock, /applyStatus\(updated\)/);
   assert.match(mainSource, /CARD_POLL_MAX_ATTEMPTS = 120/);
 });
+
+test("Google Pay Mercado Pago: flag desligada, Merchant ID vazio, TEST (fail-closed)", () => {
+  assert.equal(CONFIG.MERCADOPAGO_GOOGLE_PAY_ENABLED, false);
+  assert.equal(CONFIG.GOOGLE_PAY_MERCHANT_ID, "");
+  assert.equal(CONFIG.GOOGLE_PAY_ENVIRONMENT, "TEST");
+});
+
+test("Google Pay Mercado Pago: api envia só token e consulta status, sem redirect", async () => {
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    return {
+      ok: true,
+      status: 201,
+      async json() {
+        return {
+          ok: true,
+          order: {
+            orderId: "ORDTST11111111222243334444555555555555",
+            status: "PAID",
+            amountCents: 13000,
+            discountPercent: 0,
+            brand: "visa",
+          },
+        };
+      },
+    };
+  };
+  const order = await createGooglePayOrder({
+    bookingEventId: "evento-101",
+    procId: "volume-brasileiro",
+    clientName: "Maria Silva",
+    clientEmail: "maria.teste@example.com",
+    clientTaxId: "52998224725",
+    googlePayToken: "token-google-pay-teste-123",
+    paymentMethodId: "visa",
+  });
+  assert.equal(order.status, "PAID");
+  assert.match(calls[0].url, /\/mercadopago\/google-pay\/orders$/);
+  const sent = JSON.parse(calls[0].options.body);
+  assert.equal(sent.googlePayToken, "token-google-pay-teste-123");
+  assert.equal("cardNumber" in sent, false);
+  const status = await fetchGooglePayOrderStatus(order.orderId);
+  assert.equal(status.orderId, order.orderId);
+  assert.match(calls[1].url, /\/mercadopago\/google-pay\/orders\/ORDTST/);
+});
+
+test("Google Pay Mercado Pago: SDK exibe botão, preço cheio, sem dado bruto", async () => {
+  const [mainSource, indexSource] = await Promise.all([
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+  ]);
+  assert.match(indexSource, /id="payGooglePayBtn"[^>]*>Pagar antecipado com Google Pay/);
+  assert.match(indexSource, /id="googlePaySheetModal"/);
+  assert.match(mainSource, /function isGooglePayEnabled\(\)/);
+  assert.match(mainSource, /GOOGLE_PAY_MERCHANT_ID/);
+  assert.match(mainSource, /bricksBuilder\.create\("googlePay", "googlePayContainer"/);
+  assert.match(mainSource, /mercadopago_google_pay_advance/);
+  assert.match(mainSource, /Pagar antecipado com Google Pay · \$\{formatBRL\(proc\.price\)\}/);
+  assert.doesNotMatch(mainSource, /Google Pay com desconto|Google Pay confirmado com desconto/);
+  assert.doesNotMatch(mainSource, /cardNumber|securityCode|expirationDate/);
+ });
 
 test("Sucesso restaurado: Pix menciona desconto de 5%, cartão preço cheio não", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");

@@ -285,10 +285,32 @@ function createConfiguredMercadoPagoCardStore(env = process.env, options = {}) {
   });
 }
 
+// Store do Google Pay Mercado Pago (#101): coleção própria separada
+// por ambiente. Só com MERCADOPAGO_GOOGLE_PAY_PAYMENT_STORE=firestore.
+function googlePayPaymentCollectionName(env = process.env) {
+  const production = String(env.MERCADOPAGO_ENVIRONMENT || "").trim().toLowerCase() === "production";
+  return String(env.FIRESTORE_MERCADOPAGO_GOOGLE_PAY_COLLECTION || "").trim()
+    || (production ? "mercadopago_google_pay_orders_production" : "mercadopago_google_pay_orders");
+}
+
+function createConfiguredMercadoPagoGooglePayStore(env = process.env, options = {}) {
+  const mode = String(env.MERCADOPAGO_GOOGLE_PAY_PAYMENT_STORE || "").trim().toLowerCase();
+  if (mode !== "firestore") return null;
+  return createFirestorePixStore({
+    projectId: env.FIRESTORE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT,
+    collection: googlePayPaymentCollectionName(env),
+    fetchImpl: options.fetchImpl,
+    tokenFn: options.tokenFn,
+    timeoutMs: options.timeoutMs,
+  });
+}
+
 module.exports = {
   paymentCollectionName,
   cardPaymentCollectionName,
+  googlePayPaymentCollectionName,
   createConfiguredMercadoPagoCardStore,
+  createConfiguredMercadoPagoGooglePayStore,
   createConfiguredMercadoPagoPixStore,
   createFirestorePixStore,
   createMemoryPixStore,

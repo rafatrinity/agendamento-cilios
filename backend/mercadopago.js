@@ -2,7 +2,8 @@
 
 const crypto = require("crypto");
 
-// Cliente Mercado Pago: Pix (#90) e cartão transparente (#100) via
+// Cliente Mercado Pago: Pix (#90), cartão transparente (#100) e
+// Google Pay (#101) via
 // Checkout Transparente / API de Orders, único provedor de pagamento
 // do projeto. Fail-closed por padrão: só habilita com a flag do
 // método (MERCADOPAGO_PIX_ENABLED / MERCADOPAGO_CARD_ENABLED) E
@@ -195,6 +196,53 @@ function createMercadoPagoClient(options = {}) {
     // tentativa (mp100-...-<n>) é a chave de idempotência: retry de
     // rede da mesma tentativa não duplica; recusa gera tentativa
     // nova com referência nova e token novo.
+    // Google Pay via Mercado Pago (#101): o SDK JS exibe o botão,
+    // verifica disponibilidade da carteira e gera um token Mercado
+    // Pago a partir dos dados protegidos do Google Pay; gateway e
+    // gatewayMerchantId são configurados automaticamente pelo SDK
+    // (documentação oficial). O backend cria a order na Orders API
+    // com esse token, como cartão de crédito à vista. A forma exata
+    // do callback do SDK e do payment_method precisa ser confirmada
+    // no sandbox com a conta habilitada antes de ligar a flag.
+    async createGooglePayOrder({
+      referenceId,
+      customerEmail,
+      customerTaxId,
+      itemName,
+      amountCents,
+      googlePayToken,
+      paymentMethodId,
+    }) {
+      const amount = amountString(amountCents);
+      const payer = { email: String(customerEmail) };
+      const taxId = String(customerTaxId || "").replace(/\D/g, "");
+      if (taxId) payer.identification = { type: "CPF", number: taxId };
+      const body = {
+        type: "online",
+        processing_mode: "automatic",
+        total_amount: amount,
+        external_reference: String(referenceId),
+        description: String(itemName),
+        payer,
+        transactions: {
+          payments: [{
+            amount,
+            payment_method: {
+              id: String(paymentMethodId),
+              type: "credit_card",
+              token: String(googlePayToken),
+              installments: 1,
+            },
+          }],
+        },
+      };
+      return request("/v1/orders", {
+        method: "POST",
+        body,
+        idempotencyKey: String(referenceId),
+      });
+    },
+
     async createCardOrder({
       referenceId,
       customerEmail,
@@ -367,6 +415,9 @@ module.exports = {
   getMercadoPagoConfig,
   mapMercadoPagoStatus,
   sanitizeMercadoPagoCardOrder,
+  // Google Pay devolve order de cartão: mesmo sanitize (token e
+  // pagador nunca propagados).
+  sanitizeMercadoPagoGooglePayOrder: sanitizeMercadoPagoCardOrder,
   sanitizeMercadoPagoPixOrder,
   summarizeMercadoPagoWebhook,
   verifyMercadoPagoWebhookSignature,

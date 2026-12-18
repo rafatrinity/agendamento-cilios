@@ -5,6 +5,7 @@ const {
   createMercadoPagoClient,
   getMercadoPagoConfig,
   sanitizeMercadoPagoCardOrder,
+  sanitizeMercadoPagoGooglePayOrder,
   sanitizeMercadoPagoPixOrder,
   summarizeMercadoPagoWebhook,
   verifyMercadoPagoWebhookSignature,
@@ -12,6 +13,7 @@ const {
 const { createAlerter, withTransientRetry } = require("./alerts");
 const {
   createConfiguredMercadoPagoCardStore,
+  createConfiguredMercadoPagoGooglePayStore,
   createConfiguredMercadoPagoPixStore,
 } = require("./pix-store");
 const { STATIC_CATALOG, catalogMap, createConfiguredCatalogService } = require("./catalog");
@@ -237,6 +239,38 @@ function publicMercadoPagoCardOrder(record) {
   };
 }
 
+// Google Pay Mercado Pago (#101): referência por tentativa, teto de
+// tentativas após recusa. Token nunca é persistido. Preço cheio.
+const GOOGLE_PAY_MAX_ATTEMPTS = 5;
+function mercadoPagoGooglePayReferenceId(bookingEventId, attempt) {
+  const hash = crypto.createHash("sha256").update(String(bookingEventId)).digest("hex");
+  return `mp101-${hash.slice(0, 32)}-${attempt}`;
+}
+
+function publicMercadoPagoGooglePayOrder(record) {
+  if (!record) return null;
+  return {
+    orderId: record.orderId || null,
+    referenceId: record.referenceId || null,
+    status: record.status || null,
+    amountCents: Number.isFinite(record.amountCents) ? record.amountCents : null,
+    amountFormatted: Number.isFinite(record.amountCents)
+      ? formatBRL(record.amountCents / 100)
+      : null,
+    originalAmountCents: Number.isFinite(record.originalAmountCents)
+      ? record.originalAmountCents
+      : null,
+    discountPercent: 0,
+    paymentState: fullPricePaymentState(record.status),
+    brand: record.brand || null,
+    paymentType: record.paymentType || null,
+    lastFourDigits: record.lastFourDigits || null,
+    attempt: Number.isInteger(record.attempt) ? record.attempt : null,
+    expiresAt: record.expiresAt || null,
+    provider: "mercadopago",
+  };
+}
+
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     let body = "";
@@ -403,7 +437,7 @@ function validateAndResolveBooking(data, nowMs = Date.now(), catalog = PROCEDURE
     ? String(data.intakeRemoval)
     : "no";
   const intakeNotes = String(data.intakeNotes || "").trim().slice(0, 300);
-  const paymentIntent = ["mercadopago_pix_advance", "mercadopago_card_advance", "salon"].includes(String(data.paymentIntent || ""))
+  const paymentIntent = ["mercadopago_pix_advance", "mercadopago_card_advance", "mercadopago_google_pay_advance", "salon"].includes(String(data.paymentIntent || ""))
     ? String(data.paymentIntent)
     : "";
 
@@ -571,6 +605,8 @@ async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) 
     ? `Pagamento: reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação (5% de desconto se confirmar; se não confirmar, valor cheio ${booking.priceFormatted}; sem cancelamento automático)`
     : booking.paymentIntent === "mercadopago_card_advance"
       ? `Pagamento: reserva feita; pagamento antecipado no cartão pendente/aguardando confirmação (valor cheio ${booking.priceFormatted}, sem desconto; se não confirmar, paga no salão; sem cancelamento automático)`
+    : booking.paymentIntent === "mercadopago_google_pay_advance"
+      ? `Pagamento: reserva feita; pagamento antecipado no Google Pay pendente/aguardando confirmação (valor cheio ${booking.priceFormatted}, sem desconto; se não confirmar, paga no salão; sem cancelamento automático)`
     : booking.paymentIntent === "salon"
       ? `Pagamento: no salão, valor cheio ${booking.priceFormatted}`
       : "";
@@ -868,7 +904,54 @@ function createAppServer(options = {}) {
       fetchImpl, env: mpEnv, flagEnvName: "MERCADOPAGO_CARD_ENABLED",
     }).getOrder(orderId));
   const mercadoPagoCardInFlight = new Map();
-  if (!mercadoPagoPixStore && mercadoPagoCardEnabled) {
+  // Google Pay Mercado Pago (#101): flag própria desligada por
+  // padrão, fail-closed sem ambiente/token/store. Store própria;
+  // inicializa também com Pix/cartão/reconciliação para a guarda
+  // anti-dupla-cobrança enxergar os três métodos.
+  const mercadoPagoGooglePayConfig = getMercadoPagoConfig(
+    mpEnv, "MERCADOPAGO_GOOGLE_PAY_ENABLED"
+  );
+  const mercadoPagoGooglePayEnabled = (mercadoPagoGooglePayConfig.configured
+    || Boolean(options.mercadopagoGooglePayCreateFn))
+    && String(mpEnv.MERCADOPAGO_GOOGLE_PAY_ENABLED || "").trim().toLowerCase() === "true";
+  let mercadoPagoGooglePayStore = options.mercadopagoGooglePayStore || null;
+  let mercadoPagoGooglePayStoreConfigError = null;
+  if (!mercadoPagoGooglePayStore
+    && (mercadoPagoGooglePayEnabled || mercadoPagoPixEnabled
+      || mercadoPagoCardEnabled || reconcileConfigured)) {
+    try {
+      mercadoPagoGooglePayStore = createConfiguredMercadoPagoGooglePayStore(
+        mpEnv, { fetchImpl }
+      );
+    } catch (err) {
+      mercadoPagoGooglePayStoreConfigError = err;
+    }
+  }
+  const mercadoPagoGooglePayCreateLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.mercadopagoGooglePayCreateMaxPerMin || 10),
+  });
+  const mercadoPagoGooglePayStatusLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: Number(options.mercadopagoGooglePayStatusMaxPerMin || 60),
+  });
+  const mercadoPagoGooglePayCreateFn = options.mercadopagoGooglePayCreateFn
+    || ((payload) => createMercadoPagoClient({
+      fetchImpl, env: mpEnv, flagEnvName: "MERCADOPAGO_GOOGLE_PAY_ENABLED",
+    }).createGooglePayOrder(payload));
+  const mercadoPagoGooglePayGetFn = options.mercadopagoGooglePayGetFn
+    || ((orderId) => createMercadoPagoClient({
+      fetchImpl, env: mpEnv, flagEnvName: "MERCADOPAGO_GOOGLE_PAY_ENABLED",
+    }).getOrder(orderId));
+  const mercadoPagoGooglePayInFlight = new Map();
+  if (!mercadoPagoCardStore && mercadoPagoGooglePayEnabled) {
+    try {
+      mercadoPagoCardStore = createConfiguredMercadoPagoCardStore(mpEnv, { fetchImpl });
+    } catch (err) {
+      mercadoPagoCardStoreConfigError = mercadoPagoCardStoreConfigError || err;
+    }
+  }
+  if (!mercadoPagoPixStore && (mercadoPagoCardEnabled || mercadoPagoGooglePayEnabled)) {
     try {
       mercadoPagoPixStore = createConfiguredMercadoPagoPixStore(mpEnv, { fetchImpl });
     } catch (err) {
@@ -1061,6 +1144,48 @@ function createAppServer(options = {}) {
     return record && ["PAID", "WAITING", "IN_ANALYSIS"].includes(record.status)
       ? record
       : null;
+  }
+
+  // Sync do Google Pay (#101): igual ao cartão; IN_ANALYSIS não
+  // expira pela janela local, guarda monotônica, preço cheio.
+  async function syncMercadoPagoGooglePayRecordStatus(record, sanitized) {
+    if (!record || !sanitized) return record;
+    let status = sanitized.status || record.status;
+    const expiresAtMs = Date.parse(record.expiresAt || "");
+    if (status === "WAITING" && Number.isFinite(expiresAtMs) && nowFn() > expiresAtMs) {
+      status = "EXPIRED";
+    }
+    const brand = sanitized.brand || record.brand || null;
+    const paymentType = sanitized.paymentType || record.paymentType || null;
+    const lastFourDigits = sanitized.lastFourDigits || record.lastFourDigits || null;
+    if (status === record.status
+      && brand === (record.brand || null)
+      && paymentType === (record.paymentType || null)
+      && lastFourDigits === (record.lastFourDigits || null)) return record;
+    if (isPaymentStatusRegression(record.status, status)) return record;
+    const paymentState = fullPricePaymentState(status);
+    const updated = await mercadoPagoGooglePayStore.update(record.referenceId, {
+      status,
+      paymentState,
+      brand: brand || "",
+      paymentType: paymentType || "",
+      lastFourDigits: lastFourDigits || "",
+      updatedAt: new Date(nowFn()).toISOString(),
+    });
+    return updated || { ...record, status, paymentState, brand, paymentType, lastFourDigits };
+  }
+
+  async function findBlockingGooglePayRecord(bookingEventId) {
+    if (!mercadoPagoGooglePayStore) return null;
+    for (let attempt = 1; attempt <= GOOGLE_PAY_MAX_ATTEMPTS; attempt += 1) {
+      const record = await mercadoPagoGooglePayStore.getByReference(
+        mercadoPagoGooglePayReferenceId(bookingEventId, attempt)
+      );
+      if (record && ["PAID", "WAITING", "IN_ANALYSIS"].includes(record.status)) {
+        return record;
+      }
+    }
+    return null;
   }
 
   // Acompanhamento de pagamento confirmado (#86): a 1ª notificação sai
@@ -1527,7 +1652,18 @@ function createAppServer(options = {}) {
           sync: syncMercadoPagoCardRecordStatus,
           orderIdPattern: MERCADOPAGO_ORDER_ID_PATTERN,
         });
-        return { ...mercadoPagoPix, mercadoPagoPix, mercadoPagoCard };
+        const mercadoPagoGooglePay = await reconcileMethod({
+          method: "mercadopago_google_pay",
+          store: mercadoPagoGooglePayStore,
+          statuses: ["WAITING", "IN_ANALYSIS"],
+          getFn: mercadoPagoGooglePayGetFn,
+          sanitize: sanitizeMercadoPagoGooglePayOrder,
+          sync: syncMercadoPagoGooglePayRecordStatus,
+          orderIdPattern: MERCADOPAGO_ORDER_ID_PATTERN,
+        });
+        return {
+          ...mercadoPagoPix, mercadoPagoPix, mercadoPagoCard, mercadoPagoGooglePay,
+        };
       } finally {
         reconcileInFlight = null;
       }
@@ -1610,6 +1746,15 @@ function createAppServer(options = {}) {
           err.publicError = blockingCard.status === "PAID"
             ? "Este agendamento já foi pago antecipado no cartão."
             : "Já existe um pagamento no cartão em andamento para este agendamento.";
+          throw err;
+        }
+        const blockingGooglePay = await findBlockingGooglePayRecord(bookingEventId);
+        if (blockingGooglePay) {
+          const err = new Error("Reserva já tem pagamento no Google Pay.");
+          err.status = 409;
+          err.publicError = blockingGooglePay.status === "PAID"
+            ? "Este agendamento já foi pago antecipado no Google Pay."
+            : "Já existe um pagamento no Google Pay em andamento para este agendamento.";
           throw err;
         }
         const booking = await verifyPixBooking(bookingEventId);
@@ -1816,6 +1961,15 @@ function createAppServer(options = {}) {
             : "Já existe um Pix aguardando pagamento para este agendamento. Conclua ou aguarde ele expirar.";
           throw err;
         }
+        const blockingGooglePay = await findBlockingGooglePayRecord(bookingEventId);
+        if (blockingGooglePay) {
+          const err = new Error("Reserva já tem pagamento no Google Pay.");
+          err.status = 409;
+          err.publicError = blockingGooglePay.status === "PAID"
+            ? "Este agendamento já foi pago antecipado no Google Pay."
+            : "Já existe um pagamento no Google Pay em andamento para este agendamento.";
+          throw err;
+        }
         // Tentativas anteriores: PAID/pendente bloqueia (duplicado),
         // recusada/expirada libera a próxima até o teto.
         let attempt = 1;
@@ -1971,6 +2125,246 @@ function createAppServer(options = {}) {
       }
     }
 
+    // Google Pay via Mercado Pago (#101): token gerado pelo SDK JS
+    // a partir dos dados protegidos da carteira; credencial/token
+    // nunca persistido nem logado. Preço cheio (5% só no Pix),
+    // janela de 30 min, nunca cancela, anti-dupla-cobrança com Pix
+    // e cartão, teto de tentativas.
+    if (req.method === "POST" && pathname === "/mercadopago/google-pay/orders") {
+      const limit = mercadoPagoGooglePayCreateLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { ok: false, error: "Muitas tentativas em sequência. Aguarde alguns instantes." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      if (!mercadoPagoGooglePayEnabled) {
+        return sendJson(req, res, 403, { ok: false, error: "Google Pay ainda não está habilitado." });
+      }
+      if (!mercadoPagoGooglePayStore) {
+        if (mercadoPagoGooglePayStoreConfigError) {
+          console.error("Store Google Pay Mercado Pago mal configurada:", mercadoPagoGooglePayStoreConfigError.message);
+        }
+        return sendJson(req, res, 503, { ok: false, error: "Google Pay indisponível no momento. Sua reserva segue válida para pagamento no salão." });
+      }
+      let data;
+      try {
+        data = await readJsonBody(req);
+      } catch (err) {
+        return sendJson(req, res, 400, { ok: false, error: err.message || "Payload inválido." });
+      }
+      const bookingEventId = typeof data.bookingEventId === "string" ? data.bookingEventId.trim() : "";
+      const procId = typeof data.procId === "string" ? data.procId.trim() : "";
+      const { procedures: googlePayCatalogProcedures } = await catalogService.getCatalog();
+      const proc = catalogMap(googlePayCatalogProcedures)[procId];
+      const clientName = String(data.clientName || "").trim();
+      const clientEmail = String(data.clientEmail || "").trim().toLowerCase();
+      const clientTaxId = String(data.clientTaxId || "").replace(/\D/g, "");
+      const googlePayToken = String(data.googlePayToken || "").trim();
+      const paymentMethodId = String(data.paymentMethodId || "").trim().toLowerCase();
+      
+      if (!/^[A-Za-z0-9_-]{8,128}$/.test(bookingEventId)) {
+        return sendJson(req, res, 400, { ok: false, error: "Agendamento não identificado. Sua reserva segue válida para pagamento no salão." });
+      }
+      if (!proc) {
+        return sendJson(req, res, 400, { ok: false, error: "Procedimento inválido." });
+      }
+      if (clientName.length < 3 || clientName.length > 120) {
+        return sendJson(req, res, 400, { ok: false, error: "Informe seu nome completo." });
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)) {
+        return sendJson(req, res, 400, { ok: false, error: "Informe um e-mail válido para pagar com Google Pay." });
+      }
+      if (clientTaxId && !isValidCpf(clientTaxId)) {
+        return sendJson(req, res, 400, { ok: false, error: "Informe um CPF válido para pagar com Google Pay." });
+      }
+      // Visa/Mastercard de crédito são as bandeiras suportadas na
+      // integração web do Mercado Pago; token é o do SDK.
+      if (!/^[A-Za-z0-9_-]{8,512}$/.test(googlePayToken)
+        || !["visa", "master"].includes(paymentMethodId)) {
+        return sendJson(req, res, 400, { ok: false, error: "Dados do Google Pay incompletos. Confira e tente de novo." });
+      }
+      const inFlightKey = mercadoPagoGooglePayReferenceId(bookingEventId, 0);
+      if (mercadoPagoGooglePayInFlight.has(inFlightKey)) {
+        try {
+          const record = await mercadoPagoGooglePayInFlight.get(inFlightKey);
+          return sendJson(req, res, 200, { ok: true, duplicate: true, order: publicMercadoPagoGooglePayOrder(record) });
+        } catch {
+          return sendJson(req, res, 502, { ok: false, error: "Não foi possível processar o Google Pay no momento. Sua reserva segue válida para pagamento no salão." });
+        }
+      }
+      const createPromise = (async () => {
+        const blockingPix = await findBlockingPixRecord(bookingEventId);
+        if (blockingPix) {
+          const err = new Error("Reserva já tem pagamento no Pix.");
+          err.status = 409;
+          err.publicError = blockingPix.status === "PAID"
+            ? "Este agendamento já foi pago antecipado no Pix com desconto."
+            : "Já existe um Pix aguardando pagamento para este agendamento. Conclua ou aguarde ele expirar.";
+          throw err;
+        }
+        const blockingCard = await findBlockingCardRecord(bookingEventId);
+        if (blockingCard) {
+          const err = new Error("Reserva já tem pagamento no cartão.");
+          err.status = 409;
+          err.publicError = blockingCard.status === "PAID"
+            ? "Este agendamento já foi pago antecipado no cartão."
+            : "Já existe um pagamento no cartão em andamento para este agendamento.";
+          throw err;
+        }
+        // Tentativas anteriores: PAID/pendente bloqueia (duplicado),
+        // recusada/expirada libera a próxima até o teto.
+        let attempt = 1;
+        for (; attempt <= GOOGLE_PAY_MAX_ATTEMPTS; attempt += 1) {
+          const existing = await mercadoPagoGooglePayStore.getByReference(
+            mercadoPagoGooglePayReferenceId(bookingEventId, attempt)
+          );
+          if (!existing) break;
+          if (["PAID", "WAITING", "IN_ANALYSIS"].includes(existing.status)) {
+            const synced = await syncMercadoPagoGooglePayRecordStatus(
+              existing, { status: existing.status }
+            );
+            return { record: synced, duplicate: true };
+          }
+        }
+        if (attempt > GOOGLE_PAY_MAX_ATTEMPTS) {
+          const err = new Error("Teto de tentativas de Google Pay atingido.");
+          err.status = 409;
+          err.publicError = "Muitas tentativas no Google Pay para este agendamento. Sua reserva segue válida para pagamento no salão ou pelo WhatsApp.";
+          throw err;
+        }
+        const booking = await verifyPixBooking(bookingEventId);
+        if (!booking) {
+          const err = new Error("Agendamento não encontrado.");
+          err.status = 404;
+          err.publicError = "Agendamento não encontrado para pagar com Google Pay.";
+          throw err;
+        }
+        if (booking.procId !== proc.id) {
+          const err = new Error("Procedimento divergente do agendamento.");
+          err.status = 409;
+          err.publicError = "O procedimento não corresponde ao agendamento reservado.";
+          throw err;
+        }
+        const now = nowFn();
+        const windowStartMs = Number.isFinite(booking.createdAtMs) ? booking.createdAtMs : now;
+        const expiresAtMs = windowStartMs + PIX_PAYMENT_WINDOW_MS;
+        if (now >= expiresAtMs) {
+          const err = new Error("Janela de pagamento antecipado expirada.");
+          err.status = 410;
+          err.publicError = "A janela de 30 minutos para pagar antecipado expirou. Sua reserva segue válida para pagamento normal no salão.";
+          throw err;
+        }
+        const snapshotPrice = Number(booking.price) > 0 ? Number(booking.price) : proc.price;
+        const amountCents = calculateFullAmountCents(snapshotPrice);
+        const expiresAt = new Date(expiresAtMs).toISOString();
+        const referenceId = mercadoPagoGooglePayReferenceId(bookingEventId, attempt);
+        const created = await mercadoPagoGooglePayCreateFn({
+          referenceId,
+          customerEmail: clientEmail,
+          customerTaxId: clientTaxId,
+          itemName: `${proc.name} - Atelier Cílios`,
+          amountCents,
+          googlePayToken,
+          paymentMethodId,
+        });
+        const sanitized = sanitizeMercadoPagoGooglePayOrder(created);
+        if (!sanitized || !sanitized.orderId) {
+          throw new Error("Resposta de Google Pay inválida do Mercado Pago.");
+        }
+        const record = {
+          referenceId,
+          environment: mercadoPagoGooglePayConfig.environment || "test",
+          bookingEventId,
+          procId: proc.id,
+          orderId: sanitized.orderId,
+          status: sanitized.status || "WAITING",
+          amountCents,
+          originalAmountCents: Math.round(snapshotPrice * 100),
+          discountPercent: 0,
+          paymentState: fullPricePaymentState(sanitized.status || "WAITING"),
+          brand: sanitized.brand || paymentMethodId,
+          paymentType: sanitized.paymentType || "credit_card",
+          lastFourDigits: sanitized.lastFourDigits || "",
+          attempt,
+          expiresAt,
+          createdAt: new Date(now).toISOString(),
+          updatedAt: new Date(now).toISOString(),
+        };
+        const stored = await mercadoPagoGooglePayStore.create(record);
+        return { record: stored.record || record, duplicate: !stored.created };
+      })();
+      const inFlightPromise = createPromise.then((result) => result.record);
+      inFlightPromise.catch(() => {});
+      mercadoPagoGooglePayInFlight.set(inFlightKey, inFlightPromise);
+      try {
+        const { record, duplicate } = await createPromise;
+        await followUpPaidBooking(record, "mercadopago_google_pay", mercadoPagoGooglePayStore);
+        return sendJson(req, res, duplicate ? 200 : 201, {
+          ok: true,
+          duplicate,
+          order: publicMercadoPagoGooglePayOrder(record),
+        });
+      } catch (err) {
+        console.error("Erro ao criar pedido Google Pay Mercado Pago:", err && err.message ? err.message : err);
+        if (!err.status || err.status >= 500) {
+          void alerter.report("mercadopago_google_pay_create_failed", { status: err.status });
+        }
+        return sendJson(req, res, err.status || 502, {
+          ok: false,
+          error: err.publicError
+            || "Não foi possível processar o Google Pay no momento. Sua reserva segue válida para pagamento no salão.",
+        });
+      } finally {
+        mercadoPagoGooglePayInFlight.delete(inFlightKey);
+      }
+    }
+
+    if (req.method === "GET" && pathname.startsWith("/mercadopago/google-pay/orders/")) {
+      const limit = mercadoPagoGooglePayStatusLimiter(clientIp, nowFn());
+      if (!limit.allowed) {
+        return sendJson(req, res, 429, { ok: false, error: "Muitas consultas em sequência. Aguarde alguns instantes." }, {
+          "Retry-After": String(limit.retryAfterSec),
+        });
+      }
+      if (!mercadoPagoGooglePayEnabled) {
+        return sendJson(req, res, 403, { ok: false, error: "Google Pay ainda não está habilitado." });
+      }
+      if (!mercadoPagoGooglePayStore) {
+        return sendJson(req, res, 503, { ok: false, error: "Google Pay indisponível no momento." });
+      }
+      let orderId;
+      try {
+        orderId = decodeURIComponent(pathname.slice("/mercadopago/google-pay/orders/".length));
+      } catch {
+        return sendJson(req, res, 400, { ok: false, error: "Identificador de pedido Google Pay inválido." });
+      }
+      if (!MERCADOPAGO_ORDER_ID_PATTERN.test(orderId)) {
+        return sendJson(req, res, 400, { ok: false, error: "Identificador de pedido Google Pay inválido." });
+      }
+      try {
+        const sanitized = sanitizeMercadoPagoGooglePayOrder(await mercadoPagoGooglePayGetFn(orderId));
+        if (!sanitized || sanitized.orderId !== orderId) {
+          return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do Google Pay." });
+        }
+        let record = sanitized.referenceId
+          ? await mercadoPagoGooglePayStore.getByReference(sanitized.referenceId)
+          : null;
+        if (!record) record = await mercadoPagoGooglePayStore.getByOrderId(orderId);
+        if (record) {
+          record = await syncMercadoPagoGooglePayRecordStatus(record, sanitized);
+          await followUpPaidBooking(record, "mercadopago_google_pay", mercadoPagoGooglePayStore);
+          return sendJson(req, res, 200, { ok: true, order: publicMercadoPagoGooglePayOrder(record) });
+        }
+        return sendJson(req, res, 200, {
+          ok: true,
+          order: publicMercadoPagoGooglePayOrder(sanitized),
+        });
+      } catch (err) {
+        console.error("Erro ao consultar pedido Google Pay Mercado Pago:", err && err.message ? err.message : err);
+        return sendJson(req, res, 502, { ok: false, error: "Não foi possível consultar o status do Google Pay." });
+      }
+    }
+
     // Webhook Mercado Pago (#90): assinatura x-signature validada
     // quando MERCADOPAGO_WEBHOOK_SECRET está configurado (inválida =
     // 401). Sem segredo, nada do payload é confiável: só o id da
@@ -2003,7 +2397,8 @@ function createAppServer(options = {}) {
           return sendJson(req, res, 401, { ok: false, error: "Assinatura inválida." });
         }
       }
-      if ((!mercadoPagoPixStore && !mercadoPagoCardStore) || !summary.dataId
+      if ((!mercadoPagoPixStore && !mercadoPagoCardStore
+        && !mercadoPagoGooglePayStore) || !summary.dataId
         || !MERCADOPAGO_ORDER_ID_PATTERN.test(summary.dataId)) {
         return sendJson(req, res, 200, { ok: true, ignored: true });
       }
@@ -2025,6 +2420,14 @@ function createAppServer(options = {}) {
           sanitize = sanitizeMercadoPagoCardOrder;
           sync = syncMercadoPagoCardRecordStatus;
           getFn = mercadoPagoCardGetFn;
+        }
+        if (!record && mercadoPagoGooglePayStore) {
+          record = await mercadoPagoGooglePayStore.getByOrderId(summary.dataId);
+          method = "mercadopago_google_pay";
+          store = mercadoPagoGooglePayStore;
+          sanitize = sanitizeMercadoPagoGooglePayOrder;
+          sync = syncMercadoPagoGooglePayRecordStatus;
+          getFn = mercadoPagoGooglePayGetFn;
         }
         if (!record) return sendJson(req, res, 200, { ok: true, ignored: true });
         const sanitized = sanitize(await getFn(summary.dataId));
@@ -2255,6 +2658,8 @@ Pagamento: ${booking.paymentIntent === "mercadopago_pix_advance"
                 ? `reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação com 5% de desconto; se não confirmar, valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
                 : booking.paymentIntent === "mercadopago_card_advance"
                   ? `reserva feita; pagamento antecipado no cartão pendente/aguardando confirmação pelo valor cheio ${booking.priceFormatted} (sem desconto; desconto de 5% só no Pix); se não confirmar, paga no salão, sem cancelamento automático (conversar no WhatsApp)`
+                : booking.paymentIntent === "mercadopago_google_pay_advance"
+                  ? `reserva feita; pagamento antecipado no Google Pay pendente/aguardando confirmação pelo valor cheio ${booking.priceFormatted} (sem desconto; desconto de 5% só no Pix); se não confirmar, paga no salão, sem cancelamento automático (conversar no WhatsApp)`
                 : booking.paymentIntent === "salon"
                   ? `no salão, valor cheio ${booking.priceFormatted}`
                   : "não informado"}
@@ -2306,7 +2711,8 @@ Uso: preparo do atendimento. Dados sensíveis e observações são restritos à 
           // httpStatus é detalhe interno do alerta (#61), fora da API.
           notifications: notifications.map(({ httpStatus, ...item }) => item),
           paymentIntent: booking.paymentIntent || null,
-          paymentState: ["mercadopago_pix_advance", "mercadopago_card_advance"]
+          paymentState: ["mercadopago_pix_advance", "mercadopago_card_advance",
+            "mercadopago_google_pay_advance"]
             .includes(booking.paymentIntent)
             ? "awaiting_payment" : "pay_at_salon_full_price",
           priceFormatted: booking.priceFormatted,
@@ -2371,6 +2777,8 @@ module.exports = {
   mercadoPagoPixReferenceId,
   mercadoPagoCardReferenceId,
   CARD_MAX_ATTEMPTS,
+  mercadoPagoGooglePayReferenceId,
+  GOOGLE_PAY_MAX_ATTEMPTS,
   createRateLimiter,
   getAllowedOrigins,
   hasBusyOverlap,

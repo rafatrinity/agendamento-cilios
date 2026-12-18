@@ -14,6 +14,14 @@ export const CONFIG = {
   // e store durável no backend; sandbox primeiro.
   MERCADOPAGO_CARD_ENABLED: false,
   MERCADOPAGO_PUBLIC_KEY: "",
+  // Google Pay via Mercado Pago (#101): desligado por padrão e
+  // fail-closed sem Public Key; em produção exige ainda Merchant ID
+  // do Google Pay & Wallet Console e site aprovado (ambiente
+  // PRODUCTION). TEST é só sandbox. Preço cheio: 5% só no Pix.
+  MERCADOPAGO_GOOGLE_PAY_ENABLED: false,
+  GOOGLE_PAY_MERCHANT_ID: "",
+  GOOGLE_PAY_MERCHANT_NAME: "Atelier Cílios",
+  GOOGLE_PAY_ENVIRONMENT: "TEST",
   PIX_DISCOUNT_PERCENT: 5,
   PIX_PAYMENT_WINDOW_MINUTES: 30,
   BOOKING_WINDOW_DAYS: 30,
