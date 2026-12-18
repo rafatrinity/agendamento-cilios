@@ -312,7 +312,7 @@ test("Pix transparente: flag booleana (janela temporária de teste sandbox) e de
   // Rafael a flag fica true na master. A trava real é a flag do backend.
   assert.equal(typeof CONFIG.PIX_TRANSPARENT_ENABLED, "boolean");
   assert.equal(CONFIG.PIX_DISCOUNT_PERCENT, 5);
-  assert.equal(CONFIG.PIX_PAYMENT_WINDOW_MINUTES, 5);
+  assert.equal(CONFIG.PIX_PAYMENT_WINDOW_MINUTES, 30);
 });
 
 test("Pix transparente: api cria e consulta pedido na nossa página, sem redirect", async () => {

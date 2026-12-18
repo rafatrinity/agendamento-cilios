@@ -128,12 +128,12 @@ function formatBRL(value) {
 
 // Pix transparente (issue #57): dados primeiro; clicar em pagar
 // antecipado confirma/bloqueia o agendamento e gera o QR no bottom
-// sheet, com desconto de 5% calculado no servidor e janela de 5 minutos.
+// sheet, com desconto de 5% calculado no servidor e janela de 30 minutos.
 // Não pagar nunca cancela nem libera o horário: o agendamento continua
 // pelo valor cheio, como não pago, para a profissional conversar no
 // WhatsApp. Cancelamento é só manual, na agenda, após conversa.
 const PIX_DISCOUNT_PERCENT = 5;
-const PIX_PAYMENT_WINDOW_MS = 5 * 60_000;
+const PIX_PAYMENT_WINDOW_MS = 30 * 60_000;
 // Reconciliação no servidor: só pedidos pendentes criados nesta janela
 // são reconfirmados na API. Mais velhos que isso já expiraram/resolveram
 // e varrê-los para sempre só geraria chamada e ruído.
@@ -1088,7 +1088,7 @@ function createAppServer(options = {}) {
 
   // Confirma no Calendar que a reserva existe, não foi cancelada e é do
   // procedimento informado; devolve quando ela foi criada (início da
-  // janela de 5 minutos). Sem isso, qualquer um poderia gerar cobrança
+  // janela de 30 minutos). Sem isso, qualquer um poderia gerar cobrança
   // com desconto sem agendamento real.
   async function verifyPixBooking(bookingEventId) {
     if (typeof options.pixBookingVerifyFn === "function") {
@@ -2040,7 +2040,7 @@ function createAppServer(options = {}) {
         if (now >= expiresAtMs) {
           const err = new Error("Janela de pagamento com desconto expirada.");
           err.status = 410;
-          err.publicError = "A janela de 5 minutos para pagar com desconto expirou. Sua reserva segue válida para pagamento normal no salão.";
+          err.publicError = "A janela de 30 minutos para pagar com desconto expirou. Sua reserva segue válida para pagamento normal no salão.";
           throw err;
         }
 
@@ -2173,7 +2173,7 @@ function createAppServer(options = {}) {
 
     // Pix Mercado Pago (#90): mesmas regras do Pix PagBank (#57) —
     // dados primeiro, reserva confirmada/bloqueada, 5% de desconto,
-    // janela de 5 minutos, nunca cancela automaticamente. O backend
+    // janela de 30 minutos, nunca cancela automaticamente. O backend
     // só envia e-mail da pagadora ao Mercado Pago; CPF não é exigido
     // pela Orders API neste fluxo e nunca é persistido/logado.
     if (req.method === "POST" && pathname === "/mercadopago/pix/orders") {
@@ -2250,7 +2250,7 @@ function createAppServer(options = {}) {
         if (now >= expiresAtMs) {
           const err = new Error("Janela de pagamento com desconto expirada.");
           err.status = 410;
-          err.publicError = "A janela de 5 minutos para pagar com desconto expirou. Sua reserva segue válida para pagamento normal no salão.";
+          err.publicError = "A janela de 30 minutos para pagar com desconto expirou. Sua reserva segue válida para pagamento normal no salão.";
           throw err;
         }
         const paidOtherMethod = await findPaidOtherMethod(bookingEventId, "mercadopago_pix");
@@ -2574,7 +2574,7 @@ function createAppServer(options = {}) {
         if (now >= windowStartMs + PIX_PAYMENT_WINDOW_MS) {
           const err = new Error("Janela de pagamento com desconto expirada.");
           err.status = 410;
-          err.publicError = "A janela de 5 minutos para pagar com desconto expirou. Sua reserva segue válida para pagamento normal no salão.";
+          err.publicError = "A janela de 30 minutos para pagar com desconto expirou. Sua reserva segue válida para pagamento normal no salão.";
           throw err;
         }
 
@@ -2819,7 +2819,7 @@ function createAppServer(options = {}) {
         if (now >= windowStartMs + PIX_PAYMENT_WINDOW_MS) {
           const err = new Error("Janela de pagamento com desconto expirada.");
           err.status = 410;
-          err.publicError = "A janela de 5 minutos para pagar com desconto expirou. Sua reserva segue válida para pagamento normal no salão.";
+          err.publicError = "A janela de 30 minutos para pagar com desconto expirou. Sua reserva segue válida para pagamento normal no salão.";
           throw err;
         }
 

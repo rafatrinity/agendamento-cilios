@@ -31,7 +31,7 @@ export const CONFIG = {
   GOOGLE_PAY_GATEWAY: "",
   GOOGLE_PAY_GATEWAY_MERCHANT_ID: "",
   PIX_DISCOUNT_PERCENT: 5,
-  PIX_PAYMENT_WINDOW_MINUTES: 5,
+  PIX_PAYMENT_WINDOW_MINUTES: 30,
   BOOKING_WINDOW_DAYS: 30,
   MIN_BOOKING_LEAD_MINUTES: 60,
   SCOPES: "https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email"
