@@ -777,8 +777,8 @@ test("Google Pay: oferta só menciona o método após isReadyToPay e totalPrice 
 });
 
 // --- Pix Mercado Pago (issue #90) ---
-test("Mercado Pago: flag desligada por padrão (fail-closed)", () => {
-  assert.equal(CONFIG.MERCADOPAGO_PIX_ENABLED, false);
+test("Mercado Pago: flag ligada no site", () => {
+  assert.equal(CONFIG.MERCADOPAGO_PIX_ENABLED, true);
 });
 
 test("Mercado Pago: api cria e consulta Pix nas rotas próprias, sem redirect", async () => {

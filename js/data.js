@@ -7,12 +7,12 @@ export const CONFIG = {
   // Pix transparente (#57): desligado por padrão. Só ligar junto com
   // PAGBANK_PIX_TRANSPARENT_ENABLED=true e store durável no backend.
   PIX_TRANSPARENT_ENABLED: false,
-  // Pix Mercado Pago (#90): desligado por padrão. Alternativa ao Pix
-  // PagBank enquanto a produção dele está bloqueada (#51). Só ligar
+  // Pix Mercado Pago (#90): ligado no site. Alternativa ao Pix
+  // PagBank enquanto a produção dele está bloqueada (#51). Só funciona
   // junto com MERCADOPAGO_PIX_ENABLED=true, ambiente/token e store
   // durável no backend. Se os dois Pix estiverem ligados, o Mercado
   // Pago tem prioridade na oferta (um único botão Pix).
-  MERCADOPAGO_PIX_ENABLED: false,
+  MERCADOPAGO_PIX_ENABLED: true,
   // Cartão transparente (#58): desligado por padrão. Só ligar junto com
   // PAGBANK_CARD_TRANSPARENT_ENABLED=true e store durável no backend.
   // À vista até a decisão de parcelamento (#43/#50).
