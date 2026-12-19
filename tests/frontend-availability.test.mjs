@@ -386,8 +386,8 @@ test("Pix Mercado Pago: dados primeiro, cartão de desconto e bottom sheet, sem 
   // O CTA único confirma uma única vez para o método escolhido.
   assert.match(mainSource, /bookingSubmissionInFlight/);
   assert.match(mainSource, /confirmedBookingAttemptKey === attemptKey/);
-  assert.match(mainSource, /const resolvedMethod = bookingReviewStage \\? selectedPaymentMethod : "salon"/);
-  assert.match(mainSource, /handleBookingSubmit\\(event, resolvedMethod\\)/);
+  assert.ok(mainSource.includes('const resolvedMethod = bookingReviewStage ? selectedPaymentMethod : "salon";'));
+  assert.ok(mainSource.includes("handleBookingSubmit(event, resolvedMethod);"));
   assert.match(mainSource, /paymentIntent: intent === "pix"/);
   // Sheet sobe como detalhes, fecha sem cancelar, reabre o mesmo Pix.
   assert.match(indexSource, /id="pixSheetModal"[^>]*role="dialog" aria-modal="true"/);
