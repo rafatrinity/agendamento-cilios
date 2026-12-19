@@ -384,7 +384,7 @@ test("Pix Mercado Pago: dados primeiro, cartão de desconto e bottom sheet, sem 
   assert.match(mainSource, /bookingSubmissionInFlight/);
   assert.match(mainSource, /confirmedBookingAttemptKey === attemptKey/);
   assert.match(mainSource, /handleBookingSubmit\(event, "pix"\)/);
-  assert.match(mainSource, /fromPixField && bookingReviewStage \? advanceMethod : "salon"/);
+  assert.match(mainSource, /bookingReviewStage \? selectedPaymentMethod : "salon"/);
   assert.match(mainSource, /paymentIntent: intent === "pix"/);
   // Sheet sobe como detalhes, fecha sem cancelar, reabre o mesmo Pix.
   assert.match(indexSource, /id="pixSheetModal"[^>]*role="dialog" aria-modal="true"/);
