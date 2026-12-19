@@ -2751,18 +2751,9 @@ function discountedAmountCents(price) {
 }
 
 function renderPixOffer(proc) {
-  const payBtn = document.getElementById("payAdvanceBtn");
-  const cardBtn = document.getElementById("payCardBtn");
-  const googlePayBtn = document.getElementById("payGooglePayBtn");
   const confirmBtn = document.getElementById("confirmBookingBtn");
-  const pixEnabled = Boolean(isPixEnabled() && proc);
-  const cardEnabled = Boolean(isCardEnabled() && proc);
-  const googlePayEnabled = Boolean(isGooglePayEnabled() && proc);
   const effectivePrice = proc ? getEffectivePrice(proc, getSelectedRemoval()) : 0;
   const discounted = discountedAmountCents(effectivePrice) / 100;
-  payBtn?.classList.add("hidden");
-  cardBtn?.classList.add("hidden");
-  googlePayBtn?.classList.add("hidden");
   confirmBtn?.classList.remove("btn-secondary");
   confirmBtn?.classList.add("btn-primary");
   if (!confirmBtn) return;
@@ -3599,7 +3590,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("closeModalBtn").addEventListener("click", closeBookingModal);
-  document.getElementById("cancelModalBtn").addEventListener("click", closeBookingModal);
+  document.getElementById("cancelModalBtn")?.addEventListener("click", closeBookingModal);
   document.getElementById("bookingModal").addEventListener("click", (event) => {
     if (event.target.id === "bookingModal") closeBookingModal();
   });
