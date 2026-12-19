@@ -520,7 +520,7 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
   // sessão guardada; QR só no WAITING dentro do prazo.
   const pollBlock = mainSource.slice(
     mainSource.indexOf("const pollStatus = () => {"),
-    mainSource.indexOf("const taxIdInput")
+    mainSource.indexOf('const emailInput = section.querySelector(".pix-email")')
   );
   assert.match(pollBlock, /updated\.status === "PAID"[\s\S]*finish\([^)]*, true\)/);
   assert.match(pollBlock, /updated\.status === "EXPIRED" \|\| locallyExpired[\s\S]*keepSession: true/);
