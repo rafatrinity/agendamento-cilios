@@ -1216,11 +1216,11 @@ test("Reconciliação: erro isolado com alerta, órfão >48h expira após últim
     const result = await postReconcile(baseUrl, RECONCILE_SECRET);
     assert.equal(result.status, 200);
     assert.deepEqual(result.body.reconcile.mercadoPagoPix, {
-      checked: 4, updated: 3, paid: 1, expired: 2, errors: 1, skipped: 0,
+      checked: 4, updated: 2, paid: 1, expired: 1, errors: 1, skipped: 0,
       followUpRetried: 0,
     });
     assert.equal((await pixStore.getByReference("mp90-pago")).status, "PAID");
-    assert.equal((await pixStore.getByReference("mp90-vencido")).status, "EXPIRED");
+    assert.equal((await pixStore.getByReference("mp90-vencido")).status, "WAITING");
     assert.equal((await pixStore.getByReference("mp90-erro")).status, "WAITING");
     // Órfão >48h saiu do WAITING: não satura mais o listByStatus.
     const velho = await pixStore.getByReference("mp90-velho");
@@ -1231,7 +1231,7 @@ test("Reconciliação: erro isolado com alerta, órfão >48h expira após últim
     assert.equal(alerts.filter((a) => a.type === "payment_reconcile_failed").length, 1);
     // listByStatus da memória respeita status e limite.
     assert.equal((await pixStore.listByStatus("WAITING", 1)).length, 1);
-    assert.equal((await pixStore.listByStatus("WAITING", 100)).length, 1);
+    assert.equal((await pixStore.listByStatus("WAITING", 100)).length, 2);
   });
 });
 
@@ -3183,6 +3183,80 @@ test("Mercado Pago: cria Pix com 5% do servidor, persiste sanitizado e deduplica
     const statusBody = await statusRes.json();
     assert.equal(statusBody.order.status, "PAID");
     assert.equal(statusBody.order.paymentState, "paid_discount");
+  });
+});
+
+test("Mercado Pago: Pix expirado regenera nova cobrança com nova janela", async () => {
+  let now = FIXED_NOW;
+  let calls = 0;
+  const options = mpServerOptions({
+    nowFn: () => now,
+    mercadopagoPixCreateFn: async (payload) => {
+      calls += 1;
+      const raw = mpRawOrder(payload.referenceId);
+      raw.id = calls === 1 ? MP_ORDER_ID : "ORDTST02MA3K410ZAYM0EK28N1EQA0HD";
+      return raw;
+    },
+    mercadopagoPixGetFn: async () => mpRawOrder(
+      mercadoPagoPixReferenceId(MP_PAYLOAD.bookingEventId), "canceled", "expired"
+    ),
+  });
+  await withServer(options, async (baseUrl) => {
+    const first = await postMpOrder(baseUrl);
+    assert.equal(first.status, 201);
+    now += 31 * 60_000;
+    const second = await postMpOrder(baseUrl);
+    assert.equal(second.status, 201);
+    assert.equal(second.body.duplicate, false);
+    assert.notEqual(second.body.order.orderId, first.body.order.orderId);
+    assert.equal(Date.parse(second.body.order.expiresAt), now + 30 * 60_000);
+    assert.equal(calls, 2);
+    const duplicate = await postMpOrder(baseUrl);
+    assert.equal(duplicate.body.duplicate, true);
+    assert.equal(calls, 2);
+  });
+});
+
+test("Mercado Pago: Pix vencido pago remoto bloqueia regeneração", async () => {
+  let now = FIXED_NOW;
+  let calls = 0;
+  const options = mpServerOptions({
+    nowFn: () => now,
+    mercadopagoPixCreateFn: async (payload) => {
+      calls += 1;
+      return mpRawOrder(payload.referenceId);
+    },
+    mercadopagoPixGetFn: async () => mpRawOrder(
+      mercadoPagoPixReferenceId(MP_PAYLOAD.bookingEventId), "processed", "accredited"
+    ),
+  });
+  await withServer(options, async (baseUrl) => {
+    assert.equal((await postMpOrder(baseUrl)).status, 201);
+    now += 31 * 60_000;
+    const second = await postMpOrder(baseUrl);
+    assert.equal(second.status, 200);
+    assert.equal(second.body.duplicate, true);
+    assert.equal(second.body.order.status, "PAID");
+    assert.equal(calls, 1);
+  });
+});
+
+test("Mercado Pago: Pix vencido inconclusivo bloqueia regeneração", async () => {
+  let now = FIXED_NOW;
+  let calls = 0;
+  const options = mpServerOptions({
+    nowFn: () => now,
+    mercadopagoPixCreateFn: async (payload) => { calls += 1; return mpRawOrder(payload.referenceId); },
+    mercadopagoPixGetFn: async () => mpRawOrder(
+      mercadoPagoPixReferenceId(MP_PAYLOAD.bookingEventId), "processing", "pending_review_manual"
+    ),
+  });
+  await withServer(options, async (baseUrl) => {
+    assert.equal((await postMpOrder(baseUrl)).status, 201);
+    now += 31 * 60_000;
+    const second = await postMpOrder(baseUrl);
+    assert.equal(second.status, 502);
+    assert.equal(calls, 1);
   });
 });
 

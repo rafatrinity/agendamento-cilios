@@ -628,7 +628,7 @@ function closeActiveModal(expectedModalId = null) {
   if (!activeModalId || (expectedModalId && activeModalId !== expectedModalId)) return;
   document.getElementById(activeModalId)?.classList.add("hidden");
   activeModalId = null;
-  const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal", "pixSheetModal", "cardSheetModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
+  const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal", "pixSheetModal", "cardSheetModal", "googlePaySheetModal", "studioSuccessSheetModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
   if (!anotherModalIsOpen) document.getElementById("consultFloatingWidget")?.classList.remove("is-modal-open");
   const target = modalReturnFocus;
   modalReturnFocus = null;
@@ -844,16 +844,243 @@ function stopPixTimers() {
   pixTimers = [];
 }
 
-// Feedback visual de pagamento confirmado (Pix): substitui o
-// conteúdo do sheet por um estado final inequívoco — círculo verde com
-// check subindo (animação desativada com prefers-reduced-motion no
-// CSS), título, valor e procedimento. Sem isso, o PAID detectado pelo
-// polling mudava só um texto pequeno de status e o QR continuava na
-// tela, sem a cliente perceber que pagou.
-function showPaymentSuccess(section, { title, amountFormatted, procName, note }) {
+// Helpers visuais de pagamento e desfechos V1 (#119).
+// Todos os desfechos têm saída clara, valores exibidos = cobrados,
+// sem botão "Meus agendamentos", sem política 24h inventada e sem
+// cancelamento automático.
+const AMANDA_WHATSAPP_NUMBER = "5521973844875";
+
+function buildAmandaWhatsAppUrl(message) {
+  return `https://wa.me/${AMANDA_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+}
+
+function goHomeFromSheet(sheetId) {
+  if (sheetId === "pixSheetModal") closePixSheet();
+  else if (sheetId === "cardSheetModal") closeCardSheet();
+  else if (sheetId === "googlePaySheetModal") closeGooglePaySheet();
+  else if (sheetId === "studioSuccessSheetModal") closeStudioSuccessSheet();
+  else closeActiveModal();
+  const homeEl = document.getElementById("inicio");
+  if (homeEl?.scrollIntoView) homeEl.scrollIntoView({ behavior: "smooth" });
+}
+
+function createOutcomeButton(label, variant, onClick, href = null) {
+  if (href) {
+    const link = document.createElement("a");
+    link.className = `pay-v1-btn pay-v1-btn--${variant}`;
+    link.href = href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = label;
+    return link;
+  }
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = `pay-v1-btn pay-v1-btn--${variant}`;
+  btn.textContent = label;
+  if (typeof onClick === "function") btn.addEventListener("click", onClick);
+  return btn;
+}
+
+function showPaymentProcessing(section, {
+  title = "Processando pagamento",
+  subtitle = "Confirmando com segurança junto ao provedor de pagamento.",
+  activeStep = 1,
+} = {}) {
+  section.querySelector(".pay-v1-processing")?.remove();
+  const steps = ["Enviado", "Confirmando com o banco", "Reservado"];
+  const box = document.createElement("div");
+  box.className = "pay-v1-outcome pay-v1-processing";
+  box.setAttribute("role", "status");
+  box.setAttribute("aria-live", "polite");
+  box.innerHTML = `
+    <div class="pay-v1-spinner-wrap" aria-hidden="true"><div class="pay-v1-spinner"></div></div>
+    <h4 class="pay-v1-outcome-title"></h4>
+    <p class="pay-v1-outcome-text"></p>
+    <ol class="pay-v1-steps" aria-label="Etapas do pagamento"></ol>
+    <p class="pay-v1-do-not-close">Não feche esta tela</p>`;
+  box.querySelector(".pay-v1-outcome-title").textContent = title;
+  box.querySelector(".pay-v1-outcome-text").textContent = subtitle;
+  const list = box.querySelector(".pay-v1-steps");
+  steps.forEach((label, index) => {
+    const li = document.createElement("li");
+    li.className = "pay-v1-step";
+    if (index < activeStep) li.classList.add("is-done");
+    else if (index === activeStep) li.classList.add("is-active");
+    const dot = document.createElement("span");
+    dot.className = "pay-v1-step-dot";
+    dot.setAttribute("aria-hidden", "true");
+    dot.textContent = index < activeStep ? "✓" : String(index + 1);
+    const text = document.createElement("span");
+    text.textContent = label;
+    li.append(dot, text);
+    list.appendChild(li);
+  });
+  section.prepend(box);
+  return box;
+}
+
+function showPaymentAwaiting(section, {
+  procName = "",
+  amountFormatted = "",
+  sheetId = null,
+  onGoHome = null,
+} = {}) {
+  section.querySelector(".pay-v1-awaiting")?.remove();
+  const box = document.createElement("div");
+  box.className = "pay-v1-outcome pay-v1-awaiting";
+  box.setAttribute("role", "status");
+  box.setAttribute("aria-live", "polite");
+  box.innerHTML = `
+    <span class="pay-v1-badge-icon pay-v1-badge-icon--gold" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+    </span>
+    <h4 class="pay-v1-outcome-title">Aguardando confirmação</h4>
+    <p class="pay-v1-outcome-detail"></p>
+    <p class="pay-v1-outcome-text">Não pague de novo — avisaremos no WhatsApp. Seu horário continua reservado.</p>
+    <div class="pay-v1-actions"></div>`;
+  box.querySelector(".pay-v1-outcome-detail").textContent =
+    [amountFormatted, procName].filter(Boolean).join(" · ");
+  const actions = box.querySelector(".pay-v1-actions");
+  actions.append(
+    createOutcomeButton(
+      "Falar com a Amanda",
+      "primary",
+      null,
+      buildAmandaWhatsAppUrl(`Olá, Amanda! Fiz um pagamento para ${procName || "meu agendamento"} e ele está aguardando confirmação.`)
+    ),
+    createOutcomeButton("Voltar ao início", "secondary", () => {
+      if (typeof onGoHome === "function") onGoHome();
+      else goHomeFromSheet(sheetId);
+    })
+  );
+  section.prepend(box);
+  return box;
+}
+
+function showPaymentExpired(section, {
+  procName = "",
+  fullPriceFormatted = "",
+  discountedFormatted = "",
+  canUseCard = false,
+  onRegeneratePix = null,
+  onUseCard = null,
+  onPayAtStudio = null,
+} = {}) {
+  section.querySelector(".pay-v1-expired")?.remove();
+  const box = document.createElement("div");
+  box.className = "pay-v1-outcome pay-v1-expired";
+  box.setAttribute("role", "status");
+  box.setAttribute("aria-live", "polite");
+  box.innerHTML = `
+    <span class="pay-v1-badge-icon pay-v1-badge-icon--gold" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+    </span>
+    <h4 class="pay-v1-outcome-title">Prazo do Pix expirado</h4>
+    <p class="pay-v1-outcome-text"></p>
+    <div class="pay-v1-actions"></div>`;
+  box.querySelector(".pay-v1-outcome-text").textContent =
+    `Seu horário continua reservado pelo valor cheio${fullPriceFormatted ? ` (${fullPriceFormatted})` : ""}. Gere um novo Pix com 5% de desconto ou escolha outra opção.`;
+  const actions = box.querySelector(".pay-v1-actions");
+  if (typeof onRegeneratePix === "function") {
+    actions.append(createOutcomeButton(
+      discountedFormatted ? `Gerar novo Pix · ${discountedFormatted}` : "Gerar novo Pix",
+      "primary",
+      onRegeneratePix
+    ));
+  }
+  if (canUseCard && typeof onUseCard === "function") {
+    actions.append(createOutcomeButton(
+      fullPriceFormatted ? `Pagar no cartão · ${fullPriceFormatted}` : "Pagar no cartão",
+      "secondary",
+      onUseCard
+    ));
+  }
+  actions.append(
+    createOutcomeButton(
+      "Falar com a Amanda",
+      "secondary",
+      null,
+      buildAmandaWhatsAppUrl(`Olá, Amanda! O Pix para ${procName || "meu agendamento"} expirou e gostaria de confirmar meu horário.`)
+    ),
+    createOutcomeButton("Pagar no estúdio", "ghost", onPayAtStudio || (() => goHomeFromSheet("pixSheetModal")))
+  );
+  section.prepend(box);
+  return box;
+}
+
+function showPaymentDeclined(section, {
+  procName = "",
+  fullPriceFormatted = "",
+  discountedFormatted = "",
+  canRetry = true,
+  retryLabel = "Tentar outro cartão",
+  canUsePix = false,
+  onRetry = null,
+  onUsePix = null,
+  onPayAtStudio = null,
+} = {}) {
+  section.querySelector(".pay-v1-declined")?.remove();
+  const box = document.createElement("div");
+  box.className = "pay-v1-outcome pay-v1-declined";
+  box.setAttribute("role", "alert");
+  box.innerHTML = `
+    <span class="pay-v1-badge-icon pay-v1-badge-icon--error" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </span>
+    <h4 class="pay-v1-outcome-title">Pagamento não aprovado</h4>
+    <p class="pay-v1-outcome-text">Nenhuma cobrança foi feita e seu horário continua reservado.</p>
+    <div class="pay-v1-reasons">
+      <strong>Possíveis motivos</strong>
+      <ul>
+        <li>Limite ou saldo insuficiente no cartão.</li>
+        <li>Bloqueio preventivo do banco para compras online.</li>
+        <li>Dados preenchidos com alguma divergência ou instabilidade temporária.</li>
+      </ul>
+    </div>
+    <div class="pay-v1-actions"></div>`;
+  const actions = box.querySelector(".pay-v1-actions");
+  if (canRetry && typeof onRetry === "function") {
+    actions.append(createOutcomeButton(retryLabel, "primary", onRetry));
+  }
+  if (canUsePix && typeof onUsePix === "function") {
+    actions.append(createOutcomeButton(
+      discountedFormatted ? `Pagar com Pix (−5%) · ${discountedFormatted}` : "Pagar com Pix (−5%)",
+      "secondary",
+      onUsePix
+    ));
+  }
+  actions.append(
+    createOutcomeButton(
+      "Falar com a Amanda",
+      "secondary",
+      null,
+      buildAmandaWhatsAppUrl(`Olá, Amanda! Meu pagamento para ${procName || "meu agendamento"} não foi aprovado e gostaria de combinar.`)
+    ),
+    createOutcomeButton(
+      fullPriceFormatted ? `Pagar no estúdio · ${fullPriceFormatted}` : "Pagar no estúdio",
+      "ghost",
+      onPayAtStudio || (() => goHomeFromSheet())
+    )
+  );
+  section.prepend(box);
+  return box;
+}
+
+function showPaymentSuccess(section, {
+  title = "Pagamento confirmado",
+  amountFormatted = "",
+  procName = "",
+  note = "",
+  variant = "paid",
+  studioMethods = false,
+  sheetId = null,
+  onGoHome = null,
+} = {}) {
   section.querySelector(".payment-success")?.remove();
+  const isStudio = variant === "studio";
   const success = document.createElement("div");
-  success.className = "payment-success";
+  success.className = `payment-success pay-v1-success${isStudio ? " pay-v1-success--studio" : ""}`;
   success.setAttribute("role", "status");
   success.innerHTML = `
     <span class="payment-success-icon" aria-hidden="true">
@@ -864,17 +1091,61 @@ function showPaymentSuccess(section, { title, amountFormatted, procName, note })
     </span>
     <strong class="payment-success-title"></strong>
     <p class="payment-success-detail"></p>
-    <p class="payment-success-note"></p>`;
-  // textContent: valor/procedimento nunca viram HTML.
+    <p class="payment-success-note"></p>
+    ${studioMethods ? '<div class="pay-v1-studio-methods">Pagamento no dia: Pix, cartão ou dinheiro (valor cheio)</div>' : ""}
+    <div class="pay-v1-next-steps">
+      <strong>Próximos passos</strong>
+      <ul>
+        <li>A Amanda confirmará seu horário pelo WhatsApp.</li>
+        <li>Chegue 10 minutinhos antes do atendimento.</li>
+        <li>Venha sem rímel, delineador ou produtos oleosos nos olhos.</li>
+      </ul>
+    </div>
+    <div class="pay-v1-actions"></div>`;
   success.querySelector(".payment-success-title").textContent = title;
   success.querySelector(".payment-success-detail").textContent =
     [amountFormatted, procName].filter(Boolean).join(" · ");
   success.querySelector(".payment-success-note").textContent = note
-    || "Seu horário está reservado e pago. A profissional confirmará pelo WhatsApp. 💅";
+    || (isStudio
+      ? "Seu horário está reservado. Para dúvidas ou ajustes, fale direto com a Amanda no WhatsApp."
+      : "Seu horário está reservado e pago. Para dúvidas ou ajustes, fale direto com a Amanda no WhatsApp.");
+  const actions = success.querySelector(".pay-v1-actions");
+  actions.append(
+    createOutcomeButton(
+      "Falar com a Amanda",
+      "primary",
+      null,
+      buildAmandaWhatsAppUrl(`Olá, Amanda! Acabei de confirmar ${procName || "meu agendamento"} no Atelier Cílios.`)
+    ),
+    createOutcomeButton("Voltar ao início", "secondary", () => {
+      if (typeof onGoHome === "function") onGoHome();
+      else goHomeFromSheet(sheetId);
+    })
+  );
   section.prepend(success);
   return success;
 }
 
+function openStudioSuccessSheet(booking) {
+  const content = document.getElementById("studioSuccessSheetContent");
+  if (!content) return;
+  content.innerHTML = "";
+  const fullPrice = formatBRL(booking.proc.price);
+  showPaymentSuccess(content, {
+    title: "Agendamento confirmado",
+    amountFormatted: fullPrice,
+    procName: booking.proc.name,
+    note: `Valor cheio a pagar no dia (${fullPrice}). Seu horário está reservado e nada é cancelado automaticamente.`,
+    variant: "studio",
+    studioMethods: true,
+    sheetId: "studioSuccessSheetModal",
+  });
+  showModal("studioSuccessSheetModal");
+}
+
+function closeStudioSuccessSheet() {
+  closeActiveModal("studioSuccessSheetModal");
+}
 
 // Validação local é só UX (evita chamada desnecessária); o backend
 // continua sendo a autoridade para e-mail e CPF.
@@ -918,8 +1189,6 @@ function savePixSession(order, booking) {
     sessionStorage.setItem(PIX_SESSION_KEY, JSON.stringify({
       orderId: order.orderId,
       status: order.status,
-      qrCodeText: order.qrCodeText || "",
-      qrCodeImageUrl: order.qrCodeImageUrl || "",
       amountFormatted: order.amountFormatted || "",
       expiresAt: order.expiresAt || "",
       procName: booking.proc.name,
@@ -988,7 +1257,7 @@ function restorePixPaymentSection() {
     }
     card.querySelector("#pixReopenBtn")?.classList.add("hidden");
     showPaymentSuccess(card, {
-      title: "Pix recebido com sucesso",
+      title: "Pagamento confirmado",
       amountFormatted: saved.amountFormatted || "",
       procName: saved.procName,
       note: "Seu horário está reservado e pago com desconto de 5%. A profissional confirmará pelo WhatsApp. 💅",
@@ -1025,7 +1294,7 @@ function restorePixPaymentSection() {
         }
         reopenBtn?.classList.add("hidden");
         showPaymentSuccess(card, {
-          title: "Pix recebido com sucesso",
+          title: "Pagamento confirmado",
           amountFormatted: updated.amountFormatted || saved.amountFormatted || "",
           procName: saved.procName,
           note: "Seu horário está reservado e pago com desconto de 5%. A profissional confirmará pelo WhatsApp. 💅",
@@ -1044,8 +1313,6 @@ function restorePixPaymentSection() {
           ...saved,
           ...updated,
           status: "EXPIRED",
-          qrCodeText: updated.qrCodeText || saved.qrCodeText || "",
-          qrCodeImageUrl: updated.qrCodeImageUrl || saved.qrCodeImageUrl || "",
           amountFormatted: updated.amountFormatted || saved.amountFormatted || "",
           expiresAt: updated.expiresAt || saved.expiresAt || "",
         }, booking);
@@ -1071,17 +1338,31 @@ function restorePixPaymentSection() {
 function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, options = {}) {
   stopPixTimers();
   const deadlineMs = Date.now() + CONFIG.PIX_PAYMENT_WINDOW_MINUTES * 60_000;
-  const discounted = booking.proc.price * (100 - CONFIG.PIX_DISCOUNT_PERCENT) / 100;
+  const fullPrice = booking.proc.price;
+  const discounted = discountedAmountCents(fullPrice) / 100;
+  const fullPriceFormatted = formatBRL(fullPrice);
+  const discountedFormatted = formatBRL(discounted);
 
   const section = document.createElement("div");
-  section.className = "pix-payment";
+  section.className = "pix-payment pay-v1-flow";
   section.innerHTML = `
-    <p class="pix-reserved-banner">✓ Horário reservado para você</p>
-    <p class="pix-payment-note">Pague <strong class="pix-amount"></strong> (em vez de
-      <s class="pix-original"></s>) dentro de
-      <strong class="pix-countdown" aria-live="polite"></strong> para garantir os
-      ${CONFIG.PIX_DISCOUNT_PERCENT}% de desconto. Se não pagar, seu agendamento
-      continua pelo valor cheio e a profissional confirma pelo WhatsApp — nada é cancelado automaticamente.</p>
+    <p class="pix-reserved-banner pay-v1-reserved-banner">✓ Horário reservado para você</p>
+    <div class="pay-v1-summary">
+      <div class="pay-v1-summary-meta">
+        <span>Pix com desconto</span>
+        <strong class="pix-proc-name"></strong>
+      </div>
+      <div class="pay-v1-summary-price">
+        <s class="pix-original"></s>
+        <strong class="pix-amount"></strong>
+        <span class="pay-v1-badge-discount">−${CONFIG.PIX_DISCOUNT_PERCENT}% só no Pix</span>
+      </div>
+    </div>
+    <div class="pay-v1-timer-row">
+      <span>Prazo para pagar com desconto</span>
+      <strong class="pix-countdown" aria-live="polite"></strong>
+    </div>
+    <p class="pix-payment-note pay-v1-note">Pague dentro de ${CONFIG.PIX_PAYMENT_WINDOW_MINUTES} minutos para garantir ${CONFIG.PIX_DISCOUNT_PERCENT}% de desconto. Se não pagar, seu horário continua reservado pelo valor cheio — nada é cancelado automaticamente.</p>
     <div class="pix-fields">
       <label>E-mail para o Pix
         <input class="pix-email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com">
@@ -1098,26 +1379,88 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
       </label>
       <button class="btn btn-primary pix-copy" type="button">Copiar código Pix</button>
     </div>
-    <p class="pix-status" role="status" aria-live="polite"></p>
+    <p class="pix-status pay-v1-status" role="status" aria-live="polite"></p>
   `;
-  section.querySelector(".pix-amount").textContent = formatBRL(discounted);
-  section.querySelector(".pix-original").textContent = formatBRL(booking.proc.price);
+  section.querySelector(".pix-proc-name").textContent = booking.proc.name || "Procedimento";
+  section.querySelector(".pix-amount").textContent = discountedFormatted;
+  section.querySelector(".pix-original").textContent = fullPriceFormatted;
   card.appendChild(section);
 
   const countdownEl = section.querySelector(".pix-countdown");
   const statusEl = section.querySelector(".pix-status");
   const generateBtn = section.querySelector(".pix-generate");
   const qrBox = section.querySelector(".pix-qr");
+  const fieldsBox = section.querySelector(".pix-fields");
+  const timerRow = section.querySelector(".pay-v1-timer-row");
+  const summaryBox = section.querySelector(".pay-v1-summary");
+  const noteBox = section.querySelector(".pix-payment-note");
+  const reservedBanner = section.querySelector(".pix-reserved-banner");
   let order = restoredOrder;
   let finished = false;
-  let pollAttempts = 0;
-  const CARD_POLL_MAX_ATTEMPTS = 120; // 5s x 120 = teto de 10 min
 
-  const finish = (message, paid = false, { keepSession = false } = {}) => {
+  const setStatus = (message, isError = false) => {
+    statusEl.textContent = message;
+    statusEl.classList.toggle("is-error", isError);
+    statusEl.classList.toggle("pay-v1-inline-error", isError);
+    statusEl.classList.toggle("hidden", !message);
+  };
+
+  const clearOutcomePanels = () => {
+    section.querySelector(".pay-v1-processing")?.remove();
+    section.querySelector(".pay-v1-awaiting")?.remove();
+    section.querySelector(".pay-v1-expired")?.remove();
+    section.querySelector(".pay-v1-declined")?.remove();
+    section.querySelector(".payment-success")?.remove();
+  };
+
+  const hideFormChrome = () => {
+    qrBox?.classList.add("hidden");
+    fieldsBox?.classList.add("hidden");
+    generateBtn.classList.add("hidden");
+    noteBox?.classList.add("hidden");
+    timerRow?.classList.add("hidden");
+    summaryBox?.classList.add("hidden");
+    reservedBanner?.classList.add("hidden");
+  };
+
+  const showFormChrome = () => {
+    clearOutcomePanels();
+    fieldsBox?.classList.remove("hidden");
+    generateBtn.classList.remove("hidden");
+    generateBtn.disabled = false;
+    noteBox?.classList.remove("hidden");
+    timerRow?.classList.remove("hidden");
+    summaryBox?.classList.remove("hidden");
+    reservedBanner?.classList.remove("hidden");
+  };
+
+  const confirmStudioAfterPix = async () => {
+    if (!order) return openStudioSuccessSheet(booking);
+    if (!order.orderId) {
+      setStatus("Não foi possível confirmar o Pix anterior. Não pague novamente; fale com a Amanda.", true);
+      return;
+    }
+    setStatus("Confirmando o Pix anterior antes de pagar no estúdio…");
+    try {
+      const updated = await fetchPixOrderStatus(order.orderId);
+      if (updated.status === "PAID") {
+        order = { ...order, ...updated };
+        finish("Pagamento confirmado", true);
+        return;
+      }
+      if (!["EXPIRED", "CANCELED", "DECLINED"].includes(updated.status)) {
+        setStatus("Ainda não foi possível confirmar o Pix anterior. Não pague novamente; fale com a Amanda.", true);
+        return;
+      }
+      openStudioSuccessSheet(booking);
+    } catch {
+      setStatus("Não foi possível confirmar o Pix anterior. Não pague novamente; fale com a Amanda.", true);
+    }
+  };
+
+  const finish = (message, paid = false, { keepSession = false, outcome = "expired" } = {}) => {
     finished = true;
-    // Expirado mantém a sessão pela graça de 24h (reabrir/reload
-    // reconsulta o backend: pagamento no limite pode confirmar
-    // depois). Pago/recusado limpa: estado final já conhecido.
+    clearOutcomePanels();
     if (keepSession && order?.orderId) {
       savePixSession({ ...order, status: "EXPIRED" }, booking);
     } else if (!keepSession) {
@@ -1125,27 +1468,51 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
     }
     stopPixTimers();
     generateBtn.disabled = true;
-    statusEl.textContent = message;
-    if (!paid) {
-      // Não pago também some com o QR: código vencido/recusado na
-      // tela só confunde; fica a mensagem e a nota de verificar.
-      section.querySelector(".pix-qr")?.classList.add("hidden");
-      section.querySelector(".pix-fields")?.classList.add("hidden");
-      generateBtn.classList.add("hidden");
-    }
+    hideFormChrome();
+    setStatus("");
     if (paid) {
-      // Estado final estável: some QR/campos/contagem, entra o sucesso.
-      section.querySelector(".pix-qr")?.classList.add("hidden");
-      section.querySelector(".pix-fields")?.classList.add("hidden");
-      section.querySelector(".pix-payment-note")?.classList.add("hidden");
-      section.querySelector(".pix-reserved-banner")?.classList.add("hidden");
-      generateBtn.classList.add("hidden");
-      statusEl.classList.add("hidden");
       showPaymentSuccess(section, {
-        title: "Pix recebido com sucesso",
-        amountFormatted: order?.amountFormatted || formatBRL(discounted),
+        title: "Pagamento confirmado",
+        amountFormatted: order?.amountFormatted || discountedFormatted,
         procName: booking.proc.name,
-        note: "Seu horário está reservado e pago com desconto de 5%. A profissional confirmará pelo WhatsApp. 💅",
+        note: "Seu horário está reservado e pago com 5% de desconto no Pix. A Amanda confirmará pelo WhatsApp.",
+        variant: "paid",
+        sheetId: "pixSheetModal",
+      });
+    } else if (outcome === "declined") {
+      showPaymentDeclined(section, {
+        procName: booking.proc.name,
+        fullPriceFormatted,
+        discountedFormatted,
+        canRetry: true,
+        retryLabel: "Gerar novo Pix",
+        canUsePix: false,
+        onRetry: () => {
+          finished = false;
+          order = null;
+          showFormChrome();
+          setStatus("Confira seus dados e toque em gerar um novo Pix.");
+        },
+        onPayAtStudio: () => void confirmStudioAfterPix(),
+      });
+    } else {
+      showPaymentExpired(section, {
+        procName: booking.proc.name,
+        fullPriceFormatted,
+        discountedFormatted,
+        canUseCard: isCardEnabled(),
+        onRegeneratePix: () => {
+          finished = false;
+          order = null;
+          showFormChrome();
+          if (isValidPixEmail(options.clientEmail) && isValidPixCpf(options.clientTaxId)) {
+            void generatePixOrder();
+          } else {
+            setStatus("Confira e-mail e CPF para gerar um novo Pix com 5% de desconto.");
+          }
+        },
+        onUseCard: () => openCardSheet(booking, apiResult, { ...options }),
+        onPayAtStudio: () => void confirmStudioAfterPix(),
       });
     }
     if (pixSheetState) { pixSheetState.finished = true; pixSheetState.paid = paid; }
@@ -1159,12 +1526,9 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
       countdownEl.textContent = "0:00";
       if (!finished && order?.status !== "PAID") {
         if (order?.orderId) {
-          // Última consulta antes de declarar não pago: pagamento
-          // feito no limite pode ter confirmado agora. O pollStatus
-          // decide PAID (sucesso) ou EXPIRED (não pago, sessão fica).
           void pollStatus();
         } else {
-          finish("O prazo do Pix com desconto acabou e ele ficou como não pago. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.");
+          finish("O prazo do Pix acabou.", false, { keepSession: false, outcome: "expired" });
         }
       }
       return;
@@ -1182,7 +1546,6 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
     pollInFlight = (async () => {
       try {
         const updated = await fetchPixOrderStatus(order.orderId);
-        // Preserva QR/valor salvos se a consulta não os trouxer.
         order = {
           ...order,
           ...updated,
@@ -1195,33 +1558,26 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
         const expiresAtMs = Date.parse(order.expiresAt || "");
         const locallyExpired = Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now();
         if (updated.status === "PAID") {
-          // Sucesso sem QR, mesmo restaurando já vencido.
-          finish("Pagamento Pix confirmado com desconto ✓ Seu horário está reservado; a profissional confirmará pelo WhatsApp.", true);
+          finish("Pagamento confirmado.", true);
         } else if (["DECLINED", "CANCELED"].includes(updated.status)) {
-          finish("O pagamento Pix não foi concluído e ficou como não pago. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.");
+          finish("O pagamento Pix não foi concluído.", false, { outcome: "declined" });
         } else if (updated.status === "EXPIRED" || locallyExpired) {
-          finish("O Pix expirou sem pagamento e ficou como não pago. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.", false, { keepSession: true });
+          finish("O Pix expirou sem pagamento.", false, { keepSession: true, outcome: "expired" });
         } else {
-          // Sessão salva acompanha o status/expiração frescos, para um
-          // reload restaurar o estado atual e não o da geração.
           savePixSession(order, booking);
-          // Só mostra o QR depois de confirmar que segue WAITING e
-          // dentro do prazo (restauração/reabertura inclusas).
+          clearOutcomePanels();
           showOrderQr(order);
-          statusEl.textContent = "Aguardando confirmação do pagamento Pix…";
+          setStatus("Aguardando confirmação do pagamento Pix…");
         }
         return updated;
       } catch {
-        // Polling é só complemento de UX; a confirmação financeira é
-        // do backend (webhook/polling/reconciliação). Falha aqui não
-        // cancela nada: dentro do prazo mostra o QR salvo; vencido,
-        // fica não pago com a sessão guardada para verificar depois.
         const expiresAtMs = Date.parse(order?.expiresAt || "");
         if (Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now()) {
-          finish("O prazo do Pix com desconto acabou e ele ficou como não pago. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.", false, { keepSession: true });
+          finish("O prazo do Pix acabou.", false, { keepSession: true, outcome: "expired" });
         } else if (order?.qrCodeText) {
+          clearOutcomePanels();
           showOrderQr(order);
-          statusEl.textContent = "Escaneie o QR Code ou copie o código para pagar sem sair desta página.";
+          setStatus("Escaneie o QR Code ou copie o código para pagar sem sair desta página.");
         }
         return null;
       } finally {
@@ -1235,19 +1591,20 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
   const emailInput = section.querySelector(".pix-email");
   if (options.clientEmail) emailInput.value = options.clientEmail;
   if (options.clientTaxId) taxIdInput.value = maskPixCpf(options.clientTaxId);
-  // E-mail/CPF ficam só em memória desta página (options), para reabrir
-  // o sheet após uma falha sem redigitar. Nunca vão para
-  // sessionStorage/localStorage/log; reload volta com os campos vazios.
-  emailInput.addEventListener("input", () => { options.clientEmail = emailInput.value.trim(); });
+  // E-mail/CPF ficam só em memória desta página (options). Nunca vão
+  // para sessionStorage/localStorage/log.
+  emailInput.addEventListener("input", () => {
+    emailInput.removeAttribute("aria-invalid");
+    options.clientEmail = emailInput.value.trim();
+  });
   taxIdInput.addEventListener("input", () => {
+    taxIdInput.removeAttribute("aria-invalid");
     taxIdInput.value = maskPixCpf(taxIdInput.value);
     options.clientTaxId = taxIdInput.value.replace(/\D/g, "");
   });
 
   const showOrderQr = (currentOrder) => {
     const image = section.querySelector(".pix-qr-image");
-    // Se a imagem externa do QR falhar, esconde só a imagem: o
-    // copia-e-cola logo abaixo continua visível e utilizável.
     image.onerror = () => image.classList.add("hidden");
     if (currentOrder.qrCodeImageUrl) {
       image.classList.remove("hidden");
@@ -1259,24 +1616,40 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
     if (currentOrder.amountFormatted) {
       section.querySelector(".pix-amount").textContent = currentOrder.amountFormatted;
     }
+    summaryBox?.classList.remove("hidden");
+    timerRow?.classList.remove("hidden");
+    reservedBanner?.classList.remove("hidden");
+    noteBox?.classList.remove("hidden");
     qrBox.classList.remove("hidden");
   };
 
   const generatePixOrder = async () => {
-    const clientEmail = (section.querySelector(".pix-email").value || options.clientEmail || "").trim();
+    const clientEmail = (emailInput.value || options.clientEmail || "").trim();
     const clientTaxId = String(taxIdInput.value || options.clientTaxId || "").replace(/\D/g, "");
     if (!isValidPixEmail(clientEmail)) {
-      statusEl.textContent = "Informe um e-mail válido para gerar o Pix. Seu agendamento já está reservado."; section.querySelector(".pix-fields").classList.remove("hidden"); generateBtn.classList.remove("hidden");
-      section.querySelector(".pix-email").focus();
+      showFormChrome();
+      emailInput.setAttribute("aria-invalid", "true");
+      setStatus("Informe um e-mail válido para gerar o Pix. Seu agendamento já está reservado.", true);
+      emailInput.focus();
       return;
     }
     if (!isValidPixCpf(clientTaxId)) {
-      statusEl.textContent = "Informe um CPF válido para gerar o Pix. Seu agendamento já está reservado."; section.querySelector(".pix-fields").classList.remove("hidden"); generateBtn.classList.remove("hidden");
+      showFormChrome();
+      taxIdInput.setAttribute("aria-invalid", "true");
+      setStatus("Informe um CPF válido para gerar o Pix. Seu agendamento já está reservado.", true);
       taxIdInput.focus();
       return;
     }
     generateBtn.disabled = true;
-    statusEl.textContent = "Gerando cobrança Pix…";
+    fieldsBox?.classList.add("hidden");
+    generateBtn.classList.add("hidden");
+    setStatus("");
+    clearOutcomePanels();
+    showPaymentProcessing(section, {
+      title: "Gerando seu Pix",
+      subtitle: "Preparando o QR Code com 5% de desconto.",
+      activeStep: 0,
+    });
     try {
       order = await createPixOrder({
         bookingEventId: apiResult.eventId,
@@ -1285,25 +1658,25 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
         clientEmail,
         clientTaxId,
       });
+      clearOutcomePanels();
       if (order.status === "PAID") {
-        finish("Pagamento Pix confirmado com desconto ✓ Seu horário está reservado; a profissional confirmará pelo WhatsApp.", true);
+        finish("Pagamento confirmado.", true);
         return;
       }
       if (order.status === "EXPIRED") {
-        finish("O Pix expirou sem pagamento. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.", false, { keepSession: true });
+        finish("O Pix expirou sem pagamento.", false, { keepSession: true, outcome: "expired" });
         return;
       }
       showOrderQr(order);
       if (pixSheetState) pixSheetState.order = order;
       savePixSession(order, booking);
-      statusEl.textContent = "Escaneie o QR Code ou copie o código para pagar sem sair desta página.";
+      setStatus("Escaneie o QR Code ou copie o código para pagar sem sair desta página.");
       tickCountdown();
       pixTimers.push(setInterval(pollStatus, 5000));
     } catch (error) {
-      generateBtn.disabled = false;
-      section.querySelector(".pix-fields").classList.remove("hidden");
-      generateBtn.classList.remove("hidden");
-      statusEl.textContent = (error.message || "Não foi possível gerar o Pix.") + " Seu agendamento continua reservado pelo valor cheio.";
+      clearOutcomePanels();
+      showFormChrome();
+      setStatus((error.message || "Não foi possível gerar o Pix.") + " Seu agendamento continua reservado pelo valor cheio.", true);
     }
   };
   generateBtn.addEventListener("click", generatePixOrder);
@@ -1312,28 +1685,25 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
     const text = section.querySelector(".pix-copy-text").value;
     try {
       await navigator.clipboard.writeText(text);
-      statusEl.textContent = "Código Pix copiado.";
+      setStatus("Código Pix copiado.");
     } catch {
       section.querySelector(".pix-copy-text").select();
-      statusEl.textContent = "Selecione e copie o código Pix acima.";
+      setStatus("Selecione e copie o código Pix acima.");
     }
   });
 
   if (restoredOrder) {
     order = restoredOrder;
-    section.querySelector(".pix-fields").classList.add("hidden");
+    fieldsBox?.classList.add("hidden");
     generateBtn.classList.add("hidden");
-    // Consulta antes de mostrar o QR: PAID vira sucesso sem QR,
-    // EXPIRED vira não pago sem QR, WAITING no prazo mostra o QR.
-    statusEl.textContent = "Consultando o status do pagamento Pix…";
+    setStatus("Consultando o status do pagamento Pix…");
     tickCountdown();
     void pollStatus();
     pixTimers.push(setInterval(pollStatus, 5000));
   } else if (options.autoGenerate) {
-    section.querySelector(".pix-fields").classList.add("hidden");
+    fieldsBox?.classList.add("hidden");
     generateBtn.classList.add("hidden");
-    statusEl.textContent = "Gerando seu Pix com desconto…";
-    generatePixOrder();
+    void generatePixOrder();
   }
 }
 
@@ -1466,46 +1836,125 @@ async function unmountCardBrick() {
 
 function setupCardPaymentSection(content, booking, apiResult, options = {}, restoredOrder = null) {
   stopCardTimers();
-  // Cartão é preço cheio: os 5% de desconto valem só no Pix.
+  // Cartão é preço cheio (1x à vista): os 5% de desconto valem só no Pix.
   const fullPrice = booking.proc.price;
+  const fullPriceFormatted = formatBRL(fullPrice);
+  const discountedFormatted = formatBRL(discountedAmountCents(fullPrice) / 100);
   const section = document.createElement("div");
-  section.className = "pix-payment card-payment";
+  section.className = "pix-payment card-payment pay-v1-flow";
   section.innerHTML = `
-    <p class="pix-reserved-banner">✓ Horário reservado para você</p>
-    <p class="pix-payment-note">Pague <strong class="card-amount"></strong>
-      no crédito ou débito, à vista, dentro de
-      ${CONFIG.PIX_PAYMENT_WINDOW_MINUTES} minutos. O desconto de
-      ${CONFIG.PIX_DISCOUNT_PERCENT}% vale só no Pix. Se não pagar, seu agendamento
-      continua pelo valor cheio e a profissional confirma pelo WhatsApp — nada é cancelado automaticamente.</p>
+    <p class="pix-reserved-banner pay-v1-reserved-banner">✓ Horário reservado para você</p>
+    <div class="pay-v1-summary">
+      <div class="pay-v1-summary-meta">
+        <span>Crédito ou débito (1x à vista)</span>
+        <strong class="card-proc-name"></strong>
+      </div>
+      <div class="pay-v1-summary-price">
+        <strong class="card-amount"></strong>
+      </div>
+    </div>
+    <p class="pix-payment-note pay-v1-installment-note">Valor cheio, à vista (1x). O desconto de ${CONFIG.PIX_DISCOUNT_PERCENT}% vale só no Pix.</p>
     <div id="cardBrickContainer"></div>
     <button class="btn btn-primary card-retry hidden" type="button">Tentar outro cartão</button>
-    <p class="pix-status card-status" role="status" aria-live="polite"></p>
-    <p class="pix-payment-note">Dados do cartão são tokenizados pelo Mercado Pago no seu navegador e nunca passam pelo nosso servidor.</p>
+    <p class="pix-status card-status pay-v1-status" role="status" aria-live="polite"></p>
+    <p class="pay-v1-security-note">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      <span>Os dados do cartão são tokenizados no seu navegador pelo Brick oficial do Mercado Pago e nunca passam pelo nosso servidor.</span>
+    </p>
   `;
-  section.querySelector(".card-amount").textContent = formatBRL(fullPrice);
+  section.querySelector(".card-proc-name").textContent = booking.proc.name || "Procedimento";
+  section.querySelector(".card-amount").textContent = fullPriceFormatted;
   content.appendChild(section);
   const statusEl = section.querySelector(".card-status");
   const retryBtn = section.querySelector(".card-retry");
+  const brickEl = section.querySelector("#cardBrickContainer");
+  const summaryBox = section.querySelector(".pay-v1-summary");
+  const reservedBanner = section.querySelector(".pix-reserved-banner");
+  const installmentNote = section.querySelector(".pay-v1-installment-note");
+  const securityNote = section.querySelector(".pay-v1-security-note");
   let order = restoredOrder;
   let finished = false;
   let pollAttempts = 0;
   const CARD_POLL_MAX_ATTEMPTS = 120; // 5s x 120 = teto de 10 min
+
+  const setStatus = (message, isError = false) => {
+    statusEl.textContent = message;
+    statusEl.classList.toggle("is-error", isError);
+    statusEl.classList.toggle("pay-v1-inline-error", isError);
+    statusEl.classList.toggle("hidden", !message);
+  };
+
+  const clearOutcomePanels = () => {
+    section.querySelector(".pay-v1-processing")?.remove();
+    section.querySelector(".pay-v1-awaiting")?.remove();
+    section.querySelector(".pay-v1-declined")?.remove();
+    section.querySelector(".payment-success")?.remove();
+  };
+
+  const hideBrickChrome = () => {
+    brickEl?.classList.add("hidden");
+    retryBtn.classList.add("hidden");
+    summaryBox?.classList.add("hidden");
+    reservedBanner?.classList.add("hidden");
+    installmentNote?.classList.add("hidden");
+    securityNote?.classList.add("hidden");
+  };
+
+  const showBrickChrome = () => {
+    clearOutcomePanels();
+    brickEl?.classList.remove("hidden");
+    summaryBox?.classList.remove("hidden");
+    reservedBanner?.classList.remove("hidden");
+    installmentNote?.classList.remove("hidden");
+    securityNote?.classList.remove("hidden");
+  };
+
+  const showAwaitingState = () => {
+    clearOutcomePanels();
+    hideBrickChrome();
+    setStatus("");
+    showPaymentAwaiting(section, {
+      procName: booking.proc.name,
+      amountFormatted: order?.amountFormatted || fullPriceFormatted,
+      sheetId: "cardSheetModal",
+    });
+  };
+
+  const showDeclinedState = () => {
+    clearOutcomePanels();
+    hideBrickChrome();
+    setStatus("");
+    showPaymentDeclined(section, {
+      procName: booking.proc.name,
+      fullPriceFormatted,
+      discountedFormatted,
+      canRetry: true,
+      retryLabel: "Tentar outro cartão",
+      canUsePix: isPixEnabled(),
+      onRetry: () => {
+        showBrickChrome();
+        void renderBrick();
+      },
+      onUsePix: () => openPixSheet(booking, apiResult, null, { ...options, autoGenerate: false }),
+      onPayAtStudio: () => openStudioSuccessSheet(booking),
+    });
+  };
 
   const finishPaid = () => {
     finished = true;
     clearCardSession();
     stopCardTimers();
     void unmountCardBrick();
-    section.querySelector("#cardBrickContainer")?.classList.add("hidden");
-    retryBtn.classList.add("hidden");
-    section.querySelector(".pix-payment-note")?.classList.add("hidden");
-    section.querySelector(".pix-reserved-banner")?.classList.add("hidden");
-    statusEl.classList.add("hidden");
+    clearOutcomePanels();
+    hideBrickChrome();
+    setStatus("");
     showPaymentSuccess(section, {
-      title: "Pagamento no cartão confirmado",
-      amountFormatted: order?.amountFormatted || formatBRL(fullPrice),
+      title: "Pagamento confirmado",
+      amountFormatted: order?.amountFormatted || fullPriceFormatted,
       procName: booking.proc.name,
-      note: "Seu horário está reservado e pago. A profissional confirmará pelo WhatsApp. 💅",
+      note: "Seu horário está reservado e pago. A Amanda confirmará pelo WhatsApp.",
+      variant: "paid",
+      sheetId: "cardSheetModal",
     });
     if (cardSheetState) { cardSheetState.finished = true; cardSheetState.paid = true; cardSheetState.order = order; }
     updateCardReopenNote(true);
@@ -1516,9 +1965,7 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
       pollAttempts += 1;
       if (pollAttempts > CARD_POLL_MAX_ATTEMPTS) {
         stopCardTimers();
-        if (!finished) {
-          statusEl.textContent = "Pagamento ainda em análise pelo Mercado Pago. Seu horário segue reservado e a profissional será avisada na confirmação; não é preciso pagar de novo.";
-        }
+        if (!finished) showAwaitingState();
         return;
       }
       void pollStatus();
@@ -1537,11 +1984,11 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
         if (cardSheetState) cardSheetState.finished = true;
         clearCardSession();
         stopCardTimers();
-        statusEl.textContent = "O pagamento no cartão não foi concluído. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.";
+        showDeclinedState();
         updateCardReopenNote(false);
       } else {
         saveCardSession(order, booking, apiResult);
-        statusEl.textContent = "Pagamento em análise pelo Mercado Pago. Avisaremos a profissional assim que confirmar; seu horário segue reservado.";
+        showAwaitingState();
       }
     } catch {
       // Polling é complemento de UX; webhook/reconciliação decidem.
@@ -1550,7 +1997,7 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
 
   const renderBrick = async () => {
     retryBtn.classList.add("hidden");
-    statusEl.textContent = "Carregando pagamento seguro…";
+    setStatus("Carregando pagamento seguro…");
     try {
       const MercadoPago = await loadMercadoPagoSdk();
       const mp = new MercadoPago(String(CONFIG.MERCADOPAGO_PUBLIC_KEY).trim(), { locale: "pt-BR" });
@@ -1567,8 +2014,16 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
           },
         },
         callbacks: {
-          onReady: () => { statusEl.textContent = ""; },
+          onReady: () => { setStatus(""); },
           onSubmit: (formData, additionalData) => new Promise((resolve, reject) => {
+            clearOutcomePanels();
+            showPaymentProcessing(section, {
+              title: "Processando pagamento",
+              subtitle: "Confirmando com o banco e garantindo seu horário.",
+              activeStep: 1,
+            });
+            brickEl?.classList.add("hidden");
+            setStatus("");
             createCardOrder({
               bookingEventId: apiResult.eventId,
               procId: booking.proc.id,
@@ -1587,47 +2042,42 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
               } else if (created.status === "DECLINED") {
                 clearCardSession();
                 void unmountCardBrick();
-                section.querySelector("#cardBrickContainer")?.classList.add("hidden");
-                retryBtn.classList.remove("hidden");
-                statusEl.textContent = "Cartão recusado. Tente outro cartão ou pague no salão pelo valor cheio — seu agendamento continua reservado.";
+                showDeclinedState();
               } else {
                 saveCardSession(order, booking, apiResult);
                 void unmountCardBrick();
-                section.querySelector("#cardBrickContainer")?.classList.add("hidden");
-                statusEl.textContent = "Pagamento em análise pelo Mercado Pago. Seu horário segue reservado e a profissional será avisada na confirmação.";
+                showAwaitingState();
                 startCardPolling();
               }
             }).catch((error) => {
-              statusEl.textContent = (error.message || "Não foi possível processar o cartão.")
-                + " Seu agendamento continua reservado pelo valor cheio.";
+              clearOutcomePanels();
+              brickEl?.classList.remove("hidden");
+              setStatus((error.message || "Não foi possível processar o cartão.")
+                + " Nenhuma cobrança foi feita e seu horário continua reservado.", true);
               reject(error);
             });
           }),
           onError: () => {
-            statusEl.textContent = "Confira os dados do cartão e tente de novo. Seu agendamento continua reservado.";
+            setStatus("Confira os dados do cartão no formulário seguro acima e tente novamente. Seu agendamento continua reservado.", true);
           },
         },
       });
     } catch (error) {
-      statusEl.textContent = (error.message || "Pagamento no cartão indisponível.")
-        + " Seu agendamento continua reservado pelo valor cheio.";
+      setStatus((error.message || "Pagamento no cartão indisponível.")
+        + " Seu agendamento continua reservado pelo valor cheio.", true);
       retryBtn.classList.remove("hidden");
     }
   };
   retryBtn.addEventListener("click", () => {
-    section.querySelector("#cardBrickContainer")?.classList.remove("hidden");
+    showBrickChrome();
     void renderBrick();
   });
-  // Reabertura com pedido existente (IN_ANALYSIS/PAID): restaura o
-  // estado atual em vez de montar Brick novo e pedir o cartão de
-  // novo — redigitar criaria risco de cobrança duplicada.
   if (restoredOrder?.orderId
     && !["DECLINED", "CANCELED", "EXPIRED"].includes(restoredOrder.status)) {
-    section.querySelector("#cardBrickContainer")?.classList.add("hidden");
     if (restoredOrder.status === "PAID") {
       finishPaid();
     } else {
-      statusEl.textContent = "Pagamento em análise pelo Mercado Pago. Seu horário segue reservado e a profissional será avisada na confirmação; não é preciso pagar de novo.";
+      showAwaitingState();
       void pollStatus();
       startCardPolling();
     }
@@ -1713,7 +2163,7 @@ function restoreCardPaymentSection() {
       if (statusText) statusText.textContent = "Seu horário está reservado e o pagamento no cartão já foi confirmado.";
       if (!card.querySelector(".payment-success")) {
         showPaymentSuccess(card, {
-          title: "Pagamento no cartão confirmado",
+          title: "Pagamento confirmado",
           amountFormatted: updated.amountFormatted || saved.amountFormatted || "",
           procName: saved.procName,
           note: "Seu horário está reservado e pago. A profissional confirmará pelo WhatsApp. 💅",
@@ -1844,44 +2294,120 @@ function extractGooglePayToken(formData, additionalData) {
 function setupGooglePayPaymentSection(content, booking, apiResult, options = {}, restoredOrder = null) {
   stopGooglePayTimers();
   const fullPrice = booking.proc.price;
+  const fullPriceFormatted = formatBRL(fullPrice);
+  const discountedFormatted = formatBRL(discountedAmountCents(fullPrice) / 100);
   const section = document.createElement("div");
-  section.className = "pix-payment google-pay-payment";
+  section.className = "pix-payment google-pay-payment pay-v1-flow";
   section.innerHTML = `
-    <p class="pix-reserved-banner">✓ Horário reservado para você</p>
-    <p class="pix-payment-note">Pague <strong class="google-pay-amount"></strong>
-      com Google Pay, à vista, dentro de
-      ${CONFIG.PIX_PAYMENT_WINDOW_MINUTES} minutos. O desconto de
-      ${CONFIG.PIX_DISCOUNT_PERCENT}% vale só no Pix. Se não pagar, seu agendamento
-      continua pelo valor cheio e a profissional confirma pelo WhatsApp — nada é cancelado automaticamente.</p>
+    <p class="pix-reserved-banner pay-v1-reserved-banner">✓ Horário reservado para você</p>
+    <div class="pay-v1-summary">
+      <div class="pay-v1-summary-meta">
+        <span>Google Pay (1x à vista)</span>
+        <strong class="google-pay-proc-name"></strong>
+      </div>
+      <div class="pay-v1-summary-price">
+        <strong class="google-pay-amount"></strong>
+      </div>
+    </div>
+    <p class="pix-payment-note pay-v1-installment-note">Valor cheio, à vista (1x). O desconto de ${CONFIG.PIX_DISCOUNT_PERCENT}% vale só no Pix.</p>
     <div id="googlePayContainer"></div>
     <button class="btn btn-primary google-pay-retry hidden" type="button">Tentar de novo</button>
-    <p class="pix-status google-pay-status" role="status" aria-live="polite"></p>
-    <p class="pix-payment-note">O Google Pay é processado pelo Mercado Pago; nenhum dado do cartão passa pelo nosso servidor.</p>
+    <p class="pix-status google-pay-status pay-v1-status" role="status" aria-live="polite"></p>
+    <p class="pay-v1-security-note">O Google Pay é processado pelo Mercado Pago; nenhum dado do cartão passa pelo nosso servidor.</p>
   `;
-  section.querySelector(".google-pay-amount").textContent = formatBRL(fullPrice);
+  section.querySelector(".google-pay-proc-name").textContent = booking.proc.name || "Procedimento";
+  section.querySelector(".google-pay-amount").textContent = fullPriceFormatted;
   content.appendChild(section);
   const statusEl = section.querySelector(".google-pay-status");
   const retryBtn = section.querySelector(".google-pay-retry");
+  const gpContainer = section.querySelector("#googlePayContainer");
+  const summaryBox = section.querySelector(".pay-v1-summary");
+  const reservedBanner = section.querySelector(".pix-reserved-banner");
+  const installmentNote = section.querySelector(".pay-v1-installment-note");
+  const securityNote = section.querySelector(".pay-v1-security-note");
   let order = restoredOrder;
   let finished = false;
   let pollAttempts = 0;
   const GOOGLE_PAY_POLL_MAX_ATTEMPTS = 120; // 5s x 120 = teto de 10 min
+
+  const setStatus = (message, isError = false) => {
+    statusEl.textContent = message;
+    statusEl.classList.toggle("is-error", isError);
+    statusEl.classList.toggle("pay-v1-inline-error", isError);
+    statusEl.classList.toggle("hidden", !message);
+  };
+
+  const clearOutcomePanels = () => {
+    section.querySelector(".pay-v1-processing")?.remove();
+    section.querySelector(".pay-v1-awaiting")?.remove();
+    section.querySelector(".pay-v1-declined")?.remove();
+    section.querySelector(".payment-success")?.remove();
+  };
+
+  const hideChrome = () => {
+    gpContainer?.classList.add("hidden");
+    retryBtn.classList.add("hidden");
+    summaryBox?.classList.add("hidden");
+    reservedBanner?.classList.add("hidden");
+    installmentNote?.classList.add("hidden");
+    securityNote?.classList.add("hidden");
+  };
+
+  const showChrome = () => {
+    clearOutcomePanels();
+    gpContainer?.classList.remove("hidden");
+    summaryBox?.classList.remove("hidden");
+    reservedBanner?.classList.remove("hidden");
+    installmentNote?.classList.remove("hidden");
+    securityNote?.classList.remove("hidden");
+  };
+
+  const showAwaitingState = () => {
+    clearOutcomePanels();
+    hideChrome();
+    setStatus("");
+    showPaymentAwaiting(section, {
+      procName: booking.proc.name,
+      amountFormatted: order?.amountFormatted || fullPriceFormatted,
+      sheetId: "googlePaySheetModal",
+    });
+  };
+
+  const showDeclinedState = () => {
+    clearOutcomePanels();
+    hideChrome();
+    setStatus("");
+    showPaymentDeclined(section, {
+      procName: booking.proc.name,
+      fullPriceFormatted,
+      discountedFormatted,
+      canRetry: true,
+      retryLabel: "Tentar de novo",
+      canUsePix: isPixEnabled(),
+      onRetry: () => {
+        showChrome();
+        void renderGooglePay();
+      },
+      onUsePix: () => openPixSheet(booking, apiResult, null, { ...options, autoGenerate: false }),
+      onPayAtStudio: () => openStudioSuccessSheet(booking),
+    });
+  };
 
   const finishPaid = () => {
     finished = true;
     clearGooglePaySession();
     stopGooglePayTimers();
     void unmountGooglePay();
-    section.querySelector("#googlePayContainer")?.classList.add("hidden");
-    retryBtn.classList.add("hidden");
-    section.querySelector(".pix-payment-note")?.classList.add("hidden");
-    section.querySelector(".pix-reserved-banner")?.classList.add("hidden");
-    statusEl.classList.add("hidden");
+    clearOutcomePanels();
+    hideChrome();
+    setStatus("");
     showPaymentSuccess(section, {
-      title: "Pagamento no Google Pay confirmado",
-      amountFormatted: order?.amountFormatted || formatBRL(fullPrice),
+      title: "Pagamento confirmado",
+      amountFormatted: order?.amountFormatted || fullPriceFormatted,
       procName: booking.proc.name,
-      note: "Seu horário está reservado e pago. A profissional confirmará pelo WhatsApp. 💅",
+      note: "Seu horário está reservado e pago. A Amanda confirmará pelo WhatsApp.",
+      variant: "paid",
+      sheetId: "googlePaySheetModal",
     });
     if (googlePaySheetState) {
       googlePaySheetState.finished = true;
@@ -1896,9 +2422,7 @@ function setupGooglePayPaymentSection(content, booking, apiResult, options = {},
       pollAttempts += 1;
       if (pollAttempts > GOOGLE_PAY_POLL_MAX_ATTEMPTS) {
         stopGooglePayTimers();
-        if (!finished) {
-          statusEl.textContent = "Pagamento ainda em análise pelo Mercado Pago. Seu horário segue reservado e a profissional será avisada na confirmação; não é preciso pagar de novo.";
-        }
+        if (!finished) showAwaitingState();
         return;
       }
       void pollStatus();
@@ -1917,11 +2441,11 @@ function setupGooglePayPaymentSection(content, booking, apiResult, options = {},
         if (googlePaySheetState) googlePaySheetState.finished = true;
         clearGooglePaySession();
         stopGooglePayTimers();
-        statusEl.textContent = "O pagamento no Google Pay não foi concluído. Seu agendamento continua reservado pelo valor cheio; a profissional confirmará pelo WhatsApp.";
+        showDeclinedState();
         updateGooglePayReopenNote(false);
       } else {
         saveGooglePaySession(order, booking, apiResult);
-        statusEl.textContent = "Pagamento em análise pelo Mercado Pago. Avisaremos a profissional assim que confirmar; seu horário segue reservado.";
+        showAwaitingState();
       }
     } catch {
       // Polling é complemento de UX; webhook/reconciliação decidem.
@@ -1930,7 +2454,7 @@ function setupGooglePayPaymentSection(content, booking, apiResult, options = {},
 
   const renderGooglePay = async () => {
     retryBtn.classList.add("hidden");
-    statusEl.textContent = "Carregando Google Pay…";
+    setStatus("Carregando Google Pay…");
     try {
       const MercadoPago = await loadMercadoPagoSdk();
       const mp = new MercadoPago(String(CONFIG.MERCADOPAGO_PUBLIC_KEY).trim(), { locale: "pt-BR" });
@@ -1942,8 +2466,6 @@ function setupGooglePayPaymentSection(content, booking, apiResult, options = {},
         },
         customization: {
           merchantInfo: {
-            // Sem Merchant ID (ambiente TEST), omite o campo:
-            // string vazia pode travar a inicialização do Brick.
             ...(String(CONFIG.GOOGLE_PAY_MERCHANT_ID || "").trim()
               ? { merchantId: String(CONFIG.GOOGLE_PAY_MERCHANT_ID).trim() }
               : {}),
@@ -1952,8 +2474,16 @@ function setupGooglePayPaymentSection(content, booking, apiResult, options = {},
           environment: String(CONFIG.GOOGLE_PAY_ENVIRONMENT || "TEST").trim().toUpperCase(),
         },
         callbacks: {
-          onReady: () => { statusEl.textContent = ""; },
+          onReady: () => { setStatus(""); },
           onSubmit: (formData, additionalData) => new Promise((resolve, reject) => {
+            clearOutcomePanels();
+            showPaymentProcessing(section, {
+              title: "Processando pagamento",
+              subtitle: "Confirmando com segurança e garantindo seu horário.",
+              activeStep: 1,
+            });
+            gpContainer?.classList.add("hidden");
+            setStatus("");
             const { token, paymentMethodId } = extractGooglePayToken(formData, additionalData);
             createGooglePayOrder({
               bookingEventId: apiResult.eventId,
@@ -1972,47 +2502,45 @@ function setupGooglePayPaymentSection(content, booking, apiResult, options = {},
               } else if (created.status === "DECLINED") {
                 clearGooglePaySession();
                 void unmountGooglePay();
-                section.querySelector("#googlePayContainer")?.classList.add("hidden");
-                retryBtn.classList.remove("hidden");
-                statusEl.textContent = "Pagamento recusado. Tente de novo ou pague no salão pelo valor cheio — seu agendamento continua reservado.";
+                showDeclinedState();
               } else {
                 saveGooglePaySession(order, booking, apiResult);
                 void unmountGooglePay();
-                section.querySelector("#googlePayContainer")?.classList.add("hidden");
-                statusEl.textContent = "Pagamento em análise pelo Mercado Pago. Seu horário segue reservado e a profissional será avisada na confirmação.";
+                showAwaitingState();
                 startGooglePayPolling();
               }
             }).catch((error) => {
-              statusEl.textContent = (error.message || "Não foi possível processar o Google Pay.")
-                + " Seu agendamento continua reservado pelo valor cheio.";
+              clearOutcomePanels();
+              gpContainer?.classList.remove("hidden");
+              setStatus((error.message || "Não foi possível processar o Google Pay.")
+                + " Nenhuma cobrança foi feita e seu horário continua reservado.", true);
               reject(error);
             });
           }),
           onCancel: () => {
-            statusEl.textContent = "Google Pay fechado. Seu agendamento continua reservado; você pode tentar de novo ou pagar no salão.";
+            setStatus("Google Pay fechado. Seu agendamento continua reservado; você pode tentar de novo ou pagar no estúdio.");
           },
           onError: () => {
-            statusEl.textContent = "Não foi possível usar o Google Pay neste aparelho. Seu agendamento continua reservado; tente outro meio de pagamento.";
+            setStatus("Não foi possível usar o Google Pay neste aparelho. Seu agendamento continua reservado; tente outro meio de pagamento.", true);
           },
         },
       });
     } catch (error) {
-      statusEl.textContent = (error.message || "Google Pay indisponível.")
-        + " Seu agendamento continua reservado pelo valor cheio.";
+      setStatus((error.message || "Google Pay indisponível.")
+        + " Seu agendamento continua reservado pelo valor cheio.", true);
       retryBtn.classList.remove("hidden");
     }
   };
   retryBtn.addEventListener("click", () => {
-    section.querySelector("#googlePayContainer")?.classList.remove("hidden");
+    showChrome();
     void renderGooglePay();
   });
   if (restoredOrder?.orderId
     && !["DECLINED", "CANCELED", "EXPIRED"].includes(restoredOrder.status)) {
-    section.querySelector("#googlePayContainer")?.classList.add("hidden");
     if (restoredOrder.status === "PAID") {
       finishPaid();
     } else {
-      statusEl.textContent = "Pagamento em análise pelo Mercado Pago. Seu horário segue reservado e a profissional será avisada na confirmação; não é preciso pagar de novo.";
+      showAwaitingState();
       void pollStatus();
       startGooglePayPolling();
     }
@@ -2098,7 +2626,7 @@ function restoreGooglePayPaymentSection() {
       if (statusText) statusText.textContent = "Seu horário está reservado e o pagamento no Google Pay já foi confirmado.";
       if (!card.querySelector(".payment-success")) {
         showPaymentSuccess(card, {
-          title: "Pagamento no Google Pay confirmado",
+          title: "Pagamento confirmado",
           amountFormatted: updated.amountFormatted || saved.amountFormatted || "",
           procName: saved.procName,
           note: "Seu horário está reservado e pago. A profissional confirmará pelo WhatsApp. 💅",
@@ -2659,6 +3187,8 @@ async function handleBookingSubmit(event, intent = "salon") {
       clientEmail: pixCredentials?.clientEmail || "",
       clientTaxId: pixCredentials?.clientTaxId || "",
     });
+  } else {
+    openStudioSuccessSheet(booking);
   }
 
 }
@@ -3069,6 +3599,10 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("googlePaySheetModal")?.addEventListener("click", (event) => {
     if (event.target.id === "googlePaySheetModal") closeGooglePaySheet();
   });
+  document.getElementById("closeStudioSuccessSheetBtn")?.addEventListener("click", closeStudioSuccessSheet);
+  document.getElementById("studioSuccessSheetModal")?.addEventListener("click", (event) => {
+    if (event.target.id === "studioSuccessSheetModal") closeStudioSuccessSheet();
+  });
   document.getElementById("closeCardSheetBtn")?.addEventListener("click", closeCardSheet);
   document.getElementById("cardSheetModal")?.addEventListener("click", (event) => {
     if (event.target.id === "cardSheetModal") closeCardSheet();
@@ -3098,6 +3632,8 @@ document.addEventListener("DOMContentLoaded", () => {
       // reabertura e foca #pixReopenBtn, em vez de só restaurar o foco.
       if (activeModalId === "pixSheetModal") closePixSheet();
       else if (activeModalId === "cardSheetModal") closeCardSheet();
+      else if (activeModalId === "googlePaySheetModal") closeGooglePaySheet();
+      else if (activeModalId === "studioSuccessSheetModal") closeStudioSuccessSheet();
       else closeActiveModal();
       return;
     }
