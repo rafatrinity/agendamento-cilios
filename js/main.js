@@ -697,6 +697,13 @@ function openDetailsModal(procId) {
 
 function closeDetailsModal() { closeActiveModal("procedureDetailsModal"); }
 
+function updateRemovalHelp(proc = state.selectedProc) {
+  const help = document.getElementById("intakeRemovalHelp");
+  if (!help || !proc) return;
+  const addon = getRemovalAddon(proc, "yes");
+  help.textContent = `Marcar “Sim” adiciona ${addon.durationMin} min e ${formatBRL(addon.price)} ao atendimento, exceto quando o procedimento já for só remoção. O valor adicional aparece no resumo antes de confirmar.`;
+}
+
 function openBookingModal(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId);
   if (!proc || proc.available === false) return;
@@ -723,9 +730,7 @@ function openBookingModal(procId) {
   document.getElementById("modalThumb").src = proc.image;
   document.getElementById("modalThumbWebp").srcset = proc.image.startsWith("data:") ? "" : proc.image.replace(/\.jpg$/i, "-400.webp");
   const removalOnly = proc.id === "remocao";
-  const removalAddon = getRemovalAddon(proc, "yes");
-  const removalHelp = document.getElementById("intakeRemovalHelp");
-  if (removalHelp) removalHelp.textContent = `Marcar “Sim” adiciona ${removalAddon.durationMin} min e ${formatBRL(removalAddon.price)} ao atendimento, exceto quando o procedimento já for só remoção. O valor adicional aparece no resumo antes de confirmar.`;
+  updateRemovalHelp(proc);
   document.querySelectorAll('input[name="intakeRemoval"]').forEach((radio) => {
     radio.disabled = removalOnly;
     radio.checked = removalOnly ? radio.value === "no" : radio.checked;
@@ -2458,6 +2463,7 @@ document.addEventListener("DOMContentLoaded", () => {
   fetchCatalog().then((remote) => {
     if (!remote || !applyRemoteCatalog(remote)) return;
     renderCatalog();
+    updateRemovalHelp();
     const selected = state.selectedProc
       ? PROCEDURES.find((item) => item.id === state.selectedProc.id)
       : null;

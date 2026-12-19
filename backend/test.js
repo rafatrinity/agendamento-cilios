@@ -95,6 +95,12 @@ test("duração efetiva aceita Russo às 18h até 21h e não duplica remoção a
   assert.equal(removalOnly.booking.price, 50);
   assert.equal(removalOnly.booking.removalAddonPrice, 0);
   assert.equal(removalOnly.booking.intakeRemoval, "no");
+  const remoteAddon = validateAndResolveBooking({
+    procId: "volume-russo", dateIso: "2026-12-11", time: "14:00",
+    clientName: "Maria Silva", clientPhone: "21999998888", intakeRemoval: "yes",
+  }, FIXED_NOW, { ...PROCEDURES_CATALOG, remocao: { ...PROCEDURES_CATALOG.remocao, price: 40, durationMin: 45 } });
+  assert.equal(remoteAddon.booking.durationMin, 195);
+  assert.equal(remoteAddon.booking.price, 220);
 });
 
 test("backend aceita somente os seis horários de início publicados", () => {
