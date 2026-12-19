@@ -1363,7 +1363,11 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
   };
 
   const confirmStudioAfterPix = async () => {
-    if (!order?.orderId) return openStudioSuccessSheet(booking);
+    if (!order) return openStudioSuccessSheet(booking);
+    if (!order.orderId) {
+      setStatus("Não foi possível confirmar o Pix anterior. Não pague novamente; fale com a Amanda.", true);
+      return;
+    }
     setStatus("Confirmando o Pix anterior antes de pagar no estúdio…");
     try {
       const updated = await fetchPixOrderStatus(order.orderId);

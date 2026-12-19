@@ -1189,7 +1189,7 @@ function createAppServer(options = {}) {
   // PAID remoto sem webhook/polling ter atualizado o registro local.
   async function refreshMercadoPagoPixRecord(record) {
     const expiresAtMs = Date.parse(record?.expiresAt || "");
-    if (["PAID", "EXPIRED", "CANCELED", "DECLINED"].includes(record?.status)) return record;
+    if (record?.status === "PAID") return record;
     if (record?.status === "WAITING" && Number.isFinite(expiresAtMs) && nowFn() <= expiresAtMs) {
       return record;
     }
@@ -1870,7 +1870,7 @@ function createAppServer(options = {}) {
           const existing = await mercadoPagoPixStore.getByReference(
             mercadoPagoPixReferenceId(bookingEventId, attempt)
           );
-          if (!existing?.orderId) break;
+          if (!existing) break;
           const synced = await refreshMercadoPagoPixRecord(existing);
           if (["PAID", "WAITING", "IN_ANALYSIS"].includes(synced.status)) {
             return { record: synced, duplicate: true };
