@@ -24,6 +24,8 @@ test("index.html carrega css/payments-v1.css e preserva IDs dos sheets", () => {
     "closeGooglePaySheetBtn",
     "studioSuccessSheetModal",
     "studioSuccessSheetTitle",
+    "paidSuccessModal",
+    "paidSuccessContent",
     "studioSuccessSheetContent",
     "closeStudioSuccessSheetBtn",
   ]) {
@@ -121,9 +123,9 @@ test("css/payments-v1.css implementa padding dinâmico, backwards, foco 3px, alv
   assert.match(css, /stroke-dashoffset:\s*0\s*!important/);
 });
 
-test("Escape e closeActiveModal reconhecem googlePaySheetModal e studioSuccessSheetModal", () => {
-  assert.match(js, /if \(activeModalId === "pixSheetModal"\) closePixSheet\(\);\s*else if \(activeModalId === "cardSheetModal"\) closeCardSheet\(\);\s*else if \(activeModalId === "googlePaySheetModal"\) closeGooglePaySheet\(\);\s*else if \(activeModalId === "studioSuccessSheetModal"\) closeStudioSuccessSheet\(\);/);
-  assert.match(js, /"googlePaySheetModal",\s*"studioSuccessSheetModal"/);
+test("Escape e closeActiveModal reconhecem todos os sheets e a tela final paga", () => {
+  assert.ok(js.includes('else if (activeModalId === "paidSuccessModal") closeActiveModal("paidSuccessModal");'));
+  assert.match(js, /"googlePaySheetModal",\s*"studioSuccessSheetModal",\s*"paidSuccessModal"/);
 });
 
 test("Sheet Pix pede e-mail, não CPF", () => {
@@ -133,4 +135,27 @@ test("Sheet Pix pede e-mail, não CPF", () => {
   );
   assert.match(pixSetup, /pix-email/);
   assert.doesNotMatch(pixSetup, /pix-tax-id|taxIdInput|isValidPixCpf|maskPixCpf|CPF para gerar a cobrança/);
+});
+
+
+test("tela final paga dedicada preserva os estados pendentes e oferece agenda/WhatsApp", () => {
+  assert.match(html, /id="paidSuccessModal"/);
+  assert.match(html, /v1-sparkle--tl/);
+  assert.match(js, /function openPaidSuccessScreen\(/);
+  assert.match(js, /method: "pix"/);
+  assert.match(js, /method: "card"/);
+  assert.match(js, /method: "google_pay"/);
+  assert.match(js, /Adicionar à agenda/);
+  assert.match(js, /Falar com a Amanda/);
+  assert.match(js, /Voltar ao início/);
+  assert.match(js, /RG Mall · Engenho do Mato, Niterói/);
+  assert.match(js, /v1-paid-success-whatsapp-icon/);
+  assert.match(js, /v1-paid-success-map-pin/);
+  assert.doesNotMatch(js, /♧|⌖/);
+  assert.match(css, /\.v1-paid-success-actions \.v1-paid-success-calendar:hover/);
+  assert.match(css, /\.v1-paid-success-actions \.v1-paid-success-calendar:active/);
+  assert.match(css, /\.v1-paid-success-whatsapp \{ color: #231F1E; \}/);
+  assert.match(css, /\.v1-paid-success-whatsapp-icon \{[^}]*color: #287A50;/);
+  assert.doesNotMatch(js.match(/function openPaidSuccessScreen\([\s\S]*?\n\}/)?.[0] || "", /24h|24 horas|sem custo até/i);
+  assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.v1-success-check[\s\S]*?stroke-dashoffset:\s*0/);
 });

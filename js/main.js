@@ -627,7 +627,7 @@ function closeActiveModal(expectedModalId = null) {
   if (!activeModalId || (expectedModalId && activeModalId !== expectedModalId)) return;
   document.getElementById(activeModalId)?.classList.add("hidden");
   activeModalId = null;
-  const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal", "pixSheetModal", "cardSheetModal", "googlePaySheetModal", "studioSuccessSheetModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
+  const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal", "pixSheetModal", "cardSheetModal", "googlePaySheetModal", "studioSuccessSheetModal", "paidSuccessModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
   if (!anotherModalIsOpen) document.getElementById("consultFloatingWidget")?.classList.remove("is-modal-open");
   const target = modalReturnFocus;
   modalReturnFocus = null;
@@ -1195,6 +1195,70 @@ function showPaymentSuccess(section, {
   return success;
 }
 
+
+
+function formatPaidSuccessTimeRange(booking) {
+  const start = String(booking?.time || "").slice(0, 5);
+  const duration = Number(booking?.proc?.durationMin) || 0;
+  if (!/^\d{2}:\d{2}$/.test(start) || !duration) return start || "Horário a confirmar";
+  const [hours, minutes] = start.split(":").map(Number);
+  const endMinutes = (hours * 60 + minutes + duration) % (24 * 60);
+  return `${start}–${String(Math.floor(endMinutes / 60)).padStart(2, "0")}:${String(endMinutes % 60).padStart(2, "0")}`;
+}
+
+function openPaidSuccessScreen(booking, {
+  gcalUrl = "",
+  amountFormatted = "",
+  method = "pix",
+  closeSheetId = null,
+} = {}) {
+  const modal = document.getElementById("paidSuccessModal");
+  const content = document.getElementById("paidSuccessContent");
+  if (!modal || !content || !booking) return;
+
+  const firstName = String(booking.clientName || "").trim().split(/\s+/)[0] || "";
+  const methodLabel = method === "pix" ? "Pix" : method === "card" ? "cartão" : "Google Pay";
+  content.innerHTML = `
+    <h1 id="paidSuccessTitle" class="v1-paid-success-title">Horário reservado!</h1>
+    <p class="v1-paid-success-subtitle">Pagamento confirmado com sucesso.</p>
+    <p class="v1-paid-success-greeting"></p>
+    <section class="v1-paid-success-summary" aria-label="Resumo do agendamento">
+      <strong class="v1-paid-success-procedure"></strong>
+      <span class="v1-paid-success-date"></span>
+      <span class="v1-paid-success-location"><svg class="v1-paid-success-map-pin" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg> RG Mall · Engenho do Mato, Niterói</span>
+      <span class="v1-paid-success-amount"></span>
+    </section>
+    <ol class="v1-paid-success-steps">
+      <li><span>1</span><div><strong>A Amanda confirma no seu WhatsApp</strong><p>É rapidinho — fique de olho na conversa.</p></div></li>
+      <li><span>2</span><div><strong>Chegue 10 minutinhos antes</strong><p>Sem maquiagem nos olhos, se puder. Para cancelar ou remarcar, fale direto com a Amanda no WhatsApp.</p></div></li>
+    </ol>
+    <div class="v1-paid-success-actions">
+      <a class="pay-v1-btn pay-v1-btn--primary v1-paid-success-calendar" target="_blank" rel="noopener noreferrer">Adicionar à agenda</a>
+      <a class="pay-v1-btn pay-v1-btn--secondary v1-paid-success-whatsapp" target="_blank" rel="noopener noreferrer"><svg class="v1-paid-success-whatsapp-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20.1 3.9A11.8 11.8 0 0 0 1.5 18.1L0 24l6-1.6A11.9 11.9 0 0 0 24 12a11.8 11.8 0 0 0-3.9-8.1ZM12 21.8a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.5.9.9-3.4-.2-.4A9.8 9.8 0 1 1 12 21.8Zm5.4-7.3c-.3-.2-1.7-.9-2-.9s-.5-.2-.7.2-.8.9-1 1.1-.4.2-.7.1a8 8 0 0 1-2.4-1.5 9 9 0 0 1-1.7-2.1c-.2-.3 0-.5.1-.7l.5-.6.3-.5c.1-.2 0-.4 0-.6l-.9-2.1c-.2-.5-.5-.4-.7-.4h-.6c-.2 0-.6.1-.9.4s-1.2 1.2-1.2 2.9 1.2 3.3 1.4 3.5a11 11 0 0 0 4.3 3.8c.6.3 1.1.5 1.5.6.6.2 1.2.2 1.7.1.5-.1 1.7-.7 1.9-1.4s.2-1.3.2-1.4-.2-.3-.5-.5Z"/></svg><span>Falar com a Amanda</span></a>
+      <button class="pay-v1-btn pay-v1-btn--ghost v1-paid-success-home" type="button">Voltar ao início</button>
+    </div>`;
+  content.querySelector(".v1-paid-success-greeting").textContent = firstName ? `Te esperamos, ${firstName}.` : "Te esperamos em breve.";
+  content.querySelector(".v1-paid-success-procedure").textContent = booking.proc?.name || "Seu procedimento";
+  content.querySelector(".v1-paid-success-date").textContent = `${booking.dayLabel || booking.dateIso || "Data a confirmar"} · ${formatPaidSuccessTimeRange(booking)}`;
+  content.querySelector(".v1-paid-success-amount").textContent = amountFormatted ? `${amountFormatted} · ${methodLabel}` : `Pagamento via ${methodLabel}`;
+  const calendar = content.querySelector(".v1-paid-success-calendar");
+  if (gcalUrl) calendar.href = gcalUrl;
+  else { calendar.removeAttribute("href"); calendar.setAttribute("aria-disabled", "true"); }
+  content.querySelector(".v1-paid-success-whatsapp").href = buildAmandaWhatsAppUrl(
+    `Olá, Amanda! Acabei de confirmar meu agendamento de ${booking.proc?.name || "cílios"} para ${booking.dayLabel || booking.dateIso || ""} às ${booking.time || ""}.`
+  );
+  content.querySelector(".v1-paid-success-home").addEventListener("click", () => {
+    closeActiveModal("paidSuccessModal");
+    document.getElementById("seuAgendamento")?.classList.add("hidden");
+    document.getElementById("inicio")?.scrollIntoView({ behavior: "smooth" });
+  });
+  if (closeSheetId && activeModalId === closeSheetId) {
+    document.getElementById(closeSheetId)?.classList.add("hidden");
+    activeModalId = null;
+  }
+  showModal("paidSuccessModal");
+}
+
 function openStudioSuccessSheet(booking) {
   const content = document.getElementById("studioSuccessSheetContent");
   if (!content) return;
@@ -1518,13 +1582,11 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
     hideFormChrome();
     setStatus("");
     if (paid) {
-      showPaymentSuccess(section, {
-        title: "Pagamento confirmado",
+      openPaidSuccessScreen(booking, {
+        gcalUrl: buildGoogleCalendarLink(booking),
         amountFormatted: order?.amountFormatted || discountedFormatted,
-        procName: booking.proc.name,
-        note: "Seu horário está reservado e pago com 5% de desconto no Pix. A Amanda confirmará pelo WhatsApp.",
-        variant: "paid",
-        sheetId: "pixSheetModal",
+        method: "pix",
+        closeSheetId: "pixSheetModal",
       });
     } else if (outcome === "declined") {
       showPaymentDeclined(section, {
@@ -1979,13 +2041,11 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
     clearOutcomePanels();
     hideBrickChrome();
     setStatus("");
-    showPaymentSuccess(section, {
-      title: "Pagamento confirmado",
+    openPaidSuccessScreen(booking, {
+      gcalUrl: buildGoogleCalendarLink(booking),
       amountFormatted: order?.amountFormatted || fullPriceFormatted,
-      procName: booking.proc.name,
-      note: "Seu horário está reservado e pago. A Amanda confirmará pelo WhatsApp.",
-      variant: "paid",
-      sheetId: "cardSheetModal",
+      method: "card",
+      closeSheetId: "cardSheetModal",
     });
     if (cardSheetState) { cardSheetState.finished = true; cardSheetState.paid = true; cardSheetState.order = order; }
     updateCardReopenNote(true);
@@ -2432,13 +2492,11 @@ function setupGooglePayPaymentSection(content, booking, apiResult, options = {},
     clearOutcomePanels();
     hideChrome();
     setStatus("");
-    showPaymentSuccess(section, {
-      title: "Pagamento confirmado",
+    openPaidSuccessScreen(booking, {
+      gcalUrl: buildGoogleCalendarLink(booking),
       amountFormatted: order?.amountFormatted || fullPriceFormatted,
-      procName: booking.proc.name,
-      note: "Seu horário está reservado e pago. A Amanda confirmará pelo WhatsApp.",
-      variant: "paid",
-      sheetId: "googlePaySheetModal",
+      method: "google_pay",
+      closeSheetId: "googlePaySheetModal",
     });
     if (googlePaySheetState) {
       googlePaySheetState.finished = true;
@@ -3141,8 +3199,10 @@ async function handleBookingSubmit(event, intent = "salon") {
       clientTaxId: pixCredentials?.clientTaxId || "",
     },
   });
+  // O resumo permanece em memória para restauração/reabertura, mas não aparece
+  // inline no catálogo: o desfecho é apresentado no sheet/tela final dedicado.
+  getClientBookingSection()?.classList.add("hidden");
   showToast("Agendamento registrado! A profissional confirmará pelo WhatsApp.");
-  getClientBookingSection()?.scrollIntoView({ behavior: "smooth" });
   if (pixIntent) {
     // A reserva já está confirmada/bloqueada; o sheet só mostra o Pix.
     openPixSheet(booking, apiResult, null, {
@@ -3575,6 +3635,7 @@ document.addEventListener("DOMContentLoaded", () => {
       else if (activeModalId === "cardSheetModal") closeCardSheet();
       else if (activeModalId === "googlePaySheetModal") closeGooglePaySheet();
       else if (activeModalId === "studioSuccessSheetModal") closeStudioSuccessSheet();
+      else if (activeModalId === "paidSuccessModal") closeActiveModal("paidSuccessModal");
       else closeActiveModal();
       return;
     }

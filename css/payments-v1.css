@@ -754,3 +754,73 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
+
+
+/* Tela final de pagamento confirmado (#141). */
+.v1-paid-success-backdrop {
+  z-index: 1200;
+  padding: 0;
+  background: var(--v1-bg, #FAF7F4);
+}
+.v1-paid-success-screen {
+  position: relative;
+  width: min(100%, 520px);
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: max(22px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: var(--v1-bg, #FAF7F4);
+  overflow-y: auto;
+}
+.v1-paid-success-dots { position: absolute; top: max(22px, env(safe-area-inset-top)); right: 24px; display: flex; gap: 6px; }
+.v1-paid-success-dots span { width: 6px; height: 6px; border-radius: 50%; background: rgba(35,31,30,.18); }
+.v1-paid-success-dots .is-active { background: #A66353; }
+.v1-paid-success-hero { position: relative; width: 240px; height: 168px; flex: 0 0 168px; display: grid; place-items: center; margin-bottom: 8px; }
+.v1-success-halo { width: 132px; height: 132px; border-radius: 50%; display: grid; place-items: center; background: rgba(46,125,91,.12); animation: v1SuccessHaloPulse 2.4s ease-in-out infinite; }
+.v1-success-circle { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(145deg,#348E67 0%,#24664A 100%); box-shadow: 0 10px 28px rgba(46,125,91,.28); animation: v1SuccessCircleShimmer 2.4s ease-in-out infinite; }
+.v1-success-circle svg { width: 52px; height: 52px; }
+.v1-success-check { stroke: #fff; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 48; stroke-dashoffset: 48; animation: payStrokeDraw 460ms cubic-bezier(.22,.61,.36,1) 180ms forwards; }
+.v1-sparkle { position: absolute; width: 16px; height: 16px; transform-origin: center; will-change: transform,opacity; animation: v1StarTwinkle 2.2s ease-in-out infinite; }
+.v1-sparkle--tl { top:18px;left:18px;width:14px;height:14px;fill:#C9973F;animation-delay:0s; }
+.v1-sparkle--tr { top:34px;right:14px;width:13px;height:13px;fill:#A66353;animation-delay:.65s; }
+.v1-sparkle--bl { bottom:32px;left:38px;width:12px;height:12px;fill:#A66353;animation-delay:1.2s; }
+.v1-sparkle--br { bottom:18px;right:24px;width:16px;height:16px;fill:#C9973F;animation-delay:1.7s; }
+@keyframes v1SuccessHaloPulse { 0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(46,125,91,.22);background:rgba(46,125,91,.11)} 50%{transform:scale(1.07);box-shadow:0 0 28px 8px rgba(52,142,103,.24);background:rgba(46,125,91,.18)} }
+@keyframes v1SuccessCircleShimmer { 0%,100%{filter:brightness(1);box-shadow:0 10px 26px rgba(46,125,91,.26)} 50%{filter:brightness(1.08);box-shadow:0 12px 34px rgba(52,142,103,.42)} }
+@keyframes v1StarTwinkle { 0%,100%{opacity:.22;transform:scale(.72) rotate(0)} 45%{opacity:1;transform:scale(1.22) rotate(12deg);filter:drop-shadow(0 0 6px rgba(201,151,63,.65))} 70%{opacity:.45;transform:scale(.9) rotate(4deg)} }
+.v1-paid-success-content { width: 100%; display: grid; justify-items: center; gap: 10px; }
+.v1-paid-success-title { margin: 0; font: 700 2.25rem/1.05 var(--v1-font-display,"Cormorant Garamond",Georgia,serif); color: var(--v1-ink,#231F1E); }
+.v1-paid-success-subtitle,.v1-paid-success-greeting { margin: 0; color: var(--text-muted,#5F5651); font-size: .9rem; line-height: 1.4; }
+.v1-paid-success-greeting { color: var(--v1-terracotta-dark,#8C4F40); font-weight: 700; }
+.v1-paid-success-summary { width: 100%; display: grid; gap: 7px; padding: 16px 18px; margin: 4px 0; border-radius: 18px; background: #fff; box-shadow: 0 10px 28px rgba(76,53,39,.09); text-align: left; }
+.v1-paid-success-summary strong { color: var(--v1-ink,#231F1E); font-size: 1rem; }
+.v1-paid-success-date,.v1-paid-success-location,.v1-paid-success-amount { color: var(--text-muted,#5F5651); font-size: .82rem; line-height: 1.4; }
+.v1-paid-success-location { padding-top: 8px; border-top: 1px solid rgba(35,31,30,.1); }
+.v1-paid-success-steps { width: 100%; display: grid; gap: 10px; margin: 2px 0; padding: 0; list-style: none; text-align: left; }
+.v1-paid-success-steps li { display: flex; align-items: flex-start; gap: 10px; }
+.v1-paid-success-steps li > span { width: 26px; height: 26px; flex: 0 0 26px; display: grid; place-items: center; border-radius: 50%; background: #F2E4DF; color: #8C4F40; font-weight: 700; font-size: .8rem; }
+.v1-paid-success-steps strong { font-size: .82rem; color: var(--v1-ink,#231F1E); }
+.v1-paid-success-steps p { margin: 2px 0 0; color: var(--text-muted,#5F5651); font-size: .76rem; line-height: 1.4; }
+.v1-paid-success-actions { width: 100%; display: grid; gap: 8px; margin-top: 4px; }
+.v1-paid-success-actions .pay-v1-btn { min-height: 48px; border-radius: 999px; }
+.v1-paid-success-actions .v1-paid-success-calendar { background: #231F1E; color: #fff; }
+.v1-paid-success-actions .v1-paid-success-calendar:hover,
+.v1-paid-success-actions .v1-paid-success-calendar:focus-visible { background: #332E2C; color: #fff; box-shadow: 0 6px 18px rgba(35,31,30,.2); }
+.v1-paid-success-actions .v1-paid-success-calendar:active { background: #171413; color: #fff; box-shadow: 0 2px 8px rgba(35,31,30,.18); }
+.v1-paid-success-whatsapp { color: #231F1E; }
+.v1-paid-success-whatsapp-icon { width: 19px; height: 19px; flex: 0 0 19px; color: #287A50; }
+.v1-paid-success-map-pin { width: 16px; height: 16px; flex: 0 0 16px; color: #8C4F40; vertical-align: -3px; margin-right: 4px; }
+.v1-paid-success-home { text-decoration: underline; }
+.v1-paid-success-calendar[aria-disabled="true"] { opacity: .55; pointer-events: none; }
+@media (min-width: 700px) {
+  .v1-paid-success-backdrop { align-items: center; justify-content: center; padding: 24px; background: rgba(35,31,30,.48); }
+  .v1-paid-success-screen { min-height: min(900px,calc(100dvh - 48px)); max-height: calc(100dvh - 48px); border-radius: 24px; box-shadow: 0 24px 80px rgba(0,0,0,.2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v1-success-halo,.v1-success-circle,.v1-sparkle { animation: none !important; opacity: 1 !important; transform: none !important; }
+  .v1-success-check { animation: none !important; stroke-dashoffset: 0 !important; }
+}
