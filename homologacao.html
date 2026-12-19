@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="css/home-v1.css" />
   <link rel="stylesheet" href="css/schedule-v1.css" />
   <link rel="stylesheet" href="css/catalog-v1.css" />
+  <link rel="stylesheet" href="css/payments-v1.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -545,6 +546,27 @@
             <button id="waitlistOtherBtn" class="btn btn-secondary" type="button">Ver outras técnicas</button>
           </div>
         </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom sheet de sucesso para pagar no estúdio (#119): check dourado,
+       valor cheio (Pix, cartão ou dinheiro), sem política 24h inventada
+       e sem botão de meus agendamentos. -->
+  <div id="studioSuccessSheetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="studioSuccessSheetTitle">
+    <div class="modal-card pix-sheet-card">
+      <div class="pix-sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <span class="modal-kicker">Reserva confirmada</span>
+          <h3 id="studioSuccessSheetTitle">Agendamento confirmado</h3>
+        </div>
+        <button id="closeStudioSuccessSheetBtn" class="icon-close" type="button" aria-label="Fechar confirmação">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body pix-sheet-body">
+        <div id="studioSuccessSheetContent"></div>
       </div>
     </div>
   </div>

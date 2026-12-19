@@ -394,7 +394,7 @@ test("Pix Mercado Pago: dados primeiro, cartão de desconto e bottom sheet, sem 
   assert.match(styleSource, /#pixSheetModal \.pix-sheet-card \{[^}]*animation: detailsSheetRise/s);
   assert.match(styleSource, /prefers-reduced-motion/);
   // Não pago mantém reserva e valor cheio; nenhum cancelamento automático.
-  assert.match(mainSource, /ficou como não pago/);
+  assert.match(mainSource, /expirou sem confirmação/);
   assert.match(mainSource, /continua reservado pelo valor cheio/);
   assert.doesNotMatch(mainSource, /horário foi liberado|liberar o horário|cancelar o agendamento automaticamente/i);
   assert.match(mainSource, /pix-copy-text/);
@@ -454,8 +454,8 @@ test("pagamento confirmado mostra sucesso animado no sheet Pix", async () => {
   // Polling detecta PAID e o finish pago exibe o painel de sucesso,
   // escondendo QR/campos: estado final inequívoco, não só texto pequeno.
   assert.match(mainSource, /function showPaymentSuccess/);
-  assert.match(mainSource, /title: "Pix recebido com sucesso"/);
-  assert.match(mainSource, /section\.querySelector\("\.pix-qr"\)\?\.classList\.add\("hidden"\)/);
+  assert.match(mainSource, /title: "Pagamento confirmado"/);
+  assert.match(mainSource, /qrBox\?\.classList\.add\("hidden"\)/);
   assert.match(mainSource, /amountFormatted: order\?\.amountFormatted/);
   // Círculo/check verdes subindo, sem animação para quem reduz movimento.
   assert.match(styleSource, /\.payment-success \{[^}]*animation: paymentSuccessRise/s);
@@ -492,7 +492,7 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
   assert.match(restoreBlock, /fetchPixOrderStatus\(saved\.orderId\)/);
   assert.match(restoreBlock, /updated\.status === "PAID"/);
   assert.match(restoreBlock, /showPaymentSuccess\(card, \{/);
-  assert.match(restoreBlock, /title: "Pix recebido com sucesso"/);
+  assert.match(restoreBlock, /title: "Pagamento confirmado"/);
   assert.match(restoreBlock, /Pix não pago/);
   assert.match(restoreBlock, /Verificar se o Pix foi pago/);
   assert.doesNotMatch(restoreBlock, /showOrderQr/);
@@ -500,7 +500,7 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
   // Sheet restaurado/reaberto consulta antes de mostrar o QR: o ramo
   // restoredOrder não chama showOrderQr, só pollStatus.
   const restoredBranch = mainSource.slice(
-    mainSource.indexOf('statusEl.textContent = "Consultando o status do pagamento Pix…"'),
+    mainSource.indexOf('setStatus("Consultando o status do pagamento Pix…")'),
     mainSource.indexOf("} else if (options.autoGenerate)")
   );
   assert.match(restoredBranch, /void pollStatus\(\);/);
