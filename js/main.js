@@ -1362,6 +1362,26 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
     reservedBanner?.classList.remove("hidden");
   };
 
+  const confirmStudioAfterPix = async () => {
+    if (!order?.orderId) return openStudioSuccessSheet(booking);
+    setStatus("Confirmando o Pix anterior antes de pagar no estúdio…");
+    try {
+      const updated = await fetchPixOrderStatus(order.orderId);
+      if (updated.status === "PAID") {
+        order = { ...order, ...updated };
+        finish("Pagamento confirmado", true);
+        return;
+      }
+      if (!["EXPIRED", "CANCELED", "DECLINED"].includes(updated.status)) {
+        setStatus("Ainda não foi possível confirmar o Pix anterior. Não pague novamente; fale com a Amanda.", true);
+        return;
+      }
+      openStudioSuccessSheet(booking);
+    } catch {
+      setStatus("Não foi possível confirmar o Pix anterior. Não pague novamente; fale com a Amanda.", true);
+    }
+  };
+
   const finish = (message, paid = false, { keepSession = false, outcome = "expired" } = {}) => {
     finished = true;
     clearOutcomePanels();
@@ -1397,7 +1417,7 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
           showFormChrome();
           setStatus("Confira seus dados e toque em gerar um novo Pix.");
         },
-        onPayAtStudio: () => openStudioSuccessSheet(booking),
+        onPayAtStudio: () => void confirmStudioAfterPix(),
       });
     } else {
       showPaymentExpired(section, {
@@ -1416,7 +1436,7 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
           }
         },
         onUseCard: () => openCardSheet(booking, apiResult, { ...options }),
-        onPayAtStudio: () => openStudioSuccessSheet(booking),
+        onPayAtStudio: () => void confirmStudioAfterPix(),
       });
     }
     if (pixSheetState) { pixSheetState.finished = true; pixSheetState.paid = paid; }

@@ -1198,8 +1198,12 @@ function createAppServer(options = {}) {
     const sanitized = sanitizeMercadoPagoPixOrder(
       await mercadoPagoPixGetFn(record.orderId)
     );
-    if (!sanitized || sanitized.orderId !== record.orderId) {
-      throw new Error("Reconfirmação Pix inválida do Mercado Pago.");
+    if (!sanitized || sanitized.orderId !== record.orderId
+      || !["PAID", "EXPIRED", "CANCELED", "DECLINED"].includes(sanitized.status)) {
+      const err = new Error("Reconfirmação Pix inconclusiva do Mercado Pago.");
+      err.status = 502;
+      err.publicError = "Não foi possível confirmar o Pix anterior. Aguarde alguns instantes e tente de novo; não pague novamente.";
+      throw err;
     }
     return syncMercadoPagoPixRecordStatus(record, sanitized);
   }

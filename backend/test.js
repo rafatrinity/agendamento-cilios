@@ -3241,6 +3241,25 @@ test("Mercado Pago: Pix vencido pago remoto bloqueia regeneração", async () =>
   });
 });
 
+test("Mercado Pago: Pix vencido inconclusivo bloqueia regeneração", async () => {
+  let now = FIXED_NOW;
+  let calls = 0;
+  const options = mpServerOptions({
+    nowFn: () => now,
+    mercadopagoPixCreateFn: async (payload) => { calls += 1; return mpRawOrder(payload.referenceId); },
+    mercadopagoPixGetFn: async () => mpRawOrder(
+      mercadoPagoPixReferenceId(MP_PAYLOAD.bookingEventId), "processing", "pending_review_manual"
+    ),
+  });
+  await withServer(options, async (baseUrl) => {
+    assert.equal((await postMpOrder(baseUrl)).status, 201);
+    now += 31 * 60_000;
+    const second = await postMpOrder(baseUrl);
+    assert.equal(second.status, 502);
+    assert.equal(calls, 1);
+  });
+});
+
 test("Mercado Pago: webhook valida x-signature e reconfirma na API, sem confiar no payload", async () => {
   const secret = "segredo-webhook-teste";
   const options = mpServerOptions({
