@@ -615,8 +615,10 @@ function showModal(modalId) {
   activeModalId = modalId;
   modal.classList.remove("hidden");
   document.getElementById("consultFloatingWidget")?.classList.add("is-modal-open");
-  const body = modal.querySelector(".modal-body");
-  if (body) body.scrollTop = 0;
+  const scrollContainer = modalId === "procedureDetailsModal"
+    ? modal.querySelector(".details-v1-sheet")
+    : modal.querySelector(".modal-body");
+  if (scrollContainer) scrollContainer.scrollTop = 0;
   const initialFocus = modal.querySelector("[data-modal-initial-focus]") || modal.querySelector(".modal-header .icon-close") || modal.querySelector(MODAL_FOCUSABLE_SELECTOR);
   requestAnimationFrame(() => initialFocus?.focus());
 }

@@ -128,3 +128,9 @@ test("detalhes V1: três destaques de fallback, Pix configurável e gesto no scr
   assert.match(mainJs, /#procedureDetailsModal \.details-v1-sheet/);
   assert.match(mainJs, /const detailsBody = detailsCard;/);
 });
+
+test("reabrir detalhes sempre retorna o bottom sheet ao topo", async () => {
+  const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  assert.match(mainJs, /modalId === "procedureDetailsModal"[\s\S]*?modal\.querySelector\("\.details-v1-sheet"\)/);
+  assert.match(mainJs, /if \(scrollContainer\) scrollContainer\.scrollTop = 0/);
+});
