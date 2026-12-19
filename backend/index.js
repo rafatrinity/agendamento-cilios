@@ -250,9 +250,10 @@ function publicPixOrder(record) {
 
 // Pix Mercado Pago (issue #90): referência determinística por
 // agendamento, para retry/clique duplo nunca duplicar cobrança.
-function mercadoPagoPixReferenceId(bookingEventId) {
+const PIX_MAX_ATTEMPTS = 5;
+function mercadoPagoPixReferenceId(bookingEventId, attempt = 1) {
   const hash = crypto.createHash("sha256").update(String(bookingEventId)).digest("hex");
-  return `mp90-${hash.slice(0, 32)}`;
+  return attempt <= 1 ? `mp90-${hash.slice(0, 32)}` : `mp90-${hash.slice(0, 32)}-${attempt}`;
 }
 
 function publicMercadoPagoPixOrder(record) {
@@ -1233,12 +1234,15 @@ function createAppServer(options = {}) {
 
   async function findBlockingPixRecord(bookingEventId) {
     if (!mercadoPagoPixStore) return null;
-    const record = await mercadoPagoPixStore.getByReference(
-      mercadoPagoPixReferenceId(bookingEventId)
-    );
-    return record && ["PAID", "WAITING", "IN_ANALYSIS"].includes(record.status)
-      ? record
-      : null;
+    for (let attempt = 1; attempt <= PIX_MAX_ATTEMPTS; attempt += 1) {
+      const record = await mercadoPagoPixStore.getByReference(
+        mercadoPagoPixReferenceId(bookingEventId, attempt)
+      );
+      if (!record) continue;
+      const synced = await syncMercadoPagoPixRecordStatus(record, { status: record.status });
+      if (["PAID", "WAITING", "IN_ANALYSIS"].includes(synced.status)) return synced;
+    }
+    return null;
   }
 
   // Sync do Google Pay (#101): igual ao cartão; IN_ANALYSIS não
@@ -1825,21 +1829,34 @@ function createAppServer(options = {}) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)) {
         return sendJson(req, res, 400, { ok: false, error: "Informe um e-mail válido para gerar o Pix." });
       }
-      const referenceId = mercadoPagoPixReferenceId(bookingEventId);
-      if (mercadoPagoPixInFlight.has(referenceId)) {
+      const inFlightKey = mercadoPagoPixReferenceId(bookingEventId, 0);
+      if (mercadoPagoPixInFlight.has(inFlightKey)) {
         try {
-          const record = await mercadoPagoPixInFlight.get(referenceId);
+          const record = await mercadoPagoPixInFlight.get(inFlightKey);
           return sendJson(req, res, 200, { ok: true, duplicate: true, order: publicMercadoPagoPixOrder(record) });
         } catch {
           return sendJson(req, res, 502, { ok: false, error: "Não foi possível gerar a cobrança Pix no momento. Sua reserva segue válida para pagamento no salão." });
         }
       }
       const createPromise = (async () => {
-        const existing = await mercadoPagoPixStore.getByReference(referenceId);
-        if (existing && existing.orderId) {
+        let attempt = 1;
+        for (; attempt <= PIX_MAX_ATTEMPTS; attempt += 1) {
+          const existing = await mercadoPagoPixStore.getByReference(
+            mercadoPagoPixReferenceId(bookingEventId, attempt)
+          );
+          if (!existing?.orderId) break;
           const synced = await syncMercadoPagoPixRecordStatus(existing, { status: existing.status });
-          return { record: synced, duplicate: true };
+          if (["PAID", "WAITING", "IN_ANALYSIS"].includes(synced.status)) {
+            return { record: synced, duplicate: true };
+          }
         }
+        if (attempt > PIX_MAX_ATTEMPTS) {
+          const err = new Error("Teto de tentativas Pix atingido.");
+          err.status = 409;
+          err.publicError = "Muitas tentativas de Pix para este agendamento. Sua reserva segue válida para pagamento no salão ou pelo WhatsApp.";
+          throw err;
+        }
+        const referenceId = mercadoPagoPixReferenceId(bookingEventId, attempt);
         const blockingCard = await findBlockingCardRecord(bookingEventId);
         if (blockingCard) {
           const err = new Error("Reserva já tem pagamento no cartão.");
@@ -1872,7 +1889,11 @@ function createAppServer(options = {}) {
           throw err;
         }
         const now = nowFn();
-        const windowStartMs = Number.isFinite(booking.createdAtMs) ? booking.createdAtMs : now;
+        // Primeira cobrança: janela desde a reserva. Regeneração após
+        // expiração abre nova janela de 30 min (issue #119).
+        const windowStartMs = attempt > 1
+          ? now
+          : (Number.isFinite(booking.createdAtMs) ? booking.createdAtMs : now);
         const expiresAtMs = windowStartMs + PIX_PAYMENT_WINDOW_MS;
         if (now >= expiresAtMs) {
           const err = new Error("Janela de pagamento com desconto expirada.");
@@ -1916,7 +1937,7 @@ function createAppServer(options = {}) {
       })();
       const inFlightPromise = createPromise.then((result) => result.record);
       inFlightPromise.catch(() => {});
-      mercadoPagoPixInFlight.set(referenceId, inFlightPromise);
+      mercadoPagoPixInFlight.set(inFlightKey, inFlightPromise);
       try {
         const { record, duplicate } = await createPromise;
         await followUpPaidBooking(record, "mercadopago_pix", mercadoPagoPixStore);
@@ -1936,7 +1957,7 @@ function createAppServer(options = {}) {
             || "Não foi possível gerar a cobrança Pix no momento. Sua reserva segue válida para pagamento no salão.",
         });
       } finally {
-        mercadoPagoPixInFlight.delete(referenceId);
+        mercadoPagoPixInFlight.delete(inFlightKey);
       }
     }
 

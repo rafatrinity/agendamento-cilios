@@ -1117,8 +1117,6 @@ function savePixSession(order, booking) {
     sessionStorage.setItem(PIX_SESSION_KEY, JSON.stringify({
       orderId: order.orderId,
       status: order.status,
-      qrCodeText: order.qrCodeText || "",
-      qrCodeImageUrl: order.qrCodeImageUrl || "",
       amountFormatted: order.amountFormatted || "",
       expiresAt: order.expiresAt || "",
       procName: booking.proc.name,
@@ -1243,8 +1241,6 @@ function restorePixPaymentSection() {
           ...saved,
           ...updated,
           status: "EXPIRED",
-          qrCodeText: updated.qrCodeText || saved.qrCodeText || "",
-          qrCodeImageUrl: updated.qrCodeImageUrl || saved.qrCodeImageUrl || "",
           amountFormatted: updated.amountFormatted || saved.amountFormatted || "",
           expiresAt: updated.expiresAt || saved.expiresAt || "",
         }, booking);

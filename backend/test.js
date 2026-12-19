@@ -3186,6 +3186,34 @@ test("Mercado Pago: cria Pix com 5% do servidor, persiste sanitizado e deduplica
   });
 });
 
+test("Mercado Pago: Pix expirado regenera nova cobrança com nova janela", async () => {
+  let now = FIXED_NOW;
+  let calls = 0;
+  const options = mpServerOptions({
+    nowFn: () => now,
+    mercadopagoPixCreateFn: async (payload) => {
+      calls += 1;
+      const raw = mpRawOrder(payload.referenceId);
+      raw.id = calls === 1 ? MP_ORDER_ID : "ORDTST02MA3K410ZAYM0EK28N1EQA0HD";
+      return raw;
+    },
+  });
+  await withServer(options, async (baseUrl) => {
+    const first = await postMpOrder(baseUrl);
+    assert.equal(first.status, 201);
+    now += 31 * 60_000;
+    const second = await postMpOrder(baseUrl);
+    assert.equal(second.status, 201);
+    assert.equal(second.body.duplicate, false);
+    assert.notEqual(second.body.order.orderId, first.body.order.orderId);
+    assert.equal(Date.parse(second.body.order.expiresAt), now + 30 * 60_000);
+    assert.equal(calls, 2);
+    const duplicate = await postMpOrder(baseUrl);
+    assert.equal(duplicate.body.duplicate, true);
+    assert.equal(calls, 2);
+  });
+});
+
 test("Mercado Pago: webhook valida x-signature e reconfirma na API, sem confiar no payload", async () => {
   const secret = "segredo-webhook-teste";
   const options = mpServerOptions({
