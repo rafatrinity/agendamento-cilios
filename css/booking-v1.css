@@ -545,7 +545,7 @@
   margin: 0;
 }
 
-/* Rodapé fixo com total dinâmico na etapa de pagamento */
+/* Rodapé compacto: total à esquerda e um único CTA à direita. */
 #bookingModalActions {
   position: sticky;
   bottom: 0;
@@ -557,21 +557,26 @@
   backdrop-filter: blur(12px);
   box-shadow: 0 -8px 24px rgba(35, 31, 30, .08);
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-#bookingModalActions.is-review {
-  flex-direction: column;
-  align-items: stretch;
-}
-
-.booking-footer-total-row {
-  display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  width: 100%;
+}
+
+#bookingModalActions.is-review {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.booking-footer-total-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .booking-footer-total-copy {
@@ -582,14 +587,17 @@
 
 #bookingFooterTotalLabel {
   color: var(--text-muted, #6e6460);
-  font-size: .74rem;
-  font-weight: 600;
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
 }
 
 #bookingFooterTotalValue {
   color: var(--v1-ink, #231F1E);
-  font-size: 1.15rem;
+  font-size: 1.25rem;
   font-weight: 700;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
 }
 
@@ -600,36 +608,41 @@
 }
 
 .booking-footer-buttons {
-  display: flex;
-  gap: 10px;
-  width: 100%;
+  flex: 0 0 auto;
+  width: auto;
   min-width: 0;
-}
-.booking-footer-buttons .btn { min-width: 0; padding-inline: 14px; white-space: normal; }
-.booking-footer-buttons #cancelModalBtn,
-.booking-footer-buttons #reviewBackBtn { flex: 0 1 auto; }
-.booking-footer-buttons #confirmBookingBtn { flex: 1 1 0; }
-@media (max-width: 560px) {
-  .booking-footer-buttons { gap: 8px; }
-  .booking-footer-buttons #cancelModalBtn { padding-inline: 10px; }
-  .booking-footer-buttons #reviewBackBtn { padding-inline: 10px; }
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 #bookingModalActions .btn {
-  min-height: 48px;
+  min-height: 52px;
 }
 
 #bookingModalActions #confirmBookingBtn {
-  min-height: 56px;
-  flex: 1 1 0;
-  min-width: 0;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 156px;
+  min-height: 52px;
+  padding: 0 24px;
+  border-radius: 999px;
+  white-space: nowrap;
 }
 
-#bookingModalActions #reviewBackBtn,
-#bookingModalActions #cancelModalBtn {
-  min-height: 48px;
-  flex: 0 1 auto;
-  min-width: 0;
+.booking-review-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.booking-review-back {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 4px 0;
+  color: var(--v1-terracotta-dark, #8C4F40);
+  font-weight: 700;
 }
 
 /* Foco visível de alto contraste em todo o modal */
@@ -657,6 +670,12 @@
     margin-right: -20px;
     padding-left: 20px;
     padding-right: 20px;
+    gap: 10px;
+  }
+
+  #bookingModalActions #confirmBookingBtn {
+    min-width: 148px;
+    padding-inline: 20px;
   }
 
   .booking-dark-summary .booking-review-item {

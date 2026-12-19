@@ -67,24 +67,18 @@ test("etapa de pagamento e resumo escuro (#118): selo só no Pix, sem prazo de 2
   assert.match(modalSection, /nada é cancelado automaticamente/i);
 });
 
-test("preserva IDs e APIs para #119/PR #126 e remove persistência de PII no localStorage", () => {
-  for (const id of [
-    "pixOfferCard",
-    "pixOfferTitle",
-    "pixOfferText",
-    "pixOfferEmail",
-    "pixOfferTaxId",
-    "pixOfferError",
-    "payAdvanceBtn",
-    "payCardBtn",
-    "payGooglePayBtn",
-    "confirmBookingBtn",
-    "bookingContactStepTitle",
-    "bookingFooterTotal",
-    "bookingFooterTotalValue",
-  ]) {
-    assert.match(indexHtml, new RegExp(`id="${id}"`), `ID ausente: ${id}`);
-  }
+test("dados de pagamento sem banner redundante e com e-mail opcional", () => {
+  assert.match(indexHtml, /id="clientEmail"[^>]*type="email"[^>]*autocomplete="email"/);
+  assert.match(indexHtml, /E-mail \(opcional\)/i);
+  assert.doesNotMatch(indexHtml, /id="pixOffer(?:Card|Email|TaxId|Error)"/);
+  assert.doesNotMatch(mainJs, /pixOffer(?:Card|Email|TaxId|Error)/);
+  assert.match(mainJs, /document\.getElementById\("clientEmail"\)/);
+  assert.match(mainJs, /clientTaxId: ""/);
+  assert.match(indexHtml, /id="reviewBackBtn"[^>]*class="btn-link booking-review-back hidden"/);
+  assert.doesNotMatch(indexHtml, /id="cancelModalBtn"/);
+  assert.doesNotMatch(indexHtml, /id="payAdvanceBtn"/);
+  assert.doesNotMatch(indexHtml, /id="payCardBtn"/);
+  assert.doesNotMatch(indexHtml, /id="payGooglePayBtn"/);
 
   assert.doesNotMatch(mainJs, /localStorage\.setItem\("atelier_cilios_last_booking"/);
   assert.doesNotMatch(mainJs, /\balert\(/);
@@ -102,6 +96,9 @@ test("css/booking-v1.css atende tema escuro, alvos >= 44px, foco visível, safe 
   assert.match(bookingCss, /env\(safe-area-inset-bottom\)/);
   assert.match(bookingCss, /100lvh - 100dvh/);
   assert.match(bookingCss, /@media \(prefers-reduced-motion:\s*reduce\)/);
+  assert.match(bookingCss, /#bookingModalActions #confirmBookingBtn[\s\S]*?min-width:\s*156px/);
+  assert.match(bookingCss, /white-space:\s*nowrap/);
+  assert.match(bookingCss, /booking-review-back/);
 });
 
 test("cálculos de preço/duração com e sem remoção e desconto só no Pix", () => {

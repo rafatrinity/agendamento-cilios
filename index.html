@@ -530,6 +530,10 @@
                 <input id="clientPhone" type="tel" placeholder="(21) 99999-9999" required autocomplete="tel" maxlength="19" aria-describedby="clientPhoneError" />
                 <p id="clientPhoneError" class="field-error hidden" role="alert"></p>
               </div>
+              <div class="field">
+                <label for="clientEmail">E-mail (opcional)</label>
+                <input id="clientEmail" type="email" placeholder="voce@email.com" autocomplete="email" inputmode="email" />
+              </div>
             </div>
           </div>
 
@@ -537,7 +541,8 @@
 
           <!-- Etapa 4 (#118): Resumo escuro, escolha de pagamento e confirmação -->
           <section id="bookingReviewPanel" class="booking-review-panel hidden" aria-live="polite" aria-labelledby="bookingReviewTitle">
-            <div class="step-title">
+            <div class="step-title booking-review-heading">
+              <button id="reviewBackBtn" class="btn-link booking-review-back hidden" type="button">← Voltar e editar</button>
               <span class="step-num">4</span>
               <div>
                 <strong id="bookingReviewTitle">Resumo e pagamento</strong>
@@ -561,18 +566,7 @@
                 <span id="payMethodPixPrice" class="booking-payment-price"></span>
               </label>
 
-              <label id="paymentOptionCard" class="booking-payment-option" for="payMethodCard">
-                <input id="payMethodCard" type="radio" name="bookingPaymentMethod" value="card" />
-                <span class="booking-payment-copy">
-                  <span class="booking-payment-title-row">
-                    <span class="booking-payment-name">Cartão</span>
-                  </span>
-                  <span class="booking-payment-desc">Crédito ou débito, valor cheio</span>
-                </span>
-                <span id="payMethodCardPrice" class="booking-payment-price"></span>
-              </label>
-
-              <label id="paymentOptionGooglePay" class="booking-payment-option" for="payMethodGooglePay">
+<label id="paymentOptionGooglePay" class="booking-payment-option" for="payMethodGooglePay">
                 <input id="payMethodGooglePay" type="radio" name="bookingPaymentMethod" value="google_pay" />
                 <span class="booking-payment-copy">
                   <span class="booking-payment-title-row">
@@ -583,7 +577,7 @@
                 <span id="payMethodGooglePayPrice" class="booking-payment-price"></span>
               </label>
 
-              <label id="paymentOptionSalon" class="booking-payment-option" for="payMethodSalon">
+<label id="paymentOptionSalon" class="booking-payment-option" for="payMethodSalon">
                 <input id="payMethodSalon" type="radio" name="bookingPaymentMethod" value="salon" checked />
                 <span class="booking-payment-copy">
                   <span class="booking-payment-title-row">
@@ -593,23 +587,18 @@
                 </span>
                 <span id="payMethodSalonPrice" class="booking-payment-price"></span>
               </label>
-            </fieldset>
 
-            <div id="pixOfferCard" class="pix-offer hidden">
-              <span class="pix-offer-badge">5% de desconto</span>
-              <h4 id="pixOfferTitle">Pague antecipado no Pix e economize</h4>
-              <p id="pixOfferText" class="pix-offer-text"></p>
-              <p class="pix-offer-note">Ao clicar em pagar antecipado, seu horário já fica reservado e o pagamento abre aqui na página. Se não pagar, o agendamento continua pelo valor cheio e a profissional confirma com você pelo WhatsApp — nada é cancelado automaticamente.</p>
-              <div class="pix-fields">
-                <label>E-mail para o pagamento
-                  <input id="pixOfferEmail" class="pix-email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com" aria-describedby="pixOfferError">
-                </label>
-                <label>CPF para gerar a cobrança
-                  <input id="pixOfferTaxId" class="pix-tax-id" type="text" autocomplete="off" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" aria-label="CPF para gerar a cobrança" aria-describedby="pixOfferError">
-                </label>
-              </div>
-              <p id="pixOfferError" class="field-error hidden" role="alert"></p>
-            </div>
+<label id="paymentOptionCard" class="booking-payment-option" for="payMethodCard">
+                <input id="payMethodCard" type="radio" name="bookingPaymentMethod" value="card" />
+                <span class="booking-payment-copy">
+                  <span class="booking-payment-title-row">
+                    <span class="booking-payment-name">Cartão</span>
+                  </span>
+                  <span class="booking-payment-desc">Crédito ou débito, valor cheio</span>
+                </span>
+                <span id="payMethodCardPrice" class="booking-payment-price"></span>
+              </label>
+            </fieldset>
 
             <div class="booking-trust-note" role="note">
               <p><strong>Escolher Pix não significa que já foi pago.</strong> Após confirmar, o pagamento abre na tela. Se não pagar, o agendamento continua pelo valor cheio e nada é cancelado automaticamente.</p>
@@ -626,11 +615,6 @@
               <strong id="bookingFooterTotalValue"></strong>
             </div>
             <div class="booking-footer-buttons">
-              <button id="cancelModalBtn" class="btn btn-secondary" type="button">Cancelar</button>
-              <button id="reviewBackBtn" class="btn btn-secondary hidden" type="button">Voltar e editar</button>
-              <button id="payAdvanceBtn" class="btn btn-primary hidden" type="button">Pagar antecipado com Pix</button>
-              <button id="payCardBtn" class="btn btn-secondary hidden" type="button">Pagar antecipado no cartão</button>
-              <button id="payGooglePayBtn" class="btn btn-secondary hidden" type="button">Pagar antecipado com Google Pay</button>
               <button id="confirmBookingBtn" class="btn btn-primary" type="submit">Revisar agendamento</button>
             </div>
           </div>
