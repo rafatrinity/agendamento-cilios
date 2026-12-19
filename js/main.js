@@ -615,8 +615,10 @@ function showModal(modalId) {
   activeModalId = modalId;
   modal.classList.remove("hidden");
   document.getElementById("consultFloatingWidget")?.classList.add("is-modal-open");
-  const body = modal.querySelector(".modal-body");
-  if (body) body.scrollTop = 0;
+  const scrollContainer = modalId === "procedureDetailsModal"
+    ? modal.querySelector(".details-v1-sheet")
+    : modal.querySelector(".modal-body");
+  if (scrollContainer) scrollContainer.scrollTop = 0;
   const initialFocus = modal.querySelector("[data-modal-initial-focus]") || modal.querySelector(".modal-header .icon-close") || modal.querySelector(MODAL_FOCUSABLE_SELECTOR);
   requestAnimationFrame(() => initialFocus?.focus());
 }
@@ -695,21 +697,91 @@ function handleWaitlistSubmit(event) {
 function openDetailsModal(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId);
   if (!proc || proc.available === false) return;
+
   const presentation = getPresentation(proc);
-  document.getElementById("detailsBadge").textContent = proc.badge;
+  const heroImage = document.getElementById("detailsHeroImage");
+  if (heroImage) {
+    heroImage.src = proc.image || "";
+    heroImage.alt = proc.name;
+  }
+
+  document.getElementById("detailsBadge").textContent = proc.badge || "PROCEDIMENTO";
   document.getElementById("detailsTitle").textContent = proc.name;
   document.getElementById("detailsDescription").textContent = proc.description;
-  document.getElementById("detailsIndication").textContent = presentation.indication;
-  document.getElementById("detailsRetention").textContent = presentation.retention;
-  document.getElementById("detailsMaintenance").textContent = presentation.maintenance;
-  const detailsPrice = document.getElementById("detailsPrice");
-  const pct = discountPercent(proc);
-  detailsPrice.innerHTML = pct
-    ? `<s class="details-original-price">${formatBRL(proc.originalPrice)}</s><strong class="details-current-price">${formatBRL(proc.price)}</strong><span class="discount-badge">-${pct}%</span>`
-    : `<strong class="details-current-price">${formatBRL(proc.price)}</strong>`;
-  document.getElementById("detailsDuration").textContent = proc.durationLabel;
-  document.getElementById("detailsBookBtn").dataset.procId = proc.id;
-  document.getElementById("detailsBookBtn").textContent = "Escolher horário";
+  document.getElementById("detailsDuration").textContent = proc.durationLabel || "—";
+
+  const retention = presentation.retentionShort
+    || String(presentation.retention || "Consulte a profissional").replace(/\s+a\s+/i, "–");
+  document.getElementById("detailsRetention").textContent = retention;
+
+  const maintenanceLabel = document.getElementById("detailsMaintenanceLabel");
+  const maintenanceValue = document.getElementById("detailsMaintenance");
+  const maintenanceProc = findMaintenanceFor(proc);
+  if (proc.id === "remocao") {
+    maintenanceLabel.textContent = "TIPO";
+    maintenanceValue.textContent = "Avulso";
+  } else if (proc.category === "manutencao") {
+    maintenanceLabel.textContent = "SESSÃO";
+    maintenanceValue.textContent = "Retoque";
+  } else if (maintenanceProc) {
+    maintenanceLabel.textContent = "MANUT. 15–21D";
+    maintenanceValue.textContent = formatBRL(maintenanceProc.price);
+  } else {
+    maintenanceLabel.textContent = "TIPO";
+    maintenanceValue.textContent = "Consulte";
+  }
+
+  const fallbackHighlights = proc.id === "remocao"
+    ? [
+      presentation.indication,
+      "Remoção cuidadosa para preservar os fios naturais.",
+      "Sessão avulsa, sem necessidade de manutenção."
+    ]
+    : proc.category === "manutencao"
+      ? [
+        presentation.indication,
+        "Recupera o preenchimento e a definição da técnica.",
+        "A avaliação considera a retenção dos fios naturais."
+      ]
+      : [
+        presentation.indication,
+        "Aplicação individualizada para valorizar o formato dos olhos.",
+        "A escolha respeita a leveza e a condição dos fios naturais."
+      ];
+  const highlightItems = Array.isArray(presentation.highlights) && presentation.highlights.length
+    ? presentation.highlights.slice(0, 3)
+    : fallbackHighlights.filter(Boolean).slice(0, 3);
+  document.getElementById("detailsHighlights").innerHTML = highlightItems.map((item) => `
+    <li>
+      <svg class="details-v1-check" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="20 6 9 17 4 12"/>
+      </svg>
+      <span>${escapeHtml(item)}</span>
+    </li>
+  `).join("");
+
+  const originalPrice = document.getElementById("detailsOriginalPrice");
+  if (Number(proc.originalPrice) > Number(proc.price)) {
+    originalPrice.textContent = `De ${formatBRL(proc.originalPrice)}`;
+    originalPrice.classList.remove("hidden");
+  } else {
+    originalPrice.textContent = "";
+    originalPrice.classList.add("hidden");
+  }
+
+  document.getElementById("detailsPrice").textContent = formatBRL(proc.price);
+  const configuredDiscount = Number(CONFIG.PIX_DISCOUNT_PERCENT);
+  const pixPercent = Number.isFinite(configuredDiscount)
+    ? Math.max(0, Math.min(100, configuredDiscount))
+    : 5;
+  const pixPrice = Number((proc.price * (1 - pixPercent / 100)).toFixed(2));
+  const pixPill = document.getElementById("detailsPixPill");
+  pixPill.textContent = `${formatBRL(pixPrice)} no Pix antecipado (−${pixPercent}%)`;
+  pixPill.classList.toggle("hidden", pixPercent <= 0);
+
+  const bookButton = document.getElementById("detailsBookBtn");
+  bookButton.dataset.procId = proc.id;
+  bookButton.textContent = "Escolher horário";
   showModal("procedureDetailsModal");
 }
 
@@ -3394,9 +3466,11 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("procedureDetailsModal").addEventListener("click", (event) => {
     if (event.target.id === "procedureDetailsModal") closeDetailsModal();
   });
-  const detailsCard = document.querySelector("#procedureDetailsModal .details-modal-card");
+  const detailsCard = document.querySelector("#procedureDetailsModal .details-v1-sheet");
   let detailsTouchStartY = null;
-  const detailsBody = detailsCard?.querySelector(".details-modal-body");
+  // O próprio sheet é a região rolável; usa seu scrollTop para só dispensar
+  // o modal quando o gesto começa no topo do conteúdo.
+  const detailsBody = detailsCard;
   detailsCard?.addEventListener("touchstart", (event) => {
     detailsTouchStartY = event.touches.length === 1 && (detailsBody?.scrollTop || 0) <= 0
       ? event.touches[0].clientY

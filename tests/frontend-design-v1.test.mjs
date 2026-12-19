@@ -91,3 +91,59 @@ test('revisão Gemini: sheets, foco e drag não regredem', () => {
   assert.match(css, /\.v1-sheet\.is-dragging,[\s\S]*?animation: none;/);
   assert.match(css, /--v1-gold-ink: #7D5D33;/);
 });
+
+test("detalhes do procedimento V1: hero, sheet, estatísticas, destaques e Pix dinâmico", async () => {
+  const [indexHtml, mainJs, styles] = await Promise.all([
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../styles.css", import.meta.url), "utf8"),
+  ]);
+
+  for (const id of [
+    "detailsHeroImage", "detailsBadge", "detailsTitle", "detailsDescription",
+    "detailsDuration", "detailsRetention", "detailsMaintenanceLabel",
+    "detailsMaintenance", "detailsHighlights", "detailsOriginalPrice",
+    "detailsPrice", "detailsPixPill", "detailsBookBtn", "closeDetailsModalBtn",
+  ]) assert.ok(indexHtml.includes(`id="${id}"`), `ID ausente: ${id}`);
+
+  assert.match(indexHtml, /details-v1-hero/);
+  assert.match(indexHtml, /details-v1-sheet/);
+  assert.match(indexHtml, /details-v1-stats/);
+  assert.match(indexHtml, /details-v1-highlights/);
+  assert.match(indexHtml, /Você também pode pagar no estúdio, sem desconto\./);
+  assert.match(mainJs, /heroImage\.src = proc\.image/);
+  assert.match(mainJs, /findMaintenanceFor\(proc\)/);
+  assert.match(mainJs, /CONFIG\.PIX_DISCOUNT_PERCENT/);
+  assert.match(mainJs, /openBookingModal\(event\.currentTarget\.dataset\.procId\)/);
+  assert.match(styles, /detailsSheetRiseFromFloor/);
+  assert.match(styles, /prefers-reduced-motion:\s*reduce/);
+  assert.match(styles, /grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
+});
+
+test("detalhes V1: três destaques de fallback, Pix configurável e gesto no scroll do sheet", async () => {
+  const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  assert.match(mainJs, /fallbackHighlights = proc\.id === "remocao"/);
+  assert.match(mainJs, /fallbackHighlights\.filter\(Boolean\)\.slice\(0, 3\)/);
+  assert.match(mainJs, /Math\.max\(0, Math\.min\(100, configuredDiscount\)\)/);
+  assert.match(mainJs, /#procedureDetailsModal \.details-v1-sheet/);
+  assert.match(mainJs, /const detailsBody = detailsCard;/);
+});
+
+test("reabrir detalhes sempre retorna o bottom sheet ao topo", async () => {
+  const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  assert.match(mainJs, /modalId === "procedureDetailsModal"[\s\S]*?modal\.querySelector\("\.details-v1-sheet"\)/);
+  assert.match(mainJs, /if \(scrollContainer\) scrollContainer\.scrollTop = 0/);
+});
+
+test("mobile: regras legadas não sobrescrevem o novo hero e bottom sheet", async () => {
+  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  const mobileOverrides = styles.match(/@media \(max-width: 780px\) \{[\s\S]*?#procedureDetailsModal \.details-modal-card\.details-v1-sheet \{([\s\S]*?)\n  \}[\s\S]*?#procedureDetailsModal \.modal-body\.details-modal-body\.details-v1-body \{([\s\S]*?)\n  \}[\s\S]*?\n\}/);
+  assert.ok(mobileOverrides, "overrides mobile específicos devem existir");
+  const sheet = mobileOverrides[1];
+  const body = mobileOverrides[2];
+  assert.match(sheet, /margin:\s*-28px 0 0;/);
+  assert.match(sheet, /animation:\s*detailsSheetRiseFromFloor\s+420ms/);
+  assert.match(sheet, /border-radius:\s*28px 28px 0 0;/);
+  assert.match(body, /padding:\s*12px 22px max\(24px, env\(safe-area-inset-bottom\)\);/);
+  assert.match(body, /gap:\s*16px;/);
+});
