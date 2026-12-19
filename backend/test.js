@@ -885,7 +885,6 @@ const PIX_PAYLOAD = {
   procId: "volume-brasileiro",
   clientName: "Maria Silva",
   clientEmail: "maria.teste@example.com",
-  clientTaxId: "529.982.247-25",
   amountCents: 1, // deve ser ignorado: valor vem do catálogo do servidor
 };
 
@@ -3170,6 +3169,7 @@ test("Mercado Pago: cria Pix com 5% do servidor, persiste sanitizado e deduplica
     assert.doesNotMatch(JSON.stringify(first.body), /maria\.teste|52998224725|ticket/);
     assert.equal(seenPayload.amountCents, 12350);
     assert.equal(seenPayload.customerEmail, "maria.teste@example.com");
+    assert.equal("customerTaxId" in seenPayload, false);
     const stored = await options.mercadopagoPixStore.getByReference(
       mercadoPagoPixReferenceId(MP_PAYLOAD.bookingEventId)
     );
