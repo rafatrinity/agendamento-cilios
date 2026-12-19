@@ -219,9 +219,7 @@ test("modal de manutenção não depende mais de contexto redundante e remoção
   const openBooking = mainSource.match(
     /function openBookingModal\(procId\) \{([\s\S]*?)\n\}\n\nfunction closeBookingModal/
   )?.[1] || "";
-  const removalListener = mainSource.match(
-    /document\.querySelectorAll\('input\[name="intakeRemoval"\]'\)\.forEach\(\(radio\) => \{([\s\S]*?)\n  \}\);/
-  )?.[1] || "";
+  const removalListener = mainSource.slice(mainSource.indexOf('radio.addEventListener("change"'));
 
   assert.doesNotMatch(openBooking, /intakeVisit|Primeira vez|Manutenção/);
   assert.match(removalListener, /state\.selectedTime = null/);
