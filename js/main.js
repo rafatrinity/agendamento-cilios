@@ -1,4 +1,4 @@
-import { CONFIG, PROCEDURES, BASE_SLOTS, UPCOMING_DAYS, formatBRL, getSlotUnavailableReason, applyRemoteCatalog } from "./data.js";
+import { CONFIG, PROCEDURES, BASE_SLOTS, UPCOMING_DAYS, formatBRL, getSlotUnavailableReason, getEffectiveDurationMin, applyRemoteCatalog } from "./data.js";
 import { state } from "./state.js";
 import { showToast, maskPhone } from "./ui.js";
 import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, createCardOrder, fetchCardOrderStatus, createGooglePayOrder, fetchGooglePayOrderStatus, fetchCatalog } from "./api.js";
@@ -74,6 +74,7 @@ const STUDIO_MAPS_URL = `https://www.google.com/maps/search/?api=1&query=${encod
 
 let recommendedProcedureId = null;
 let bookingReviewStage = false;
+let bookingContactStage = false;
 const cardModeByBaseId = new Map();
 
 function findMaintenanceFor(baseProc) {
@@ -191,18 +192,24 @@ function renderCatalog() {
 function renderDates() {
   const strip = document.getElementById("dateStrip");
   if (!strip) return;
-  strip.innerHTML = UPCOMING_DAYS.map((day, idx) => `
-    <button class="date-chip ${idx === state.selectedDateIdx ? "active" : ""}" type="button" data-date-idx="${idx}" aria-pressed="${idx === state.selectedDateIdx}" aria-label="${day.fullLabel}">
-      <span>${day.weekday}</span>
-      <strong>${day.dayMonth}</strong>
-    </button>
-  `).join("");
+  strip.innerHTML = UPCOMING_DAYS.map((day, idx) => {
+    const closed = day.isSunday;
+    const selected = idx === state.selectedDateIdx;
+    return `
+      <button class="date-chip ${selected ? "active" : ""} ${closed ? "is-closed" : ""}" type="button" data-date-idx="${idx}" aria-pressed="${selected}" aria-disabled="${closed}" aria-label="${day.fullLabel}${closed ? ", fechado" : ""}" ${closed ? "disabled" : ""}>
+        <span>${day.weekday}</span>
+        <strong>${day.dayMonth}</strong>
+        ${closed ? '<small>Fechado</small>' : ""}
+      </button>
+    `;
+  }).join("");
 
   const range = document.getElementById("calendarRange");
   if (range && UPCOMING_DAYS.length) {
     range.textContent = `${UPCOMING_DAYS[0].dayMonth} a ${UPCOMING_DAYS.at(-1).dayMonth} · próximos ${CONFIG.BOOKING_WINDOW_DAYS} dias`;
   }
   updateCalendarNav();
+  updateScheduleStickyBar();
 }
 
 function updateCalendarNav() {
@@ -235,12 +242,58 @@ function collectBookingIntake() {
   return { sensitivity, removal, notes };
 }
 
+function getSelectedRemoval() {
+  return document.querySelector('input[name="intakeRemoval"]:checked')?.value || "no";
+}
+
+function getSelectedDuration(proc = state.selectedProc) {
+  return getEffectiveDurationMin(proc, getSelectedRemoval());
+}
+
+function formatTimeFromMinutes(minutes) {
+  const safeMinutes = Math.max(0, Number(minutes) || 0);
+  return `${String(Math.floor(safeMinutes / 60)).padStart(2, "0")}:${String(safeMinutes % 60).padStart(2, "0")}`;
+}
+
+function updateScheduleStickyBar() {
+  const bar = document.getElementById("scheduleStickyBar");
+  const continueButton = document.getElementById("scheduleContinueBtn");
+  if (!bar || !continueButton) return;
+  const day = UPCOMING_DAYS[state.selectedDateIdx];
+  const time = state.selectedTime;
+  const proc = state.selectedProc;
+  const valid = Boolean(proc && day && !day.isSunday && time && state.availabilityStatus === "ready");
+  const procedure = document.getElementById("scheduleStickyProcedure");
+  const date = document.getElementById("scheduleStickyDate");
+  const selectedTime = document.getElementById("scheduleStickyTime");
+  if (procedure) procedure.textContent = proc?.name || "";
+  if (date) date.textContent = day ? `${day.weekday}, ${day.dayMonth}` : "Escolha uma data";
+  if (selectedTime) {
+    if (valid) {
+      const [hour, minute] = time.split(":").map(Number);
+      const end = formatTimeFromMinutes(hour * 60 + minute + getSelectedDuration(proc));
+      selectedTime.textContent = `${time}–${end} · você sai às ${end}`;
+    } else {
+      selectedTime.textContent = day?.isSunday ? "Domingo · fechado" : "Escolha um horário disponível";
+    }
+  }
+  continueButton.disabled = !valid;
+  continueButton.setAttribute("aria-disabled", String(!valid));
+  bar.classList.toggle("has-selection", valid);
+}
+
+function firstBookableDayIndex() {
+  const index = UPCOMING_DAYS.findIndex((day) => !day.isSunday);
+  return index < 0 ? 0 : index;
+}
+
 async function findNextAvailableSlot() {
   const button = document.getElementById("nextAvailableBtn");
   const proc = state.selectedProc;
   if (!button || !proc || button.disabled) return;
 
   const searchId = ++nextAvailableSearchId;
+  const durationMin = getSelectedDuration(proc);
   button.disabled = true;
   button.textContent = "Procurando...";
   setNextAvailableStatus("Consultando a agenda nos próximos 30 dias...");
@@ -248,8 +301,9 @@ async function findNextAvailableSlot() {
   try {
     for (let idx = 0; idx < UPCOMING_DAYS.length; idx += 1) {
       const day = UPCOMING_DAYS[idx];
+      if (day.isSunday) continue;
       const candidateTimes = BASE_SLOTS.filter((time) =>
-        !getSlotUnavailableReason(day.iso, time, proc.durationMin)
+        !getSlotUnavailableReason(day.iso, time, durationMin)
       );
       if (!candidateTimes.length) continue;
 
@@ -257,7 +311,7 @@ async function findNextAvailableSlot() {
       if (searchId !== nextAvailableSearchId || state.selectedProc !== proc) return;
 
       const time = candidateTimes.find((candidate) =>
-        !hasBusyOverlap(day.iso, candidate, proc.durationMin, intervals) &&
+        !hasBusyOverlap(day.iso, candidate, durationMin, intervals) &&
         !state.bookings.some((booking) => booking.dateIso === day.iso && booking.time === candidate)
       );
       if (!time) continue;
@@ -272,6 +326,7 @@ async function findNextAvailableSlot() {
       });
       await renderSlots();
       if (searchId !== nextAvailableSearchId) return;
+      updateScheduleStickyBar();
       setNextAvailableStatus(`Próximo horário disponível: ${day.fullLabel}, às ${time}.`);
       return;
     }
@@ -284,7 +339,7 @@ async function findNextAvailableSlot() {
   } finally {
     if (searchId === nextAvailableSearchId) {
       button.disabled = false;
-      button.textContent = "Próximo horário disponível";
+      button.textContent = "Ver próximo dia com vaga";
     }
   }
 }
@@ -295,7 +350,8 @@ let pendingBookingRequest = null;
 function setAvailabilityStatus(status) {
   state.availabilityStatus = status;
   const submitBtn = document.getElementById("confirmBookingBtn");
-  if (submitBtn) submitBtn.disabled = status !== "ready";
+  if (submitBtn) submitBtn.disabled = status !== "ready" || !state.selectedTime;
+  updateScheduleStickyBar();
 }
 
 function renderAvailabilityError(grid) {
@@ -315,7 +371,21 @@ export async function renderSlots() {
 
   const requestId = ++availabilityRequestId;
   const day = UPCOMING_DAYS[state.selectedDateIdx];
-  const durationMin = state.selectedProc?.durationMin || 90;
+  const durationMin = state.selectedProc ? getSelectedDuration(state.selectedProc) : 90;
+
+  if (!day || day.isSunday) {
+    state.selectedTime = null;
+    setAvailabilityStatus("ready");
+    grid.innerHTML = `
+      <div class="slot-empty slot-empty-closed">
+        <strong>Domingo é dia de descanso.</strong>
+        <p>O estúdio não realiza atendimentos aos domingos. Escolha outro dia para consultar a agenda.</p>
+        <a class="btn btn-secondary slot-whatsapp-link" href="https://wa.me/5521973844875?text=Ol%C3%A1%2C%20Amanda!%20Gostaria%20de%20consultar%20um%20hor%C3%A1rio%20para%20meu%20procedimento." target="_blank" rel="noopener noreferrer">Falar com a Amanda</a>
+      </div>
+    `;
+    updateScheduleStickyBar();
+    return;
+  }
 
   if (!CONFIG.FREEBUSY_API_URL) {
     renderAvailabilityError(grid);
@@ -323,7 +393,7 @@ export async function renderSlots() {
   }
 
   setAvailabilityStatus("loading");
-  grid.innerHTML = '<p class="slot-loading" role="status">Consultando horários disponíveis...</p>';
+  grid.innerHTML = '<div class="slot-loading" role="status"><span class="schedule-skeleton"></span><span class="schedule-skeleton"></span><span class="schedule-skeleton"></span><span class="schedule-skeleton"></span><span class="schedule-skeleton"></span><span class="schedule-skeleton"></span><p>Consultando a agenda da profissional…</p></div>';
 
   let intervals;
   try {
@@ -344,7 +414,8 @@ export async function renderSlots() {
   const reasonLabels = {
     past: "Horário passado",
     lead: "Antecedência mínima",
-    closing: "Ultrapassa o fechamento",
+    closed: "Fechado",
+    closing: "Fora do horário",
     busy: "Indisponível"
   };
   BASE_SLOTS.forEach((time) => {
@@ -378,13 +449,21 @@ export async function renderSlots() {
   }).join("");
 
   if (unavailable.size === BASE_SLOTS.length) {
-    setNextAvailableStatus("Nenhum horário disponível nesta data. Use “Próximo horário disponível” ou escolha outra data nos próximos 30 dias.");
+    grid.insertAdjacentHTML("beforeend", `
+      <div class="slot-empty" role="status">
+        <strong>Não encontramos horários livres neste dia.</strong>
+        <p>Consulte o próximo dia com vaga ou fale diretamente com a Amanda.</p>
+        <a class="btn btn-secondary slot-whatsapp-link" href="https://wa.me/5521973844875?text=Ol%C3%A1%2C%20Amanda!%20Gostaria%20de%20consultar%20um%20hor%C3%A1rio%20para%20meu%20procedimento." target="_blank" rel="noopener noreferrer">Falar com a Amanda</a>
+      </div>
+    `);
+    setNextAvailableStatus("Nenhum horário disponível nesta data.");
   } else if (document.getElementById("nextAvailableStatus")?.textContent.startsWith("Nenhum horário disponível nesta data.")) {
     setNextAvailableStatus("");
   }
 
   setAvailabilityStatus("ready");
   applyTimelineLayout();
+  updateScheduleStickyBar();
 }
 
 function updateFilterButtons(filter) {
@@ -452,11 +531,14 @@ function openDetailsModal(procId) {
   document.getElementById("detailsIndication").textContent = presentation.indication;
   document.getElementById("detailsRetention").textContent = presentation.retention;
   document.getElementById("detailsMaintenance").textContent = presentation.maintenance;
-  document.getElementById("detailsPrice").textContent = discountPercent(proc)
-    ? `${formatBRL(proc.originalPrice)} → ${formatBRL(proc.price)} (-${discountPercent(proc)}%)`
-    : formatBRL(proc.price);
+  const detailsPrice = document.getElementById("detailsPrice");
+  const pct = discountPercent(proc);
+  detailsPrice.innerHTML = pct
+    ? `<s class="details-original-price">${formatBRL(proc.originalPrice)}</s><strong class="details-current-price">${formatBRL(proc.price)}</strong><span class="discount-badge">-${pct}%</span>`
+    : `<strong class="details-current-price">${formatBRL(proc.price)}</strong>`;
   document.getElementById("detailsDuration").textContent = proc.durationLabel;
   document.getElementById("detailsBookBtn").dataset.procId = proc.id;
+  document.getElementById("detailsBookBtn").textContent = "Escolher horário";
   showModal("procedureDetailsModal");
 }
 
@@ -465,12 +547,13 @@ function closeDetailsModal() { closeActiveModal("procedureDetailsModal"); }
 function openBookingModal(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId);
   if (!proc || proc.available === false) return;
+  bookingContactStage = false;
   setBookingReviewStage(false);
   const previousProc = state.selectedProc;
   const changedProcedure = Boolean(previousProc && previousProc.id !== proc.id);
   const hadPreviousTemporalChoice = state.selectedTime !== null || state.selectedDateIdx !== 0;
   state.selectedProc = proc;
-  state.selectedDateIdx = 0;
+  state.selectedDateIdx = firstBookableDayIndex();
   state.selectedTime = null;
   nextAvailableSearchId += 1;
   setNextAvailableStatus("");
@@ -491,11 +574,13 @@ function openBookingModal(procId) {
   document.getElementById("modalProcMeta").textContent = "Duração estimada: " + proc.durationLabel;
   document.getElementById("modalProcPrice").textContent = formatBRL(proc.price);
   renderDates();
+  updateScheduleStickyBar();
   showModal("bookingModal");
   renderSlots();
 }
 
 function closeBookingModal() {
+  bookingContactStage = false;
   nextAvailableSearchId += 1;
   pendingBookingRequest = null;
   closeActiveModal("bookingModal");
@@ -1942,13 +2027,21 @@ function renderLastBooking(booking, gcalUrl, apiResult, options = {}) {
 
 function setBookingReviewStage(isReview) {
   bookingReviewStage = isReview;
-  document.getElementById("bookingDateStep")?.classList.toggle("hidden", isReview);
-  document.getElementById("bookingContactStepTitle")?.classList.toggle("hidden", isReview);
-  document.getElementById("bookingContactFields")?.classList.toggle("hidden", isReview);
+  const showContact = bookingContactStage && !isReview;
+  document.getElementById("bookingDateStep")?.classList.toggle("hidden", isReview || bookingContactStage);
+  document.getElementById("bookingContactStepTitle")?.classList.toggle("hidden", !showContact);
+  document.getElementById("bookingContactFields")?.classList.toggle("hidden", !showContact);
   document.getElementById("bookingReviewPanel")?.classList.toggle("hidden", !isReview);
   document.getElementById("reviewBackBtn")?.classList.toggle("hidden", !isReview);
+  document.getElementById("bookingDateBackBtn")?.classList.toggle("hidden", !showContact);
+  document.getElementById("bookingModalActions")?.classList.toggle("hidden", !showContact && !isReview);
   document.getElementById("bookingModalActions")?.classList.toggle("is-review", isReview);
-  document.getElementById("confirmBookingBtn").textContent = isReview ? "Confirmar agendamento" : "Revisar agendamento";
+  document.getElementById("scheduleStickyBar")?.classList.toggle("hidden", isReview || bookingContactStage);
+  const confirm = document.getElementById("confirmBookingBtn");
+  if (confirm) {
+    confirm.textContent = isReview ? "Confirmar agendamento" : "Revisar agendamento";
+    confirm.disabled = state.availabilityStatus !== "ready" || !state.selectedTime;
+  }
   renderPixOffer(state.selectedProc);
 }
 
@@ -1956,7 +2049,8 @@ function renderBookingReview(booking) {
   const sensitivityLabels = { no: "Não", yes: "Sim" };
   const rows = [
     ["Procedimento", booking.proc.name], ["Data", booking.dayLabel],
-    ["Horário", booking.time], ["Duração", booking.proc.durationLabel],
+    ["Horário", `${booking.time}–${formatTimeFromMinutes(Number(booking.time.slice(0, 2)) * 60 + Number(booking.time.slice(3, 5)) + booking.proc.durationMin)}`],
+    ["Duração", booking.proc.durationLabel],
     ["Valor", formatBRL(booking.proc.price)], ["Endereço", CONFIG.STUDIO_ADDRESS],
     ["Sensibilidade/alergia", sensitivityLabels[booking.intake.sensitivity] || "Não informado"],
     ["Remoção de extensão", booking.intake.removal === "yes" ? "Sim" : "Não"],
@@ -2061,7 +2155,13 @@ async function handleBookingSubmit(event, intent = "salon") {
     pixCredentials = { clientEmail: pixEmail, clientTaxId: pixTaxId };
   }
   if (!bookingReviewStage) {
-    renderBookingReview({ proc: state.selectedProc, dayLabel: day.weekday + ", " + day.dayMonth, time: state.selectedTime, intake });
+    const durationMin = getEffectiveDurationMin(state.selectedProc, intake.removal);
+    const procForBooking = {
+      ...state.selectedProc,
+      durationMin,
+      durationLabel: `${Math.floor(durationMin / 60)}h${String(durationMin % 60).padStart(2, "0")}`,
+    };
+    renderBookingReview({ proc: procForBooking, dayLabel: day.weekday + ", " + day.dayMonth, time: state.selectedTime, intake });
     setBookingReviewStage(true);
     return;
   }
@@ -2083,7 +2183,11 @@ async function handleBookingSubmit(event, intent = "salon") {
   }
   const booking = {
     requestId: pendingBookingRequest.requestId,
-    proc: state.selectedProc,
+    proc: {
+      ...state.selectedProc,
+      durationMin: getEffectiveDurationMin(state.selectedProc, intake.removal),
+      durationLabel: `${Math.floor(getEffectiveDurationMin(state.selectedProc, intake.removal) / 60)}h${String(getEffectiveDurationMin(state.selectedProc, intake.removal) % 60).padStart(2, "0")}`,
+    },
     dateIso: day.iso,
     dayLabel: `${day.weekday}, ${day.dayMonth}`,
     time: state.selectedTime,
@@ -2319,6 +2423,18 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("procedureDetailsModal").addEventListener("click", (event) => {
     if (event.target.id === "procedureDetailsModal") closeDetailsModal();
   });
+  const detailsCard = document.querySelector("#procedureDetailsModal .details-modal-card");
+  let detailsTouchStartY = null;
+  detailsCard?.addEventListener("touchstart", (event) => {
+    detailsTouchStartY = event.touches[0]?.clientY ?? null;
+  }, { passive: true });
+  detailsCard?.addEventListener("touchend", (event) => {
+    const endY = event.changedTouches[0]?.clientY;
+    if (detailsTouchStartY !== null && Number.isFinite(endY) && endY - detailsTouchStartY > 90) {
+      closeDetailsModal();
+    }
+    detailsTouchStartY = null;
+  }, { passive: true });
 
   document.getElementById("headerGoogleBtn").addEventListener("click", () => {
     if (state.googleUser) {
@@ -2333,18 +2449,30 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("dateStrip").addEventListener("click", (event) => {
     const chip = event.target.closest(".date-chip");
-    if (!chip) return;
+    if (!chip || chip.disabled) return;
     state.selectedDateIdx = Number(chip.dataset.dateIdx);
     state.selectedTime = null;
     setNextAvailableStatus("");
     renderDates();
     renderSlots();
+    updateScheduleStickyBar();
   });
 
   document.getElementById("calendarPrevBtn")?.addEventListener("click", () => scrollCalendar(-1));
   document.getElementById("calendarNextBtn")?.addEventListener("click", () => scrollCalendar(1));
   document.getElementById("dateStrip")?.addEventListener("scroll", updateCalendarNav, { passive: true });
   document.getElementById("nextAvailableBtn")?.addEventListener("click", findNextAvailableSlot);
+  document.getElementById("scheduleContinueBtn")?.addEventListener("click", () => {
+    if (!state.selectedTime || state.availabilityStatus !== "ready") return;
+    bookingContactStage = true;
+    setBookingReviewStage(false);
+    document.getElementById("clientName")?.focus();
+  });
+  document.getElementById("bookingDateBackBtn")?.addEventListener("click", () => {
+    bookingContactStage = false;
+    setBookingReviewStage(false);
+    updateScheduleStickyBar();
+  });
 
   document.getElementById("slotGrid").addEventListener("click", (event) => {
     if (event.target.closest('[data-action="retry-availability"]')) {
@@ -2356,6 +2484,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!slot || slot.disabled || state.availabilityStatus !== "ready") return;
 
     state.selectedTime = slot.dataset.time;
+    const confirm = document.getElementById("confirmBookingBtn");
+    if (confirm) confirm.disabled = false;
     document.querySelectorAll("#slotGrid .timeline-row").forEach((row) => {
       row.classList.toggle("is-active", row.querySelector(".slot-btn") === slot);
     });
@@ -2367,6 +2497,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const badge = button.querySelector(".timeline-slot-badge");
       if (badge && !button.disabled) badge.textContent = isSelected ? "Selecionado" : "Selecionar";
     });
+    updateScheduleStickyBar();
   });
 
   ["clientName", "clientPhone"].forEach((fieldName) => {
@@ -2397,6 +2528,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
       }
       await renderSlots();
+      updateScheduleStickyBar();
     });
   });
 

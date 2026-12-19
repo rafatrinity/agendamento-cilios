@@ -62,8 +62,18 @@ function homologationMercadoPagoBlocked(env = process.env) {
 }
 const STUDIO_ADDRESS = process.env.STUDIO_ADDRESS || "RG Mall - Engenho do Mato, Região Oceânica, Niterói - RJ";
 const TIME_ZONE = "America/Sao_Paulo";
-const OPEN_MINUTES = 9 * 60;  // 09:00
-const CLOSE_MINUTES = 19 * 60; // 19:00
+const OPEN_MINUTES = 8 * 60; // 08:00
+const LAST_START_MINUTES = 18 * 60; // 18:00
+const CLOSE_MINUTES = 21 * 60; // 21:00, limite de término
+const ALLOWED_START_TIMES = new Set(["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"]);
+
+function isRemovalOnlyProcedure(proc) {
+  return /remo[cç][aã]o/i.test(`${proc?.id || ""} ${proc?.name || ""}`);
+}
+
+function getEffectiveDurationMin(proc, intakeRemoval) {
+  return Number(proc.durationMin) + (intakeRemoval === "yes" && !isRemovalOnlyProcedure(proc) ? 30 : 0);
+}
 
 function nonNegativeIntegerEnv(name, fallback) {
   const value = Number(process.env[name]);
@@ -397,6 +407,10 @@ function validateAndResolveBooking(data, nowMs = Date.now(), catalog = PROCEDURE
     return { ok: false, status: 400, error: "Procedimento indisponível no momento." };
   }
 
+  const intakeRemoval = ["yes", "no"].includes(String(data.intakeRemoval || ""))
+    ? String(data.intakeRemoval)
+    : "no";
+
   const dateIso = typeof data.dateIso === "string" ? data.dateIso.trim() : "";
   const parsedDate = parseValidDateIso(dateIso);
   if (!parsedDate) {
@@ -421,18 +435,21 @@ function validateAndResolveBooking(data, nowMs = Date.now(), catalog = PROCEDURE
   }
   const [hour, minute] = time.split(":").map(Number);
   const startMinutes = hour * 60 + minute;
-  const endMinutes = startMinutes + proc.durationMin;
-  if (startMinutes < OPEN_MINUTES || endMinutes > CLOSE_MINUTES) {
+  const durationMin = getEffectiveDurationMin(proc, intakeRemoval);
+  const endMinutes = startMinutes + durationMin;
+  if (!ALLOWED_START_TIMES.has(time)
+    || startMinutes < OPEN_MINUTES
+    || startMinutes > LAST_START_MINUTES
+    || endMinutes > CLOSE_MINUTES) {
     return {
       ok: false,
       status: 400,
-      error: "Horário fora do expediente (09:00 às 19:00) ou procedimento ultrapassa o fechamento.",
+      error: "Horário indisponível. Escolha um início entre 08:00 e 18:00 nos horários oferecidos; o atendimento deve terminar até 21:00.",
     };
   }
 
-
   const start = new Date(`${dateIso}T${time}:00-03:00`);
-  const end = new Date(start.getTime() + proc.durationMin * 60000);
+  const end = new Date(start.getTime() + durationMin * 60000);
   if (!Number.isFinite(start.getTime()) || start.getTime() <= nowMs) {
     return { ok: false, status: 400, error: "Não é possível agendar em data ou horário que já passou." };
   }
@@ -465,9 +482,6 @@ function validateAndResolveBooking(data, nowMs = Date.now(), catalog = PROCEDURE
   const intakeSensitivity = ["yes", "no"].includes(String(data.intakeSensitivity || ""))
     ? String(data.intakeSensitivity)
     : "";
-  const intakeRemoval = ["yes", "no"].includes(String(data.intakeRemoval || ""))
-    ? String(data.intakeRemoval)
-    : "no";
   const intakeNotes = String(data.intakeNotes || "").trim().slice(0, 300);
   const paymentIntent = ["mercadopago_pix_advance", "mercadopago_card_advance", "mercadopago_google_pay_advance", "salon"].includes(String(data.paymentIntent || ""))
     ? String(data.paymentIntent)
@@ -497,7 +511,7 @@ function validateAndResolveBooking(data, nowMs = Date.now(), catalog = PROCEDURE
     booking: {
       procId: proc.id,
       procName: proc.name,
-      durationMin: proc.durationMin,
+      durationMin,
       price: proc.price,
       priceFormatted: formatBRL(proc.price),
       dateIso,
