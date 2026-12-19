@@ -335,3 +335,18 @@ export function applyRemoteCatalog(remoteProcedures, nowMs = Date.now()) {
   }
   return changed;
 }
+
+
+export function getRemovalAddon(proc, intakeRemoval = "no", procedures = PROCEDURES) {
+  const identity = `${proc?.id || ""} ${proc?.name || ""}`;
+  if (intakeRemoval !== "yes" || /remo[cç][aã]o/i.test(identity)) return { price: 0, durationMin: 0 };
+  const removal = procedures.find((item) => item.id === "remocao");
+  return {
+    price: Number(removal?.price) > 0 ? Number(removal.price) : 30,
+    durationMin: Number(removal?.durationMin) > 0 ? Number(removal.durationMin) : 30
+  };
+}
+
+export function getEffectivePrice(proc, intakeRemoval = "no", procedures = PROCEDURES) {
+  return Number(proc?.price || 0) + getRemovalAddon(proc, intakeRemoval, procedures).price;
+}

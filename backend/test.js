@@ -70,6 +70,9 @@ test("duração efetiva aceita Russo às 18h até 21h e não duplica remoção a
   }, FIXED_NOW);
   assert.equal(russian.ok, true);
   assert.equal(russian.booking.durationMin, 180);
+  assert.equal(russian.booking.basePrice, 180);
+  assert.equal(russian.booking.removalAddonPrice, 30);
+  assert.equal(russian.booking.price, 210);
   assert.equal(russian.booking.end.toISOString(), "2026-12-12T00:00:00.000Z");
 
   const catalog = {
@@ -89,6 +92,9 @@ test("duração efetiva aceita Russo às 18h até 21h e não duplica remoção a
   }, FIXED_NOW, catalog);
   assert.equal(removalOnly.ok, true);
   assert.equal(removalOnly.booking.durationMin, 45);
+  assert.equal(removalOnly.booking.price, 50);
+  assert.equal(removalOnly.booking.removalAddonPrice, 0);
+  assert.equal(removalOnly.booking.intakeRemoval, "no");
 });
 
 test("backend aceita somente os seis horários de início publicados", () => {
@@ -1602,6 +1608,23 @@ test("catálogo dinâmico: seed automático quando a coleção está vazia", asy
   assert.equal(docs.size, STATIC_CATALOG.length);
   assert.equal(procedures.find((p) => p.id === "volume-brasileiro").price, 130);
   assert.equal(procedures.find((p) => p.id === "fio-a-fio").available, false);
+});
+
+test("catálogo dinâmico: migra sortOrder antigo sem tocar preço/disponibilidade", async () => {
+  const oldOrder = { "volume-brasileiro": 1, "volume-russo": 2, "fio-a-fio": 3, "volume-egipcio": 4, "manutencao-brasileiro": 5, "manutencao-russo": 6, "manutencao-fio-a-fio": 7, "manutencao-egipcio": 8 };
+  const docs = new Map(Object.entries(oldOrder).map(([id, sortOrder]) => [id, { id, sortOrder, price: id === "fio-a-fio" ? 151 : undefined, available: id === "fio-a-fio" ? false : undefined }]));
+  const updates = [];
+  const store = {
+    async list() { return [...docs.values()]; },
+    async create(proc) { if (!docs.has(proc.id)) docs.set(proc.id, { ...proc }); return true; },
+    async update(id, patch) { updates.push([id, patch]); Object.assign(docs.get(id), patch); return true; },
+  };
+  const service = createCatalogService({ store, nowFn: () => FIXED_NOW });
+  const { procedures } = await service.getCatalog();
+  assert.deepEqual(procedures.map((p) => p.id), STATIC_CATALOG.map((p) => p.id));
+  assert.equal(docs.get("fio-a-fio").price, 151);
+  assert.equal(docs.get("fio-a-fio").available, false);
+  assert.ok(updates.every(([, patch]) => Object.keys(patch).join() === "sortOrder"));
 });
 
 test("catálogo dinâmico: preço alterado no Firestore reflete sem deploy, com cache curto", async () => {

@@ -1,4 +1,4 @@
-import { CONFIG, PROCEDURES, BASE_SLOTS, UPCOMING_DAYS, formatBRL, getSlotUnavailableReason, getEffectiveDurationMin, applyRemoteCatalog } from "./data.js";
+import { CONFIG, PROCEDURES, BASE_SLOTS, UPCOMING_DAYS, formatBRL, getSlotUnavailableReason, getEffectiveDurationMin, getEffectivePrice, getRemovalAddon, applyRemoteCatalog } from "./data.js";
 import { state } from "./state.js";
 import { showToast, maskPhone } from "./ui.js";
 import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, createCardOrder, fetchCardOrderStatus, createGooglePayOrder, fetchGooglePayOrderStatus, fetchCatalog } from "./api.js";
@@ -228,7 +228,7 @@ function updateCatalogTabs() {
   if (note) note.classList.toggle("hidden", !isManutencao);
 }
 
-function renderCatalog() {
+function renderCatalog({ focusProcId = null } = {}) {
   const grid = document.getElementById("procedureGrid");
   if (!grid) return;
 
@@ -277,6 +277,9 @@ function renderCatalog() {
   }).join("");
 
   updateCatalogBottomBar();
+  if (focusProcId) {
+    document.querySelector(`.select-trigger[data-proc-id="${CSS.escape(focusProcId)}"]`)?.focus();
+  }
 }
 
 function renderDates() {
@@ -718,7 +721,12 @@ function openBookingModal(procId) {
   }
   document.getElementById("modalTitle").textContent = proc.name;
   document.getElementById("modalThumb").src = proc.image;
-  document.getElementById("modalThumbWebp").srcset = proc.image.replace(/\.jpg$/i, "-400.webp");
+  document.getElementById("modalThumbWebp").srcset = proc.image.startsWith("data:") ? "" : proc.image.replace(/\.jpg$/i, "-400.webp");
+  const removalOnly = proc.id === "remocao";
+  document.querySelectorAll('input[name="intakeRemoval"]').forEach((radio) => {
+    radio.disabled = removalOnly;
+    radio.checked = removalOnly ? radio.value === "no" : radio.checked;
+  });
   document.getElementById("modalThumb").alt = proc.name;
   document.getElementById("modalProcName").textContent = proc.name;
   document.getElementById("modalProcMeta").textContent = "Duração estimada: " + proc.durationLabel;
@@ -2085,24 +2093,25 @@ function renderPixOffer(proc) {
   confirmBtn?.classList.toggle("btn-secondary", offerVisible);
   confirmBtn?.classList.toggle("btn-primary", !offerVisible);
   if (!pixEnabled && !cardEnabled && !googlePayEnabled) return;
-  const discounted = discountedAmountCents(proc.price) / 100;
-  const savings = proc.price - discounted;
+  const effectivePrice = getEffectivePrice(proc, getSelectedRemoval());
+  const discounted = discountedAmountCents(effectivePrice) / 100;
+  const savings = effectivePrice - discounted;
   document.getElementById("pixOfferTitle").textContent =
     `Pague antecipado no Pix e economize ${formatBRL(savings)}`;
   document.getElementById("pixOfferText").textContent =
-    `De ${formatBRL(proc.price)} por ${formatBRL(discounted)} pagando agora. ` +
-    `Prefere pagar no salão? Conclua o agendamento e pague ${formatBRL(proc.price)} no atendimento.`;
+    `De ${formatBRL(effectivePrice)} por ${formatBRL(discounted)} pagando agora. ` +
+    `Prefere pagar no salão? Conclua o agendamento e pague ${formatBRL(effectivePrice)} no atendimento.`;
   payBtn.textContent = `Pagar antecipado com Pix · ${formatBRL(discounted)}`;
   // Cartão é preço cheio; desconto de 5% só no Pix.
-  if (cardBtn) cardBtn.textContent = `Pagar antecipado no cartão · ${formatBRL(proc.price)}`;
+  if (cardBtn) cardBtn.textContent = `Pagar antecipado no cartão · ${formatBRL(effectivePrice)}`;
   const badge = card?.querySelector(".pix-offer-badge");
   if (badge) badge.textContent = pixEnabled ? "5% de desconto no Pix" : "Pagamento antecipado";
-  if (googlePayBtn) googlePayBtn.textContent = `Pagar antecipado com Google Pay · ${formatBRL(proc.price)}`;
+  if (googlePayBtn) googlePayBtn.textContent = `Pagar antecipado com Google Pay · ${formatBRL(effectivePrice)}`;
   if (!pixEnabled && cardEnabled) {
     document.getElementById("pixOfferTitle").textContent =
       "Pague antecipado no cartão";
     document.getElementById("pixOfferText").textContent =
-      `Valor cheio de ${formatBRL(proc.price)} no crédito ou débito, à vista. ` +
+      `Valor cheio de ${formatBRL(effectivePrice)} no crédito ou débito, à vista. ` +
       "Prefere pagar no salão? Conclua o agendamento e pague no atendimento.";
   }
   if (bookingReviewStage) confirmBtn.textContent = "Concluir agendamento";
@@ -2201,6 +2210,7 @@ function renderBookingReview(booking) {
     ["Procedimento", booking.proc.name], ["Data", booking.dayLabel],
     ["Horário", `${booking.time}–${formatTimeFromMinutes(Number(booking.time.slice(0, 2)) * 60 + Number(booking.time.slice(3, 5)) + booking.proc.durationMin)}`],
     ["Duração", booking.proc.durationLabel],
+    ...(booking.proc.removalAddonPrice ? [["Remoção", `+ ${formatBRL(booking.proc.removalAddonPrice)}`]] : []),
     ["Valor", formatBRL(booking.proc.price)], ["Endereço", CONFIG.STUDIO_ADDRESS],
     ["Sensibilidade/alergia", sensitivityLabels[booking.intake.sensitivity] || "Não informado"],
     ["Remoção de extensão", booking.intake.removal === "yes" ? "Sim" : "Não"],
@@ -2308,6 +2318,9 @@ async function handleBookingSubmit(event, intent = "salon") {
     const durationMin = getEffectiveDurationMin(state.selectedProc, intake.removal);
     const procForBooking = {
       ...state.selectedProc,
+      basePrice: state.selectedProc.price,
+      removalAddonPrice: getRemovalAddon(state.selectedProc, intake.removal).price,
+      price: getEffectivePrice(state.selectedProc, intake.removal),
       durationMin,
       durationLabel: `${Math.floor(durationMin / 60)}h${String(durationMin % 60).padStart(2, "0")}`,
     };
@@ -2335,6 +2348,9 @@ async function handleBookingSubmit(event, intent = "salon") {
     requestId: pendingBookingRequest.requestId,
     proc: {
       ...state.selectedProc,
+      basePrice: state.selectedProc.price,
+      removalAddonPrice: getRemovalAddon(state.selectedProc, intake.removal).price,
+      price: getEffectivePrice(state.selectedProc, intake.removal),
       durationMin: getEffectiveDurationMin(state.selectedProc, intake.removal),
       durationLabel: `${Math.floor(getEffectiveDurationMin(state.selectedProc, intake.removal) / 60)}h${String(getEffectiveDurationMin(state.selectedProc, intake.removal) % 60).padStart(2, "0")}`,
     },
@@ -2561,7 +2577,7 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     catalogSelectedId = proc.id;
-    renderCatalog();
+    renderCatalog({ focusProcId: proc.id });
   };
 
   document.getElementById("procedureGrid").addEventListener("click", (event) => {
@@ -2586,7 +2602,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const selectButton = event.target.closest(".select-trigger");
     if (selectButton) {
       catalogSelectedId = selectButton.dataset.procId;
-      renderCatalog();
+      renderCatalog({ focusProcId: catalogSelectedId });
       return;
     }
 
@@ -2628,7 +2644,7 @@ document.addEventListener("DOMContentLoaded", () => {
     closeWaitlistSheet();
     catalogTab = "colocacao";
     renderCatalog();
-    document.getElementById("catalogo")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById("catalogo")?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
   });
 
   document.getElementById("detailsBookBtn").addEventListener("click", (event) => {

@@ -763,7 +763,7 @@ test("Google Pay Mercado Pago: SDK exibe botão, preço cheio, sem dado bruto", 
   assert.match(mainSource, /GOOGLE_PAY_MERCHANT_ID/);
   assert.match(mainSource, /bricksBuilder\.create\("googlePay", "googlePayContainer"/);
   assert.match(mainSource, /mercadopago_google_pay_advance/);
-  assert.match(mainSource, /Pagar antecipado com Google Pay · \$\{formatBRL\(proc\.price\)\}/);
+  assert.match(mainSource, /Pagar antecipado com Google Pay · \$\{formatBRL\(effectivePrice\)\}/);
   assert.doesNotMatch(mainSource, /Google Pay com desconto|Google Pay confirmado com desconto/);
   assert.doesNotMatch(mainSource, /cardNumber|securityCode|expirationDate/);
  });

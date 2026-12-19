@@ -127,6 +127,20 @@ function createCatalogService(options = {}) {
       await seedPromise;
       docs = await store.list();
     }
+    // Migração idempotente da ordem anterior à Remoção: só desloca
+    // sortOrder conhecidos (3..8), sem tocar preço/duração/disponibilidade.
+    const oldOrder = { "fio-a-fio": 3, "volume-egipcio": 4, "manutencao-brasileiro": 5, "manutencao-russo": 6, "manutencao-fio-a-fio": 7, "manutencao-egipcio": 8 };
+    const docsById = new Map(docs.map((doc) => [String((doc && doc.id) || ""), doc]));
+    const hasOldOrder = Object.entries(oldOrder).every(([id, order]) => Number(docsById.get(id)?.sortOrder) === order);
+    if (hasOldOrder && store && typeof store.update === "function") {
+      for (const proc of STATIC_CATALOG) {
+        const doc = docsById.get(proc.id);
+        if (doc && Number(doc.sortOrder) !== proc.sortOrder) {
+          await store.update(proc.id, { sortOrder: proc.sortOrder });
+          doc.sortOrder = proc.sortOrder;
+        }
+      }
+    }
     const byId = new Map();
     for (const doc of docs) {
       const normalized = normalizeProcedure(doc);
