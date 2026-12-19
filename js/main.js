@@ -3584,12 +3584,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("bookingForm").addEventListener("submit", (event) => {
-    const fromPixField = ["pixOfferEmail", "pixOfferTaxId"].includes(document.activeElement?.id);
-    const advanceMethod = isPixEnabled() ? "pix"
-      : "salon";
-    const resolvedMethod = bookingReviewStage && !fromPixField
-      ? selectedPaymentMethod
-      : (fromPixField && bookingReviewStage ? advanceMethod : "salon");
+    const resolvedMethod = bookingReviewStage ? selectedPaymentMethod : "salon";
     handleBookingSubmit(event, resolvedMethod);
   });
   document.getElementById("payAdvanceBtn")?.addEventListener("click", (event) => handleBookingSubmit(event, "pix"));
