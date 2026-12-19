@@ -3035,7 +3035,6 @@ const MP_PAYLOAD = {
   procId: "volume-brasileiro",
   clientName: "Maria Silva",
   clientEmail: "maria.teste@example.com",
-  clientTaxId: "529.982.247-25",
   amountCents: 1, // ignorado: valor vem do catálogo/snapshot do servidor
 };
 
