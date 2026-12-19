@@ -84,6 +84,27 @@ const STUDIO_WHATSAPP_NUMBER = "5521973844875";
 let recommendedProcedureId = null;
 let bookingReviewStage = false;
 let bookingContactStage = false;
+let bookingCareStage = false;
+let selectedPaymentMethod = "salon";
+let lastReviewBooking = null;
+
+function getClientBookingSection() {
+  return document.getElementById("seuAgendamento") || document.getElementById("meusAgendamentos");
+}
+
+function isRemovalOnlyProc(proc = state.selectedProc) {
+  const identity = `${proc?.id || ""} ${proc?.name || ""}`;
+  return /remo[cç][aã]o/i.test(identity);
+}
+
+function getPaymentMethodAmount(effectivePrice, method = selectedPaymentMethod) {
+  const base = Number(effectivePrice) || 0;
+  return method === "pix" ? discountedAmountCents(base) / 100 : base;
+}
+
+function getDefaultPaymentMethod() {
+  return isPixEnabled() ? "pix" : "salon";
+}
 let catalogTab = "colocacao";
 let catalogSelectedId = null;
 let waitlistProcId = null;
@@ -699,15 +720,66 @@ function closeDetailsModal() { closeActiveModal("procedureDetailsModal"); }
 
 function updateRemovalHelp(proc = state.selectedProc) {
   const help = document.getElementById("intakeRemovalHelp");
-  if (!help || !proc) return;
+  const priceBadge = document.getElementById("intakeRemovalAddonPrice");
+  const checkbox = document.getElementById("intakeRemovalCheckbox");
+  if (!proc) return;
+  const removalOnly = isRemovalOnlyProc(proc);
   const addon = getRemovalAddon(proc, "yes");
-  help.textContent = `Marcar “Sim” adiciona ${addon.durationMin} min e ${formatBRL(addon.price)} ao atendimento, exceto quando o procedimento já for só remoção. O valor adicional aparece no resumo antes de confirmar.`;
+  if (checkbox) {
+    checkbox.disabled = removalOnly;
+    if (removalOnly) checkbox.checked = false;
+  }
+  if (priceBadge) {
+    priceBadge.textContent = removalOnly ? "Já incluída" : `+${formatBRL(addon.price)}`;
+  }
+  if (help) {
+    help.textContent = removalOnly
+      ? "A remoção já está incluída no procedimento selecionado."
+      : `Adiciona ${addon.durationMin} min e ${formatBRL(addon.price)} ao resumo antes de confirmar.`;
+  }
+}
+
+function syncModalHeaderSummary(proc = state.selectedProc) {
+  if (!proc) return;
+  const removal = getSelectedRemoval();
+  const effectivePrice = getEffectivePrice(proc, removal);
+  const durationMin = getEffectiveDurationMin(proc, removal);
+  const durationLabel = `${Math.floor(durationMin / 60)}h${String(durationMin % 60).padStart(2, "0")}`;
+  const metaEl = document.getElementById("modalProcMeta");
+  const priceEl = document.getElementById("modalProcPrice");
+  if (metaEl) metaEl.textContent = `Duração estimada: ${durationLabel}`;
+  if (priceEl) priceEl.textContent = formatBRL(effectivePrice);
+}
+
+function syncBookingStepProgress() {
+  const list = document.getElementById("bookingStepProgress");
+  if (!list) return;
+  const activeStep = bookingReviewStage
+    ? "review"
+    : bookingContactStage
+      ? "contact"
+      : bookingCareStage
+        ? "care"
+        : "date";
+  const order = ["date", "care", "contact", "review"];
+  const activeIdx = order.indexOf(activeStep);
+  list.querySelectorAll("li[data-booking-step]").forEach((item) => {
+    const idx = order.indexOf(item.dataset.bookingStep);
+    item.classList.toggle("is-active", idx === activeIdx);
+    item.classList.toggle("is-done", idx < activeIdx);
+    if (idx === activeIdx) item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
+  });
 }
 
 function openBookingModal(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId);
   if (!proc || proc.available === false) return;
+  bookingCareStage = false;
   bookingContactStage = false;
+  selectedPaymentMethod = getDefaultPaymentMethod();
+  lastReviewBooking = null;
+  document.getElementById("careRemovalConflictNotice")?.classList.add("hidden");
   setBookingReviewStage(false);
   const previousProc = state.selectedProc;
   const changedProcedure = Boolean(previousProc && previousProc.id !== proc.id);
@@ -729,16 +801,15 @@ function openBookingModal(procId) {
   document.getElementById("modalTitle").textContent = proc.name;
   document.getElementById("modalThumb").src = proc.image;
   document.getElementById("modalThumbWebp").srcset = proc.image.startsWith("data:") ? "" : proc.image.replace(/\.jpg$/i, "-400.webp");
-  const removalOnly = proc.id === "remocao";
-  updateRemovalHelp(proc);
-  document.querySelectorAll('input[name="intakeRemoval"]').forEach((radio) => {
-    radio.disabled = removalOnly;
-    radio.checked = removalOnly ? radio.value === "no" : radio.checked;
+  const removalOnly = isRemovalOnlyProc(proc);
+  document.querySelectorAll('input[name="intakeRemoval"]').forEach((input) => {
+    input.disabled = removalOnly;
+    if (removalOnly) input.checked = input.type === "radio" ? input.value === "no" : false;
   });
+  updateRemovalHelp(proc);
   document.getElementById("modalThumb").alt = proc.name;
   document.getElementById("modalProcName").textContent = proc.name;
-  document.getElementById("modalProcMeta").textContent = "Duração estimada: " + proc.durationLabel;
-  document.getElementById("modalProcPrice").textContent = formatBRL(proc.price);
+  syncModalHeaderSummary(proc);
   renderDates();
   updateScheduleStickyBar();
   showModal("bookingModal");
@@ -746,6 +817,7 @@ function openBookingModal(procId) {
 }
 
 function closeBookingModal() {
+  bookingCareStage = false;
   bookingContactStage = false;
   nextAvailableSearchId += 1;
   pendingBookingRequest = null;
@@ -1157,7 +1229,7 @@ function restorePixPaymentSection() {
   if (!isPixEnabled()) return;
   const saved = loadPixSession();
   if (!saved) return;
-  const sectionEl = document.getElementById("meusAgendamentos");
+  const sectionEl = getClientBookingSection();
   const card = document.getElementById("lastBookingCard");
   if (!sectionEl || !card || card.querySelector(".pix-payment")) return;
   sectionEl.classList.remove("hidden");
@@ -2071,7 +2143,7 @@ function restoreCardPaymentSection() {
   if (!isCardEnabled() || loadPixSession()) return;
   const saved = loadCardSession();
   if (!saved) return;
-  const sectionEl = document.getElementById("meusAgendamentos");
+  const sectionEl = getClientBookingSection();
   const card = document.getElementById("lastBookingCard");
   if (!sectionEl || !card || card.querySelector(".card-payment")) return;
   sectionEl.classList.remove("hidden");
@@ -2534,7 +2606,7 @@ function restoreGooglePayPaymentSection() {
   if (!isGooglePayEnabled() || loadPixSession() || loadCardSession()) return;
   const saved = loadGooglePaySession();
   if (!saved) return;
-  const sectionEl = document.getElementById("meusAgendamentos");
+  const sectionEl = getClientBookingSection();
   const card = document.getElementById("lastBookingCard");
   if (!sectionEl || !card || card.querySelector(".google-pay-payment")) return;
   sectionEl.classList.remove("hidden");
@@ -2653,8 +2725,114 @@ function renderPixOffer(proc) {
   if (bookingReviewStage) confirmBtn.textContent = "Concluir agendamento";
 }
 
+function updateBookingPaymentUI() {
+  const proc = state.selectedProc;
+  const pixEnabled = Boolean(isPixEnabled() && proc);
+  const cardEnabled = Boolean(isCardEnabled() && proc);
+  const googlePayEnabled = Boolean(isGooglePayEnabled() && proc);
+
+  const methodAvailability = {
+    pix: pixEnabled,
+    card: cardEnabled,
+    google_pay: googlePayEnabled,
+    salon: true,
+  };
+
+  if (!methodAvailability[selectedPaymentMethod]) {
+    selectedPaymentMethod = pixEnabled ? "pix" : "salon";
+  }
+
+  const rowMap = [
+    ["pix", "paymentOptionPix", "payMethodPix", "payMethodPixPrice"],
+    ["card", "paymentOptionCard", "payMethodCard", "payMethodCardPrice"],
+    ["google_pay", "paymentOptionGooglePay", "payMethodGooglePay", "payMethodGooglePayPrice"],
+    ["salon", "paymentOptionSalon", "payMethodSalon", "payMethodSalonPrice"],
+  ];
+
+  const effectivePrice = proc ? getEffectivePrice(proc, getSelectedRemoval()) : 0;
+  const pixTotal = discountedAmountCents(effectivePrice) / 100;
+
+  rowMap.forEach(([method, optionId, radioId, priceId]) => {
+    const option = document.getElementById(optionId);
+    const radio = document.getElementById(radioId);
+    const priceEl = document.getElementById(priceId);
+    const enabled = methodAvailability[method];
+    option?.classList.toggle("hidden", !enabled);
+    option?.classList.toggle("is-selected", enabled && selectedPaymentMethod === method);
+    if (radio) {
+      radio.disabled = !enabled;
+      radio.checked = enabled && selectedPaymentMethod === method;
+    }
+    if (priceEl && proc) {
+      priceEl.textContent = formatBRL(method === "pix" ? pixTotal : effectivePrice);
+    }
+  });
+
+  const advanceSelected = selectedPaymentMethod === "pix"
+    || selectedPaymentMethod === "card"
+    || selectedPaymentMethod === "google_pay";
+  const pixCard = document.getElementById("pixOfferCard");
+  if (pixCard) {
+    pixCard.classList.toggle("hidden", !(bookingReviewStage && advanceSelected));
+  }
+
+  // No fluxo V1 com seleção por radio, o botão de confirmar dispara o método escolhido.
+  // Mantemos #payAdvanceBtn/#payCardBtn/#payGooglePayBtn preservados no DOM para #119/PR #126.
+  const payBtn = document.getElementById("payAdvanceBtn");
+  const cardBtn = document.getElementById("payCardBtn");
+  const googlePayBtn = document.getElementById("payGooglePayBtn");
+  if (bookingReviewStage) {
+    payBtn?.classList.add("hidden");
+    cardBtn?.classList.add("hidden");
+    googlePayBtn?.classList.add("hidden");
+  }
+
+  const footerTotal = document.getElementById("bookingFooterTotal");
+  const footerLabel = document.getElementById("bookingFooterTotalLabel");
+  const footerHint = document.getElementById("bookingFooterTotalHint");
+  const footerValue = document.getElementById("bookingFooterTotalValue");
+  const totalAmount = getPaymentMethodAmount(effectivePrice, selectedPaymentMethod);
+
+  if (footerTotal) footerTotal.classList.toggle("hidden", !bookingReviewStage);
+  if (footerLabel) {
+    const labels = {
+      pix: "Total no Pix (−5%)",
+      card: "Total no cartão",
+      google_pay: "Total no Google Pay",
+      salon: "Total no estúdio",
+    };
+    footerLabel.textContent = labels[selectedPaymentMethod] || "Total";
+  }
+  if (footerHint) {
+    footerHint.textContent = selectedPaymentMethod === "pix"
+      ? `Economia de ${formatBRL(effectivePrice - pixTotal)}`
+      : "Valor cheio";
+  }
+  if (footerValue && proc) {
+    footerValue.textContent = formatBRL(totalAmount);
+  }
+
+  const reviewTotal = document.getElementById("bookingReviewTotalValue");
+  if (reviewTotal && proc) {
+    reviewTotal.textContent = formatBRL(totalAmount);
+  }
+
+  const confirmBtn = document.getElementById("confirmBookingBtn");
+  if (confirmBtn && bookingReviewStage) {
+    const ctaLabels = {
+      pix: `Confirmar com Pix · ${formatBRL(totalAmount)}`,
+      card: `Confirmar no cartão · ${formatBRL(totalAmount)}`,
+      google_pay: `Confirmar com Google Pay · ${formatBRL(totalAmount)}`,
+      salon: `Confirmar no estúdio · ${formatBRL(totalAmount)}`,
+    };
+    confirmBtn.textContent = ctaLabels[selectedPaymentMethod] || "Confirmar agendamento";
+    confirmBtn.classList.remove("btn-secondary");
+    confirmBtn.classList.add("btn-primary");
+  }
+}
+
 function renderLastBooking(booking, gcalUrl, apiResult, options = {}) {
-  const section = document.getElementById("meusAgendamentos");
+  const section = getClientBookingSection();
   const card = document.getElementById("lastBookingCard");
 
   const notifications = Array.isArray(apiResult?.notifications) ? apiResult.notifications : [];
@@ -2663,6 +2841,7 @@ function renderLastBooking(booking, gcalUrl, apiResult, options = {}) {
     ? "A profissional foi avisada e entrará em contato pelo WhatsApp para confirmar."
     : "Seu horário está reservado. A profissional entrará em contato pelo WhatsApp para confirmar.";
 
+  if (!section || !card) return;
   section.classList.remove("hidden");
   card.innerHTML = `
     <div class="confirmed-top">
@@ -2722,8 +2901,11 @@ function renderLastBooking(booking, gcalUrl, apiResult, options = {}) {
 
 function setBookingReviewStage(isReview) {
   bookingReviewStage = isReview;
+  const showCare = bookingCareStage && !bookingContactStage && !isReview;
   const showContact = bookingContactStage && !isReview;
-  document.getElementById("bookingDateStep")?.classList.toggle("hidden", isReview || bookingContactStage);
+  const showDate = !showCare && !showContact && !isReview;
+  document.getElementById("bookingDateStep")?.classList.toggle("hidden", !showDate);
+  document.getElementById("bookingCareStep")?.classList.toggle("hidden", !showCare);
   document.getElementById("bookingContactStepTitle")?.classList.toggle("hidden", !showContact);
   document.getElementById("bookingContactFields")?.classList.toggle("hidden", !showContact);
   document.getElementById("bookingReviewPanel")?.classList.toggle("hidden", !isReview);
@@ -2731,34 +2913,57 @@ function setBookingReviewStage(isReview) {
   document.getElementById("bookingDateBackBtn")?.classList.toggle("hidden", !showContact);
   document.getElementById("bookingModalActions")?.classList.toggle("hidden", !showContact && !isReview);
   document.getElementById("bookingModalActions")?.classList.toggle("is-review", isReview);
-  document.getElementById("scheduleStickyBar")?.classList.toggle("hidden", isReview || bookingContactStage);
+  document.getElementById("scheduleStickyBar")?.classList.toggle("hidden", !showDate);
   const confirm = document.getElementById("confirmBookingBtn");
   if (confirm) {
     confirm.textContent = isReview ? "Confirmar agendamento" : "Revisar agendamento";
     confirm.disabled = state.availabilityStatus !== "ready" || !state.selectedTime;
   }
   renderPixOffer(state.selectedProc);
+  updateBookingPaymentUI();
+  syncBookingStepProgress();
 }
 
 function renderBookingReview(booking) {
+  lastReviewBooking = booking;
   const sensitivityLabels = { no: "Não", yes: "Sim" };
+  const basePrice = booking.proc.basePrice ?? booking.proc.price;
+  const endTime = formatTimeFromMinutes(
+    Number(booking.time.slice(0, 2)) * 60 + Number(booking.time.slice(3, 5)) + booking.proc.durationMin
+  );
   const rows = [
-    ["Procedimento", booking.proc.name], ["Data", booking.dayLabel],
-    ["Horário", `${booking.time}–${formatTimeFromMinutes(Number(booking.time.slice(0, 2)) * 60 + Number(booking.time.slice(3, 5)) + booking.proc.durationMin)}`],
-    ["Duração", booking.proc.durationLabel],
-    ...(booking.proc.removalAddonPrice ? [["Remoção", `+ ${formatBRL(booking.proc.removalAddonPrice)}`]] : []),
-    ["Valor", formatBRL(booking.proc.price)], ["Endereço", CONFIG.STUDIO_ADDRESS],
-    ["Sensibilidade/alergia", sensitivityLabels[booking.intake.sensitivity] || "Não informado"],
-    ["Remoção de extensão", booking.intake.removal === "yes" ? "Sim" : "Não"],
+    { label: booking.proc.name, value: formatBRL(basePrice) },
+    ...(booking.proc.removalAddonPrice > 0
+      ? [{ label: "Remoção (adicional)", value: `+ ${formatBRL(booking.proc.removalAddonPrice)}`, cls: "is-addon" }]
+      : []),
+    { label: "Data", value: booking.dayLabel },
+    { label: "Horário", value: `${booking.time}–${endTime}` },
+    { label: "Duração total", value: booking.proc.durationLabel },
+    { label: "Sensibilidade/alergia", value: sensitivityLabels[booking.intake.sensitivity] || "Não informado" },
   ];
-  if (booking.intake.notes) rows.push(["Observações", booking.intake.notes]);
+  if (booking.intake.notes) {
+    rows.push({ label: "Observações", value: booking.intake.notes });
+  }
+  rows.push({ label: "Endereço", value: CONFIG.STUDIO_ADDRESS });
+  rows.push({
+    label: "Total",
+    value: formatBRL(getPaymentMethodAmount(booking.proc.price, selectedPaymentMethod)),
+    cls: "is-total",
+    valueId: "bookingReviewTotalValue",
+  });
   const summary = document.getElementById("bookingReviewSummary");
+  if (!summary) return;
   summary.textContent = "";
-  rows.forEach(([label, value]) => {
-    const row = document.createElement("div"); row.className = "booking-review-item";
-    const name = document.createElement("span"); name.textContent = label;
-    const detail = document.createElement("strong"); detail.textContent = value;
-    row.append(name, detail); summary.appendChild(row);
+  rows.forEach(({ label, value, cls, valueId }) => {
+    const row = document.createElement("div");
+    row.className = cls ? `booking-review-item ${cls}` : "booking-review-item";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const detail = document.createElement("strong");
+    if (valueId) detail.id = valueId;
+    detail.textContent = value;
+    row.append(name, detail);
+    summary.appendChild(row);
   });
 }
 function validateContactField(fieldName) {
@@ -2773,7 +2978,9 @@ function validateContactField(fieldName) {
     const digits = rawDigits.length === 13 && rawDigits.startsWith("55")
       ? rawDigits.slice(2)
       : rawDigits;
-    if (!/^(?:11|12|13|14|15|16|17|18|19|21|22|24|27|28|31|32|33|34|35|37|38|41|42|43|44|45|46|47|48|49|51|53|54|55|61|62|63|64|65|66|67|68|69|71|73|74|75|77|79|81|82|83|84|85|86|87|88|89|91|92|93|94|95|96|97|98|99)9\d{8}$/.test(digits)) {
+    if (digits.length < 11) {
+      message = "Confira o número: faltam dígitos do WhatsApp.";
+    } else if (!/^(?:11|12|13|14|15|16|17|18|19|21|22|24|27|28|31|32|33|34|35|37|38|41|42|43|44|45|46|47|48|49|51|53|54|55|61|62|63|64|65|66|67|68|69|71|73|74|75|77|79|81|82|83|84|85|86|87|88|89|91|92|93|94|95|96|97|98|99)9\d{8}$/.test(digits)) {
       message = "Informe um celular brasileiro válido com DDD (ex.: (21) 99999-9999).";
     }
   }
@@ -2841,10 +3048,14 @@ async function handleBookingSubmit(event, intent = "salon") {
       : !isValidPixCpf(pixTaxId)
         ? ["Informe um CPF válido para o pagamento antecipado.", "pixOfferTaxId"]
         : null;
+    const emailInput = document.getElementById("pixOfferEmail");
+    const taxInput = document.getElementById("pixOfferTaxId");
+    if (emailInput) emailInput.setAttribute("aria-invalid", String(Boolean(invalid && invalid[1] === "pixOfferEmail")));
+    if (taxInput) taxInput.setAttribute("aria-invalid", String(Boolean(invalid && invalid[1] === "pixOfferTaxId")));
     if (invalid) {
       pixError.textContent = invalid[0];
       pixError.classList.remove("hidden");
-      document.getElementById(invalid[1]).focus();
+      document.getElementById(invalid[1])?.focus();
       return;
     }
     pixError.classList.add("hidden");
@@ -2940,12 +3151,8 @@ async function handleBookingSubmit(event, intent = "salon") {
   confirmedBookingAttemptKey = attemptKey;
   state.bookings.push(booking);
 
-  try {
-    const persistedBooking = { ...booking, intake: undefined };
-    localStorage.setItem("atelier_cilios_last_booking", JSON.stringify(persistedBooking));
-  } catch {
-    // O navegador pode bloquear o armazenamento local.
-  }
+  // Nenhum dado pessoal ou sensível é persistido em localStorage/sessionStorage/cookies.
+  // O resumo permanece apenas em memória durante a sessão atual.
 
   const gcalUrl = buildGoogleCalendarLink(booking);
   closeBookingModal();
@@ -2962,7 +3169,7 @@ async function handleBookingSubmit(event, intent = "salon") {
     },
   });
   showToast("Agendamento registrado! A profissional confirmará pelo WhatsApp.");
-  document.getElementById("meusAgendamentos").scrollIntoView({ behavior: "smooth" });
+  getClientBookingSection()?.scrollIntoView({ behavior: "smooth" });
   if (pixIntent) {
     // A reserva já está confirmada/bloqueada; o sheet só mostra o Pix.
     openPixSheet(booking, apiResult, null, {
@@ -3242,15 +3449,49 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("nextAvailableBtn")?.addEventListener("click", findNextAvailableSlot);
   document.getElementById("scheduleContinueBtn")?.addEventListener("click", () => {
     if (!state.selectedTime || state.availabilityStatus !== "ready") return;
+    bookingCareStage = true;
+    bookingContactStage = false;
+    updateRemovalHelp(state.selectedProc);
+    syncModalHeaderSummary(state.selectedProc);
+    setBookingReviewStage(false);
+    document.getElementById("bookingCareStepHeading")?.scrollIntoView?.({ block: "nearest" });
+    document.getElementById("intakeRemovalCheckbox")?.focus();
+  });
+  document.getElementById("careBackBtn")?.addEventListener("click", () => {
+    bookingCareStage = false;
+    bookingContactStage = false;
+    setBookingReviewStage(false);
+    updateScheduleStickyBar();
+    document.getElementById("scheduleContinueBtn")?.focus();
+  });
+  document.getElementById("careContinueBtn")?.addEventListener("click", () => {
+    if (!state.selectedTime || state.availabilityStatus !== "ready") {
+      bookingCareStage = false;
+      bookingContactStage = false;
+      setBookingReviewStage(false);
+      return;
+    }
+    bookingCareStage = true;
     bookingContactStage = true;
     setBookingReviewStage(false);
     document.getElementById("clientName")?.focus();
   });
   document.getElementById("bookingDateBackBtn")?.addEventListener("click", () => {
     bookingContactStage = false;
+    bookingCareStage = true;
     setBookingReviewStage(false);
-    updateScheduleStickyBar();
-    document.getElementById("scheduleContinueBtn")?.focus();
+    document.getElementById("careContinueBtn")?.focus();
+  });
+  document.getElementById("intakeNotes")?.addEventListener("input", (event) => {
+    const count = document.getElementById("intakeNotesCount");
+    if (count) count.textContent = `${event.currentTarget.value.length}/300`;
+  });
+  document.querySelectorAll('input[name="bookingPaymentMethod"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      if (!radio.checked || radio.disabled) return;
+      selectedPaymentMethod = radio.value;
+      updateBookingPaymentUI();
+    });
   });
 
   document.getElementById("slotGrid").addEventListener("click", (event) => {
@@ -3293,13 +3534,38 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  document.querySelectorAll('input[name="intakeRemoval"]').forEach((radio) => {
-    radio.addEventListener("change", async () => {
-      const hadTemporalChoice = state.selectedTime !== null;
+  document.querySelectorAll('input[name="intakeRemoval"]').forEach((input) => {
+    input.addEventListener("change", async () => {
+      const previousTime = state.selectedTime;
+      const day = UPCOMING_DAYS[state.selectedDateIdx];
+      syncModalHeaderSummary(state.selectedProc);
+      const conflictNotice = document.getElementById("careRemovalConflictNotice");
+      if (bookingCareStage && previousTime && day && state.selectedProc) {
+        const nextDuration = getSelectedDuration(state.selectedProc);
+        const reason = getSlotUnavailableReason(day.iso, previousTime, nextDuration);
+        if (!reason) {
+          const intervals = state.proBusyCache[day.iso] || [];
+          if (!hasBusyOverlap(day.iso, previousTime, nextDuration, intervals)) {
+            conflictNotice?.classList.add("hidden");
+            updateScheduleStickyBar();
+            updateBookingPaymentUI();
+            return;
+          }
+        }
+        state.selectedTime = null;
+        state.availabilityStatus = "idle";
+        if (conflictNotice) {
+          conflictNotice.textContent = "Com a remoção adicional (+tempo), esse horário não comporta mais o atendimento. Volte para escolher outro horário.";
+          conflictNotice.classList.remove("hidden");
+        }
+        await renderSlots();
+        updateScheduleStickyBar();
+        return;
+      }
       state.selectedTime = null;
       state.availabilityStatus = "idle";
       setBookingReviewStage(false);
-      if (hadTemporalChoice) {
+      if (previousTime) {
         const notice = document.getElementById("bookingSelectionNotice");
         if (notice) {
           notice.textContent = "A resposta sobre remoção mudou. Consulte novamente a disponibilidade e escolha o horário.";
@@ -3318,10 +3584,8 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("bookingForm").addEventListener("submit", (event) => {
-    const fromPixField = ["pixOfferEmail", "pixOfferTaxId"].includes(document.activeElement?.id);
-    const advanceMethod = isPixEnabled() ? "pix"
-      : "salon";
-    handleBookingSubmit(event, fromPixField && bookingReviewStage ? advanceMethod : "salon");
+    const resolvedMethod = bookingReviewStage ? selectedPaymentMethod : "salon";
+    handleBookingSubmit(event, resolvedMethod);
   });
   document.getElementById("payAdvanceBtn")?.addEventListener("click", (event) => handleBookingSubmit(event, "pix"));
   document.getElementById("payCardBtn")?.addEventListener("click", (event) => handleBookingSubmit(event, "card"));
@@ -3338,14 +3602,22 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("cardSheetModal")?.addEventListener("click", (event) => {
     if (event.target.id === "cardSheetModal") closeCardSheet();
   });
+  document.getElementById("pixOfferEmail")?.addEventListener("input", (event) => {
+    event.currentTarget.setAttribute("aria-invalid", "false");
+  });
   document.getElementById("pixOfferTaxId")?.addEventListener("input", (event) => {
     event.currentTarget.value = maskPixCpf(event.currentTarget.value);
+    event.currentTarget.setAttribute("aria-invalid", "false");
   });
   document.getElementById("closePixSheetBtn")?.addEventListener("click", closePixSheet);
   document.getElementById("pixSheetModal")?.addEventListener("click", (event) => {
     if (event.target.id === "pixSheetModal") closePixSheet();
   });
-  document.getElementById("reviewBackBtn")?.addEventListener("click", () => setBookingReviewStage(false));
+  document.getElementById("reviewBackBtn")?.addEventListener("click", () => {
+    bookingContactStage = true;
+    setBookingReviewStage(false);
+    document.getElementById("clientName")?.focus();
+  });
 
   document.addEventListener("keydown", (event) => {
     if (!activeModalId) return;

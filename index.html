@@ -74,6 +74,7 @@
   <link rel="stylesheet" href="css/home-v1.css" />
   <link rel="stylesheet" href="css/schedule-v1.css" />
   <link rel="stylesheet" href="css/catalog-v1.css" />
+  <link rel="stylesheet" href="css/booking-v1.css" />
   <link rel="stylesheet" href="css/payments-v1.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
@@ -212,7 +213,7 @@
       </div>
     </section>
 
-    <section id="meusAgendamentos" class="bookings-section hidden">
+    <section id="seuAgendamento" class="bookings-section hidden">
       <div class="container">
         <div class="section-head">
           <div>
@@ -361,6 +362,13 @@
           <div id="modalProcPrice" class="selected-price"></div>
         </div>
 
+        <ol id="bookingStepProgress" class="booking-step-progress" aria-label="Etapas do agendamento">
+          <li data-booking-step="date" aria-current="step">Horário</li>
+          <li data-booking-step="care">Cuidados</li>
+          <li data-booking-step="contact">Dados</li>
+          <li data-booking-step="review">Pagamento</li>
+        </ol>
+
         <div id="bookingDateStep" class="step-box">
           <div class="step-title">
             <span class="step-num">1</span>
@@ -369,14 +377,6 @@
               <p>Seg a sáb · horários flexíveis · reserve com 1h de antecedência.</p>
             </div>
           </div>
-          <fieldset id="intakeRemovalField" class="intake-fieldset">
-            <legend>Há extensão atual para remover? <span>(se aplicável)</span></legend>
-            <div class="intake-options" role="radiogroup" aria-label="Remover extensão atual">
-              <label><input type="radio" name="intakeRemoval" value="no" checked /> Não</label>
-              <label><input type="radio" name="intakeRemoval" value="yes" /> Sim</label>
-            </div>
-            <p class="intake-help" id="intakeRemovalHelp">Marcar “Sim” adiciona 30 min à duração do atendimento, exceto quando o procedimento já for só remoção. O valor adicional aparece no resumo antes de confirmar.</p>
-          </fieldset>
           <p id="bookingSelectionNotice" class="booking-selection-notice hidden" role="status" aria-live="polite"></p>
           <div class="calendar-toolbar">
             <button id="calendarPrevBtn" class="calendar-nav-btn" type="button" aria-label="Ver datas anteriores">‹</button>
@@ -398,8 +398,71 @@
         </div>
 
         <form id="bookingForm" class="step-box" novalidate>
-          <div id="bookingContactStepTitle" class="step-title">
-            <span class="step-num">2</span>
+          <!-- Etapa 2 (#117): Cuidados e observações -->
+          <section id="bookingCareStep" class="hidden" aria-labelledby="bookingCareStepHeading">
+            <div class="step-title">
+              <span class="step-num">2</span>
+              <div>
+                <strong id="bookingCareStepHeading">Cuidados e observações</strong>
+                <p>Confira as orientações e informe se precisa de remoção ou tem sensibilidade.</p>
+              </div>
+            </div>
+
+            <div class="booking-care-checklist">
+              <strong>Cuidados antes do atendimento</strong>
+              <ul>
+                <li>Venha sem rímel, delineador ou maquiagem na região dos olhos.</li>
+                <li>Evite cremes, demaquilantes ou produtos oleosos nos olhos no dia.</li>
+                <li>Tolerância máxima de atraso de 10 minutos para não comprometer o atendimento.</li>
+              </ul>
+            </div>
+
+            <div class="booking-arrival-callout" role="note">
+              <span class="booking-arrival-dot" aria-hidden="true"></span>
+              <span>Chegue 10 minutos antes do seu horário.</span>
+            </div>
+
+            <div id="intakeRemovalField">
+              <label class="booking-removal-card" for="intakeRemovalCheckbox">
+                <input id="intakeRemovalCheckbox" type="checkbox" name="intakeRemoval" value="yes" aria-describedby="intakeRemovalHelp" />
+                <span class="booking-removal-copy">
+                  <span class="booking-removal-title-row">
+                    <span class="booking-removal-title">Preciso remover cílios anteriores</span>
+                    <span id="intakeRemovalAddonPrice" class="booking-removal-price"></span>
+                  </span>
+                  <span class="booking-removal-help" id="intakeRemovalHelp"></span>
+                </span>
+              </label>
+              <p id="careRemovalConflictNotice" class="booking-selection-notice hidden" role="status" aria-live="polite"></p>
+            </div>
+
+            <fieldset class="booking-allergy-fieldset">
+              <legend>Há sensibilidade ou alergia conhecida a produtos usados no procedimento?</legend>
+              <p class="intake-help">A resposta é usada apenas pela profissional para preparar o atendimento. Não informe nomes de produtos ou histórico médico aqui. Esta triagem não garante segurança nem libera o procedimento automaticamente.</p>
+              <div class="booking-allergy-options" role="radiogroup" aria-label="Sensibilidade ou alergia conhecida">
+                <label class="booking-allergy-option"><input type="radio" name="intakeSensitivity" value="no" /> Não</label>
+                <label class="booking-allergy-option"><input type="radio" name="intakeSensitivity" value="yes" /> Sim</label>
+              </div>
+            </fieldset>
+
+            <div class="field">
+              <div class="booking-notes-meta">
+                <label for="intakeNotes">Observações opcionais para a profissional</label>
+                <span id="intakeNotesCount" class="booking-notes-count" aria-live="polite">0/300</span>
+              </div>
+              <textarea id="intakeNotes" maxlength="300" rows="3" placeholder="Ex.: prefiro efeito discreto ou tenho dificuldade com barulho." aria-describedby="intakeNotesHelp"></textarea>
+              <p id="intakeNotesHelp" class="intake-help">Não envie histórico médico, dados excessivos ou informações que não sejam necessárias ao atendimento.</p>
+            </div>
+
+            <div class="booking-step-nav">
+              <button id="careBackBtn" class="btn btn-secondary" type="button">Voltar</button>
+              <button id="careContinueBtn" class="btn btn-primary" type="button">Continuar para dados</button>
+            </div>
+          </section>
+
+          <!-- Etapa 3 (#118): Seus dados -->
+          <div id="bookingContactStepTitle" class="step-title hidden">
+            <span class="step-num">3</span>
             <div>
               <strong>Seus dados</strong>
               <p>Informe seu nome e WhatsApp para que a profissional confirme seu agendamento.</p>
@@ -407,71 +470,106 @@
           </div>
 
           <div id="bookingContactFields" class="hidden">
-          <button id="bookingDateBackBtn" class="btn btn-secondary booking-date-back" type="button">Voltar para data e horário</button>
-          <div id="googleDisconnectedBox" class="google-inline-row">
-            <button id="modalGoogleBtn" class="btn btn-google-sm" type="button">
-              <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
-                <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
-                <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/>
-                <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 21.4 7.4 24 12 24z"/>
-              </svg>
-              <span>Entrar</span>
-            </button>
-          </div>
+            <button id="bookingDateBackBtn" class="btn btn-secondary booking-date-back" type="button">Voltar para cuidados</button>
+            <div id="googleDisconnectedBox" class="google-inline-row">
+              <button id="modalGoogleBtn" class="btn btn-google-sm" type="button">
+                <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+                  <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
+                  <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/>
+                  <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 21.4 7.4 24 12 24z"/>
+                </svg>
+                <span>Entrar</span>
+              </button>
+            </div>
 
-          <div id="googleConnectedBox" class="google-connected-card hidden">
-            <div class="connected-user">
-              <div id="userAvatar" class="avatar-circle">C</div>
-              <div>
-                <strong id="connectedUserName">Cliente Conectada</strong>
-                <span id="connectedUserEmail">cliente@gmail.com</span>
+            <div id="googleConnectedBox" class="google-connected-card hidden">
+              <div class="connected-user">
+                <div id="userAvatar" class="avatar-circle">C</div>
+                <div>
+                  <strong id="connectedUserName">Cliente Conectada</strong>
+                  <span id="connectedUserEmail">cliente@gmail.com</span>
+                </div>
+              </div>
+              <button id="disconnectGoogleBtn" class="btn-link" type="button">Sair</button>
+            </div>
+
+            <div class="form-row">
+              <div class="field">
+                <label for="clientName">Nome completo *</label>
+                <input id="clientName" type="text" placeholder="Ex.: Mariana Silva" required autocomplete="name" aria-describedby="clientNameError" />
+                <p id="clientNameError" class="field-error hidden" role="alert"></p>
+              </div>
+              <div class="field">
+                <label for="clientPhone">Telefone / WhatsApp *</label>
+                <input id="clientPhone" type="tel" placeholder="(21) 99999-9999" required autocomplete="tel" maxlength="19" aria-describedby="clientPhoneError" />
+                <p id="clientPhoneError" class="field-error hidden" role="alert"></p>
               </div>
             </div>
-            <button id="disconnectGoogleBtn" class="btn-link" type="button">Sair</button>
           </div>
 
-          <div class="form-row">
-            <div class="field">
-              <label for="clientName">Nome completo *</label>
-              <input id="clientName" type="text" placeholder="Ex.: Mariana Silva" required autocomplete="name" aria-describedby="clientNameError" />
-              <p id="clientNameError" class="field-error hidden"></p>
-            </div>
-            <div class="field">
-              <label for="clientPhone">Telefone / WhatsApp *</label>
-              <input id="clientPhone" type="tel" placeholder="(21) 99999-9999" required autocomplete="tel" maxlength="19" aria-describedby="clientPhoneError" />
-              <p id="clientPhoneError" class="field-error hidden"></p>
-            </div>
-          </div>
-
-          <fieldset class="intake-fieldset">
-            <legend>Há sensibilidade ou alergia conhecida a produtos usados no procedimento?</legend>
-            <p class="intake-help">A resposta é usada apenas pela profissional para preparar o atendimento. Não informe nomes de produtos ou histórico médico aqui.</p>
-            <div class="intake-options" role="radiogroup" aria-label="Sensibilidade ou alergia conhecida">
-              <label><input type="radio" name="intakeSensitivity" value="no" /> Não</label>
-              <label><input type="radio" name="intakeSensitivity" value="yes" /> Sim</label>
-            </div>
-          </fieldset>
-
-          <div class="field">
-            <label for="intakeNotes">Observações opcionais para a profissional</label>
-            <textarea id="intakeNotes" maxlength="300" rows="3" placeholder="Ex.: prefiro efeito discreto ou tenho dificuldade com barulho."></textarea>
-            <p class="intake-help">Não envie histórico médico, dados excessivos ou informações que não sejam necessárias ao atendimento.</p>
-          </div>
-
-          <div class="confirmed-checklist">
-            <strong>Cuidados antes do atendimento</strong>
-            <ul>
-              <li>Venha sem rímel, delineador ou maquiagem na região dos olhos.</li>
-              <li>Evite cremes, demaquilantes ou produtos oleosos nos olhos no dia.</li>
-              <li>Tolerância máxima de atraso de 10 minutos para não comprometer o atendimento.</li>
-            </ul>
-          </div>
-          </div>
           <div id="formError" class="form-error hidden" role="alert"></div>
+
+          <!-- Etapa 4 (#118): Resumo escuro, escolha de pagamento e confirmação -->
           <section id="bookingReviewPanel" class="booking-review-panel hidden" aria-live="polite" aria-labelledby="bookingReviewTitle">
-            <div class="step-title"><span class="step-num">3</span><div><strong id="bookingReviewTitle">Revise seu agendamento</strong><p>Confira os dados antes de confirmar a reserva.</p></div></div>
-            <div id="bookingReviewSummary" class="booking-review-summary"></div>
+            <div class="step-title">
+              <span class="step-num">4</span>
+              <div>
+                <strong id="bookingReviewTitle">Resumo e pagamento</strong>
+                <p>Confira os itens e escolha como deseja pagar antes de confirmar.</p>
+              </div>
+            </div>
+
+            <div id="bookingReviewSummary" class="booking-review-summary booking-dark-summary"></div>
+
+            <fieldset id="bookingPaymentMethods" class="booking-payment-methods">
+              <legend>Escolha como pagar</legend>
+              <label id="paymentOptionPix" class="booking-payment-option" for="payMethodPix">
+                <input id="payMethodPix" type="radio" name="bookingPaymentMethod" value="pix" />
+                <span class="booking-payment-copy">
+                  <span class="booking-payment-title-row">
+                    <span class="booking-payment-name">Pix antecipado</span>
+                    <span class="payment-discount-badge">−5%</span>
+                  </span>
+                  <span class="booking-payment-desc">5% de desconto no Pix antecipado</span>
+                </span>
+                <span id="payMethodPixPrice" class="booking-payment-price"></span>
+              </label>
+
+              <label id="paymentOptionCard" class="booking-payment-option" for="payMethodCard">
+                <input id="payMethodCard" type="radio" name="bookingPaymentMethod" value="card" />
+                <span class="booking-payment-copy">
+                  <span class="booking-payment-title-row">
+                    <span class="booking-payment-name">Cartão</span>
+                  </span>
+                  <span class="booking-payment-desc">Crédito ou débito, valor cheio</span>
+                </span>
+                <span id="payMethodCardPrice" class="booking-payment-price"></span>
+              </label>
+
+              <label id="paymentOptionGooglePay" class="booking-payment-option" for="payMethodGooglePay">
+                <input id="payMethodGooglePay" type="radio" name="bookingPaymentMethod" value="google_pay" />
+                <span class="booking-payment-copy">
+                  <span class="booking-payment-title-row">
+                    <span class="booking-payment-name">Google Pay</span>
+                  </span>
+                  <span class="booking-payment-desc">Pagamento rápido, valor cheio</span>
+                </span>
+                <span id="payMethodGooglePayPrice" class="booking-payment-price"></span>
+              </label>
+
+              <label id="paymentOptionSalon" class="booking-payment-option" for="payMethodSalon">
+                <input id="payMethodSalon" type="radio" name="bookingPaymentMethod" value="salon" checked />
+                <span class="booking-payment-copy">
+                  <span class="booking-payment-title-row">
+                    <span class="booking-payment-name">Pagar no estúdio</span>
+                  </span>
+                  <span class="booking-payment-desc">Valor cheio no atendimento</span>
+                </span>
+                <span id="payMethodSalonPrice" class="booking-payment-price"></span>
+              </label>
+            </fieldset>
+
             <div id="pixOfferCard" class="pix-offer hidden">
               <span class="pix-offer-badge">5% de desconto</span>
               <h4 id="pixOfferTitle">Pague antecipado no Pix e economize</h4>
@@ -479,22 +577,37 @@
               <p class="pix-offer-note">Ao clicar em pagar antecipado, seu horário já fica reservado e o pagamento abre aqui na página. Se não pagar, o agendamento continua pelo valor cheio e a profissional confirma com você pelo WhatsApp — nada é cancelado automaticamente.</p>
               <div class="pix-fields">
                 <label>E-mail para o pagamento
-                  <input id="pixOfferEmail" class="pix-email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com">
+                  <input id="pixOfferEmail" class="pix-email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com" aria-describedby="pixOfferError">
                 </label>
                 <label>CPF para gerar a cobrança
-                  <input id="pixOfferTaxId" class="pix-tax-id" type="text" autocomplete="off" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" aria-label="CPF para gerar a cobrança">
+                  <input id="pixOfferTaxId" class="pix-tax-id" type="text" autocomplete="off" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" aria-label="CPF para gerar a cobrança" aria-describedby="pixOfferError">
                 </label>
               </div>
               <p id="pixOfferError" class="field-error hidden" role="alert"></p>
             </div>
+
+            <div class="booking-trust-note" role="note">
+              <p><strong>Escolher Pix não significa que já foi pago.</strong> Após confirmar, o pagamento abre na tela. Se não pagar, o agendamento continua pelo valor cheio e nada é cancelado automaticamente.</p>
+              <p>Dúvidas ou alterações de horário são combinadas diretamente com a profissional pelo WhatsApp.</p>
+            </div>
           </section>
-          <div id="bookingModalActions" class="modal-actions">
-            <button id="cancelModalBtn" class="btn btn-secondary" type="button">Cancelar</button>
-            <button id="reviewBackBtn" class="btn btn-secondary hidden" type="button">Voltar e editar</button>
-            <button id="payAdvanceBtn" class="btn btn-primary hidden" type="button">Pagar antecipado com Pix</button>
-            <button id="payCardBtn" class="btn btn-secondary hidden" type="button">Pagar antecipado no cartão</button>
-            <button id="payGooglePayBtn" class="btn btn-secondary hidden" type="button">Pagar antecipado com Google Pay</button>
-            <button id="confirmBookingBtn" class="btn btn-primary" type="submit">Revisar agendamento</button>
+
+          <div id="bookingModalActions" class="modal-actions hidden">
+            <div id="bookingFooterTotal" class="booking-footer-total-row hidden" aria-live="polite">
+              <div class="booking-footer-total-copy">
+                <span id="bookingFooterTotalLabel">Total</span>
+                <span id="bookingFooterTotalHint"></span>
+              </div>
+              <strong id="bookingFooterTotalValue"></strong>
+            </div>
+            <div class="booking-footer-buttons">
+              <button id="cancelModalBtn" class="btn btn-secondary" type="button">Cancelar</button>
+              <button id="reviewBackBtn" class="btn btn-secondary hidden" type="button">Voltar e editar</button>
+              <button id="payAdvanceBtn" class="btn btn-primary hidden" type="button">Pagar antecipado com Pix</button>
+              <button id="payCardBtn" class="btn btn-secondary hidden" type="button">Pagar antecipado no cartão</button>
+              <button id="payGooglePayBtn" class="btn btn-secondary hidden" type="button">Pagar antecipado com Google Pay</button>
+              <button id="confirmBookingBtn" class="btn btn-primary" type="submit">Revisar agendamento</button>
+            </div>
           </div>
         </form>
       </div>
