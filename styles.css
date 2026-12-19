@@ -6,6 +6,7 @@
   --v1-terracotta: #A66353;
   --v1-terracotta-dark: #8C4F40;
   --v1-gold: #9E7B4F;
+  --v1-gold-ink: #7D5D33;
   --v1-glow: #D9A441;
   --v1-blob-outline: #C9973F;
   --v1-error: #C0392B;
@@ -3090,7 +3091,7 @@ img {
 .details-price-duration span { color: var(--text-muted); font-size: .7rem; font-weight: 600; }
 .details-price-duration strong { color: var(--text); font-size: .95rem; }
 .booking-selection-notice { margin: 0; padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 0 10px 10px 0; color: var(--text-muted); background: var(--surface-soft); font-size: .76rem; line-height: 1.5; }
-.modal-backdrop[role="dialog"] :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.modal-backdrop[role="dialog"] :focus-visible { outline: 3px solid var(--v1-terracotta-dark); outline-offset: 3px; box-shadow: 0 0 0 5px rgba(217, 164, 65, .24); }
 @media (max-width: 520px) { .details-price-duration { gap: 8px; } .details-price-duration > div { padding: 12px; } }
 
 
@@ -3374,7 +3375,7 @@ img {
   background: var(--accent-light);
 }
 #pixReopenBtn { min-height: 48px; }
-#pixSheetModal { align-items: flex-end; justify-content: stretch; padding: 0; }
+#pixSheetModal { align-items: flex-end; justify-content: stretch; padding: 0 0 max(0px, 100lvh - 100dvh); }
 #pixSheetModal .pix-sheet-card {
   width: 100%;
   max-width: 560px;
@@ -3574,9 +3575,8 @@ img {
 .pix-fields input:focus,
 .pix-copy-text:focus {
   border-color: var(--v1-terracotta-dark);
-  outline: 3px solid rgba(140, 79, 64, .18);
-  outline-offset: 1px;
-  box-shadow: none;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(217, 164, 65, .24);
 }
 
 .field input[aria-invalid="true"],
@@ -4093,4 +4093,45 @@ img {
 @keyframes v1-reduced-fade {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+
+
+.field input:focus-visible,
+.field textarea:focus-visible,
+.pix-fields input:focus-visible,
+.pix-copy-text:focus-visible,
+.v1-field:focus-visible {
+  outline: 3px solid var(--v1-terracotta-dark);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 5px rgba(217, 164, 65, .24);
+}
+
+/* Revisão Gemini do PR #122: sheets preservam compensação da barra dinâmica. */
+#pixSheetModal,
+#cardSheetModal,
+#googlePaySheetModal {
+  padding: 0 0 max(0px, 100lvh - 100dvh);
+}
+
+/* backwards não prende transform após a entrada; drag inline continua possível. */
+.v1-sheet,
+#procedureDetailsModal .details-modal-card,
+#pixSheetModal .pix-sheet-card,
+#cardSheetModal .pix-sheet-card,
+#googlePaySheetModal .pix-sheet-card {
+  animation-fill-mode: backwards;
+}
+
+.v1-sheet.is-dragging,
+#procedureDetailsModal .details-modal-card.is-dragging,
+#pixSheetModal .pix-sheet-card.is-dragging,
+#cardSheetModal .pix-sheet-card.is-dragging,
+#googlePaySheetModal .pix-sheet-card.is-dragging {
+  animation: none;
+  transition: none;
+}
+
+/* Barra fixa e consultoria flutuante não disputam o mesmo canto. */
+body:has(.v1-bottom-bar) .consult-floating-widget {
+  bottom: calc(104px + env(safe-area-inset-bottom));
 }

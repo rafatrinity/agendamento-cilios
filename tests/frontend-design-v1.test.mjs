@@ -81,3 +81,13 @@ test("respeita reduced motion com fade curto e sem animação espacial", () => {
   assert.match(css, /animation:\s*v1-reduced-fade 120ms ease-out both !important/);
   assert.match(css, /@keyframes v1-reduced-fade\s*\{\s*from\s*\{\s*opacity:\s*0;\s*\}\s*to\s*\{\s*opacity:\s*1;\s*\}/);
 });
+
+
+test('revisão Gemini: sheets, foco e drag não regredem', () => {
+  assert.match(css, /#pixSheetModal,\s*#cardSheetModal,\s*#googlePaySheetModal \{[^}]*padding: 0 0 max\(0px, 100lvh - 100dvh\);/s);
+  assert.match(css, /\.modal-backdrop\[role="dialog"\] :focus-visible \{ outline: 3px solid var\(--v1-terracotta-dark\);/);
+  assert.match(css, /\.field input:focus-visible,[\s\S]*?outline: 3px solid var\(--v1-terracotta-dark\);/);
+  assert.match(css, /animation-fill-mode: backwards;/);
+  assert.match(css, /\.v1-sheet\.is-dragging,[\s\S]*?animation: none;/);
+  assert.match(css, /--v1-gold-ink: #7D5D33;/);
+});
