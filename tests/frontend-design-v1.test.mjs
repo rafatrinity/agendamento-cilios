@@ -162,8 +162,8 @@ test("escala tipográfica global de 85% e home sem font-size fixo em px", async 
   assert.match(styles, /html\s*\{[^}]*font-size:\s*85%;/);
   assert.match(styles, /body\s*\{[^}]*font-size:\s*0\.9375rem;/);
   for (const [name, css] of Object.entries({ styles, home, payments, booking, catalog, schedule })) {
-    assert.doesNotMatch(css, /font-size\s*:[^;]*\bpx\s*;/, name + " não deve fixar font-size em px");
+    assert.doesNotMatch(css, /font-size\s*:[^;]*\dpx\b/i, name + " não deve fixar font-size em px");
   }
   assert.equal((home.match(/font-size\s*:/g) || []).length, 31);
-  assert.equal((home.match(/font-size\s*:[^;]*\brem\s*;/g) || []).length, 28);
+  assert.equal((home.match(/font-size\s*:[^;]*\drem\s*;/gi) || []).length, 28);
 });
