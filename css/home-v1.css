@@ -809,6 +809,17 @@ body {
 
 
 /* A barra da home não compete com modal/sheet aberto. */
-body:has(.modal-backdrop:not(.hidden)) .home-mobile-bar {
+body:has(.modal-backdrop:not(.hidden)) .home-mobile-bar,
+body:has(#consultPanel:not(.hidden)) .home-mobile-bar {
   display: none;
+}
+
+
+@media (max-width: 360px) {
+  .home-mobile-bar { gap: 10px; }
+  .home-mobile-bar-value { font-size: 13.5px; }
+  .home-mobile-bar-cta { padding-inline: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
 }

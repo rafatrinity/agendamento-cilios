@@ -178,6 +178,8 @@ export function initHomeV1() {
     fetchCatalog().then((remote) => {
       if (!remote || !applyRemoteCatalog(remote)) return;
       updateBottomBarPrice(PROCEDURES);
+    }).catch(() => {
+      // Fallback estático já exibido; falha de rede não vira rejeição não tratada.
     });
   }
 

@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+
+const tokens = {
+  "--v1-bg": "#FAF7F4",
+  "--v1-surface": "#FFFFFF",
+  "--v1-soft": "#F2ECE4",
+  "--v1-ink": "#231F1E",
+  "--v1-terracotta": "#A66353",
+  "--v1-terracotta-dark": "#8C4F40",
+  "--v1-gold": "#9E7B4F",
+  "--v1-glow": "#D9A441",
+  "--v1-blob-outline": "#C9973F",
+  "--v1-error": "#C0392B",
+  "--v1-error-soft": "#F0CACA",
+  "--v1-error-ink": "#8F2118",
+};
+
+function luminance(hex) {
+  const channels = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255);
+  const linear = channels.map((channel) => (
+    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  ));
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function contrast(foreground, background) {
+  const [lighter, darker] = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+test("declara os tokens cromáticos únicos do Olhar Editorial", () => {
+  for (const [name, value] of Object.entries(tokens)) {
+    assert.match(css, new RegExp(`${name}:\\s*${value};`), `${name} deve ser ${value}`);
+  }
+});
+
+test("mantém contraste AA para ações e erros em fundos claros", () => {
+  assert.ok(contrast("#FFFFFF", tokens["--v1-terracotta-dark"]) >= 4.5);
+  assert.ok(contrast(tokens["--v1-terracotta-dark"], tokens["--v1-bg"]) >= 4.5);
+  assert.ok(contrast(tokens["--v1-error-ink"], tokens["--v1-error-soft"]) >= 4.5);
+});
+
+test("define estados reutilizáveis de botões, abas, campos e pagamento", () => {
+  for (const selector of [
+    ".v1-button--primary",
+    ".v1-button--secondary",
+    '.v1-button[aria-pressed="true"]',
+    ".v1-button:disabled",
+    ".v1-tab[aria-selected=\"true\"]",
+    ".v1-payment-option:has(input:checked)",
+    ".v1-checkbox:has(input:disabled)",
+    ".v1-field[aria-invalid=\"true\"]",
+    ".v1-field-error",
+  ]) {
+    assert.ok(css.includes(selector), `seletor ausente: ${selector}`);
+  }
+});
+
+test("fornece alvos de toque, foco visível, sheet, barra e estados de carregamento", () => {
+  for (const selector of [
+    ".v1-bottom-bar",
+    ".v1-sheet",
+    ".v1-spinner",
+    ".v1-skeleton",
+    ".v1-progress",
+    ".v1-blob-outline",
+  ]) {
+    assert.ok(css.includes(selector), `componente ausente: ${selector}`);
+  }
+  assert.match(css, /:focus-visible\s*\{[^}]*outline:\s*3px/s);
+  assert.match(css, /\.v1-button\s*\{[^}]*min-height:\s*44px/s);
+  assert.match(css, /\.v1-button--primary\s*\{[^}]*min-height:\s*56px/s);
+});
+
+test("respeita reduced motion com fade curto e sem animação espacial", () => {
+  assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?animation:\s*none\s*!important/);
+  assert.match(css, /animation:\s*v1-reduced-fade 120ms ease-out both !important/);
+  assert.match(css, /@keyframes v1-reduced-fade\s*\{\s*from\s*\{\s*opacity:\s*0;\s*\}\s*to\s*\{\s*opacity:\s*1;\s*\}/);
+});
+
+
+test('revisão Gemini: sheets, foco e drag não regredem', () => {
+  assert.match(css, /#pixSheetModal,\s*#cardSheetModal,\s*#googlePaySheetModal \{[^}]*padding: 0 0 max\(0px, 100lvh - 100dvh\);/s);
+  assert.match(css, /\.modal-backdrop\[role="dialog"\] :focus-visible \{ outline: 3px solid var\(--v1-terracotta-dark\);/);
+  assert.match(css, /\.field input:focus-visible,[\s\S]*?outline: 3px solid var\(--v1-terracotta-dark\);/);
+  assert.match(css, /animation-fill-mode: backwards;/);
+  assert.match(css, /\.v1-sheet\.is-dragging,[\s\S]*?animation: none;/);
+  assert.match(css, /--v1-gold-ink: #7D5D33;/);
+});

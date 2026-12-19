@@ -11,8 +11,8 @@ import {
 } from "../js/home-v1.js";
 
 test("findNextAvailableSlot respeita antecedência de 1h e duração mínima de 30 min", async () => {
-  // Sábado 2026-12-19 às 14:45 BRT (-03:00): 13:30 já passou, 15:30 está dentro de 1h, 17:30 livre
-  const nowMs = Date.parse("2026-12-19T14:45:00-03:00");
+  // Sábado 2026-12-19 às 13:45 BRT: 14:00 está dentro de 1h, 16:00 livre
+  const nowMs = Date.parse("2026-12-19T13:45:00-03:00");
   const days = getUpcomingDays(5, new Date(nowMs));
   const calls = [];
 
@@ -29,14 +29,14 @@ test("findNextAvailableSlot respeita antecedência de 1h e duração mínima de 
 
   assert.equal(result.status, "found");
   assert.equal(result.slot.dateIso, "2026-12-19");
-  assert.equal(result.slot.time, "17:30");
+  assert.equal(result.slot.time, "16:00");
   assert.equal(result.slot.isToday, true);
-  assert.equal(result.slot.label, "Hoje, 17:30");
+  assert.equal(result.slot.label, "Hoje, 16:00");
   assert.deepEqual(calls, ["2026-12-19"]);
 });
 
 test("findNextAvailableSlot considera conflito parcial dentro dos 30 min mínimos", async () => {
-  const nowMs = Date.parse("2026-12-19T12:00:00-03:00");
+  const nowMs = Date.parse("2026-12-19T11:00:00-03:00");
   const days = getUpcomingDays(5, new Date(nowMs));
 
   const result = await findNextAvailableSlot({
@@ -47,8 +47,8 @@ test("findNextAvailableSlot considera conflito parcial dentro dos 30 min mínimo
       if (dateIso === "2026-12-19") {
         return [
           {
-            start: "2026-12-19T13:45:00-03:00",
-            end: "2026-12-19T14:00:00-03:00"
+            start: "2026-12-19T12:15:00-03:00",
+            end: "2026-12-19T12:30:00-03:00"
           }
         ];
       }
@@ -58,13 +58,13 @@ test("findNextAvailableSlot considera conflito parcial dentro dos 30 min mínimo
 
   assert.equal(result.status, "found");
   assert.equal(result.slot.dateIso, "2026-12-19");
-  assert.equal(result.slot.time, "15:30");
-  assert.equal(result.slot.label, "Hoje, 15:30");
+  assert.equal(result.slot.time, "14:00");
+  assert.equal(result.slot.label, "Hoje, 14:00");
 });
 
 test("findNextAvailableSlot pula domingo fechado e avança para o próximo dia real", async () => {
-  // Sábado 2026-12-19 às 17:00 BRT: nenhum slot elegível hoje (17:30 < 1h de antecedência)
-  const nowMs = Date.parse("2026-12-19T17:00:00-03:00");
+  // Sábado 2026-12-19 às 17:30 BRT: 18:00 está dentro de 1h de antecedência
+  const nowMs = Date.parse("2026-12-19T17:30:00-03:00");
   const days = getUpcomingDays(5, new Date(nowMs));
   const calls = [];
 
@@ -80,16 +80,16 @@ test("findNextAvailableSlot pula domingo fechado e avança para o próximo dia r
 
   assert.equal(result.status, "found");
   assert.equal(result.slot.dateIso, "2026-12-21");
-  assert.equal(result.slot.time, "09:00");
+  assert.equal(result.slot.time, "08:00");
   assert.equal(result.slot.isToday, false);
-  assert.match(result.slot.label, /^Seg 21\/12, 09:00$/i);
+  assert.match(result.slot.label, /^Seg 21\/12, 08:00$/i);
   // Não consulta sábado (sem slots elegíveis) nem domingo (fechado)
   assert.deepEqual(calls, ["2026-12-21"]);
 });
 
 test("findNextAvailableSlot exibe 'Amanhã' quando o próximo dia civil é livre", async () => {
-  // Segunda 2026-12-21 às 18:00 BRT: sem slots hoje, próxima é terça 22/12
-  const nowMs = Date.parse("2026-12-21T18:00:00-03:00");
+  // Segunda 2026-12-21 às 18:30 BRT: sem slots hoje, próxima é terça 22/12
+  const nowMs = Date.parse("2026-12-21T18:30:00-03:00");
   const days = getUpcomingDays(5, new Date(nowMs));
 
   const result = await findNextAvailableSlot({
@@ -101,7 +101,7 @@ test("findNextAvailableSlot exibe 'Amanhã' quando o próximo dia civil é livre
 
   assert.equal(result.status, "found");
   assert.equal(result.slot.dateIso, "2026-12-22");
-  assert.equal(result.slot.label, "Amanhã, 09:00");
+  assert.equal(result.slot.label, "Amanhã, 08:00");
 });
 
 test("findNextAvailableSlot não inventa horário quando a API falha ou retorna nulo", async () => {
@@ -163,7 +163,7 @@ test("formatHomeDayLabel usa data civil de America/Sao_Paulo", () => {
 test("getCheapestMaintenancePrice usa catálogo disponível e ignora indisponíveis/bloqueados", () => {
   assert.equal(getCheapestMaintenancePrice(PROCEDURES), 100);
 
-  const nowMs = Date.parse("2026-12-19T12:00:00-03:00");
+  const nowMs = Date.parse("2026-12-19T11:00:00-03:00");
   const custom = [
     { id: "m1", category: "manutencao", available: false, price: 50 },
     { id: "m2", category: "manutencao", available: true, price: 60, blockedUntil: "2026-12-25T00:00:00.000Z" },
@@ -206,4 +206,12 @@ test("contratos de index.html, js/auth.js e css/home-v1.css seguem as decisões 
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
   assert.match(css, /:focus-visible/);
   assert.match(css, /rgba\(217,\s*164,\s*65,\s*0\.22\)/);
+});
+
+
+test('revisão cruzada: barra some na consultoria e catálogo tem catch', async () => {
+  const css = await readFile(new URL('../css/home-v1.css', import.meta.url), 'utf8');
+  const js = await readFile(new URL('../js/home-v1.js', import.meta.url), 'utf8');
+  assert.match(css, /body:has\(#consultPanel:not\(\.hidden\)\) \.home-mobile-bar/);
+  assert.match(js, /fetchCatalog\(\)[\s\S]*?\.catch\(\(\) =>/);
 });

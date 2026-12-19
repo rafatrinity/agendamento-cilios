@@ -13,6 +13,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="css/home-v1.css" />
+  <link rel="stylesheet" href="css/schedule-v1.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -223,7 +224,7 @@
       </div>
       <div class="footer-detail">
         <span>Horário de atendimento</span>
-        <strong>Segunda a sábado · 09h às 19h</strong>
+        <strong>Segunda a sábado · início entre 08h e 18h</strong>
       </div>
       <div class="footer-detail">
         <span>Navegue</span>
@@ -260,7 +261,7 @@
       <div class="modal-body details-modal-body">
         <p id="detailsDescription" class="details-description"></p>
         <div class="details-price-duration" aria-label="Valor e duração do procedimento">
-          <div><span>Valor</span><strong id="detailsPrice"></strong></div>
+          <div><span>Valor</span><div id="detailsPrice" class="details-price-value"></div></div>
           <div><span>Duração</span><strong id="detailsDuration"></strong></div>
         </div>
         <div class="details-info-grid">
@@ -269,7 +270,7 @@
           <div class="details-info-wide"><span>Manutenção</span><strong id="detailsMaintenance"></strong></div>
         </div>
         <div class="details-modal-actions">
-          <button id="detailsBookBtn" class="btn btn-primary" type="button">Escolher este procedimento</button>
+          <button id="detailsBookBtn" class="btn btn-primary" type="button">Escolher horário</button>
         </div>
       </div>
     </div>
@@ -303,7 +304,7 @@
             <span class="step-num">1</span>
             <div>
               <strong>Escolha o dia e horário</strong>
-              <p>Selecione uma data e um dos horários disponíveis.</p>
+              <p>Seg a sáb · horários flexíveis · reserve com 1h de antecedência.</p>
             </div>
           </div>
           <fieldset id="intakeRemovalField" class="intake-fieldset">
@@ -312,7 +313,7 @@
               <label><input type="radio" name="intakeRemoval" value="no" checked /> Não</label>
               <label><input type="radio" name="intakeRemoval" value="yes" /> Sim</label>
             </div>
-            <p class="intake-help">A seleção é informativa. Só altera duração ou valor quando houver uma regra definida no catálogo.</p>
+            <p class="intake-help">Marcar “Sim” adiciona 30 min à duração do atendimento, exceto quando o procedimento já for só remoção. O valor adicional aparece no resumo antes de confirmar.</p>
           </fieldset>
           <p id="bookingSelectionNotice" class="booking-selection-notice hidden" role="status" aria-live="polite"></p>
           <div class="calendar-toolbar">
@@ -321,9 +322,17 @@
             <button id="calendarNextBtn" class="calendar-nav-btn" type="button" aria-label="Ver datas seguintes">›</button>
           </div>
           <div id="dateStrip" class="date-strip" aria-label="Selecionar data nos próximos 30 dias"></div>
-          <button id="nextAvailableBtn" class="btn btn-details next-available-btn" type="button">Próximo horário disponível</button>
+          <button id="nextAvailableBtn" class="btn btn-details next-available-btn" type="button">Ver próximo dia com vaga</button>
           <p id="nextAvailableStatus" class="next-available-status" role="status" aria-live="polite"></p>
           <div id="slotGrid" class="slot-grid" aria-label="Selecionar horário"></div>
+          <div id="scheduleStickyBar" class="schedule-sticky-bar" aria-live="polite">
+            <div class="schedule-sticky-summary">
+              <span id="scheduleStickyProcedure"></span>
+              <strong id="scheduleStickyDate">Escolha uma data</strong>
+              <span id="scheduleStickyTime">Escolha um horário disponível</span>
+            </div>
+            <button id="scheduleContinueBtn" class="btn btn-primary" type="button" disabled>Continuar</button>
+          </div>
         </div>
 
         <form id="bookingForm" class="step-box" novalidate>
@@ -335,7 +344,8 @@
             </div>
           </div>
 
-          <div id="bookingContactFields">
+          <div id="bookingContactFields" class="hidden">
+          <button id="bookingDateBackBtn" class="btn btn-secondary booking-date-back" type="button">Voltar para data e horário</button>
           <div id="googleDisconnectedBox" class="google-inline-row">
             <button id="modalGoogleBtn" class="btn btn-google-sm" type="button">
               <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
