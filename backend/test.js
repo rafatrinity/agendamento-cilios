@@ -3197,6 +3197,9 @@ test("Mercado Pago: Pix expirado regenera nova cobrança com nova janela", async
       raw.id = calls === 1 ? MP_ORDER_ID : "ORDTST02MA3K410ZAYM0EK28N1EQA0HD";
       return raw;
     },
+    mercadopagoPixGetFn: async () => mpRawOrder(
+      mercadoPagoPixReferenceId(MP_PAYLOAD.bookingEventId), "canceled", "expired"
+    ),
   });
   await withServer(options, async (baseUrl) => {
     const first = await postMpOrder(baseUrl);
