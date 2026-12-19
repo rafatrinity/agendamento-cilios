@@ -1,0 +1,243 @@
+/* Issue #116 — agenda v1: layout uniforme, estados e bottom sheets. */
+#bookingDateStep {
+  display: grid;
+  gap: 16px;
+}
+#bookingDateStep > * { margin-block: 0; }
+#bookingDateStep .intake-fieldset { padding: 14px 16px; }
+#bookingDateStep .calendar-toolbar { margin: 0; }
+#bookingDateStep .date-strip { margin: 0; }
+#bookingDateStep .slot-grid { margin: 0; }
+#procedureDetailsModal {
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 0 max(0px, 100lvh - 100dvh);
+  background: rgba(28, 22, 19, .58);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+#procedureDetailsModal .details-modal-card {
+  width: min(100%, 560px);
+  max-width: 560px;
+  max-height: min(92dvh, 860px);
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,.5);
+  border-radius: 26px 26px 0 0;
+  display: flex;
+  flex-direction: column;
+  animation: scheduleSheetRise 280ms cubic-bezier(.2,.75,.25,1) backwards;
+  box-shadow: 0 -16px 55px rgba(18,13,11,.2);
+}
+#procedureDetailsModal .details-modal-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 22px 22px max(24px, env(safe-area-inset-bottom));
+}
+#procedureDetailsModal .modal-header {
+  flex: 0 0 auto;
+  padding: 22px 22px 16px;
+}
+.details-price-value {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.details-original-price {
+  color: var(--text-muted);
+  font-size: .9rem;
+  font-weight: 500;
+  text-decoration: line-through;
+}
+.details-current-price { color: var(--accent-dark); }
+#detailsBookBtn { min-height: 50px; width: 100%; }
+.date-strip { gap: 10px; padding: 8px 3px 12px; }
+.date-chip {
+  min-width: 70px;
+  min-height: 76px;
+  border: 2px solid rgba(158,123,79,.2);
+  border-radius: 16px;
+  gap: 3px;
+  transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+.date-chip.active {
+  border: 2px solid var(--gold);
+  background: #fffaf1;
+  color: var(--text);
+  box-shadow: 0 0 0 3px rgba(158,123,79,.14), 0 6px 18px rgba(158,123,79,.12);
+}
+.date-chip.is-closed {
+  opacity: .48;
+  cursor: not-allowed;
+  background: #f0eeeb;
+  border-style: dashed;
+}
+.date-chip.is-closed small {
+  color: var(--text-muted);
+  font-size: .65rem;
+  font-weight: 700;
+}
+.slot-btn { min-height: 54px; }
+.slot-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-light);
+  color: var(--accent-dark);
+  box-shadow: 0 0 0 2px rgba(166,99,83,.12);
+}
+.timeline-row.is-disabled .timeline-time {
+  color: #817975;
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.slot-btn:disabled {
+  color: #817975;
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  background: #f2efed;
+  border-color: #e3ddda;
+  opacity: .76;
+  cursor: not-allowed;
+}
+.slot-empty {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 4px;
+  padding: 18px;
+  border: 1px solid rgba(166,99,83,.18);
+  border-radius: 16px;
+  background: #fbf3f0;
+  text-align: center;
+}
+.slot-empty strong { color: var(--text); }
+.slot-empty p { color: var(--text-muted); font-size: .88rem; }
+.slot-empty-closed { background: #f5f1ed; }
+.slot-whatsapp-link {
+  min-height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: center;
+  text-decoration: none;
+}
+.slot-loading {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 10px;
+  padding: 4px 0;
+}
+.schedule-skeleton {
+  height: 68px;
+  border-radius: 14px;
+  background: linear-gradient(100deg, #eee8e2 20%, #f8f3ee 40%, #eee8e2 60%);
+  background-size: 220% 100%;
+  animation: scheduleShimmer 1.2s ease-in-out infinite;
+}
+.slot-loading p { grid-column: 1 / -1; color: var(--text-muted); text-align: center; font-size: .86rem; }
+@keyframes scheduleShimmer { to { background-position-x: -220%; } }
+@keyframes scheduleSheetRise {
+  from { transform: translateY(28px); opacity: .7; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.schedule-sticky-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 18px -18px -18px;
+  padding: 14px 18px max(14px, env(safe-area-inset-bottom));
+  border-top: 1px solid rgba(35,31,30,.1);
+  background: rgba(255,255,255,.96);
+  box-shadow: 0 -8px 24px rgba(35,31,30,.07);
+  backdrop-filter: blur(12px);
+}
+.schedule-sticky-summary {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  line-height: 1.35;
+}
+.schedule-sticky-summary span:first-child {
+  color: var(--text-muted);
+  font-size: .72rem;
+  font-weight: 700;
+}
+.schedule-sticky-summary strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: .9rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.schedule-sticky-summary span:last-child {
+  color: var(--accent-dark);
+  font-size: .78rem;
+  font-weight: 700;
+}
+.schedule-sticky-bar .btn {
+  flex: 0 0 auto;
+  min-width: 116px;
+  min-height: 48px;
+}
+.schedule-sticky-bar .btn:disabled { opacity: .48; cursor: not-allowed; }
+.booking-date-back { min-height: 44px; margin: 0 0 16px; }
+.date-chip:focus-visible,
+.slot-btn:focus-visible,
+.schedule-sticky-bar button:focus-visible,
+.slot-whatsapp-link:focus-visible {
+  outline: 3px solid rgba(158,123,79,.5);
+  outline-offset: 3px;
+}
+#bookingModal .modal-body { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
+#bookingModal .modal-actions { position: sticky; bottom: 0; z-index: 2; }
+@media (max-width: 560px) {
+  #procedureDetailsModal .details-modal-card {
+    width: 100%;
+    max-height: min(94dvh, 900px);
+    border-radius: 24px 24px 0 0;
+  }
+  #procedureDetailsModal .details-modal-body { padding: 18px 18px max(20px, env(safe-area-inset-bottom)); }
+  #procedureDetailsModal .modal-header { padding: 20px 18px 14px; }
+  .schedule-sticky-bar { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; }
+  .schedule-sticky-bar .btn { min-width: 104px; padding-inline: 14px; }
+}
+@media (max-height: 680px) {
+  #procedureDetailsModal .details-modal-card { max-height: 96dvh; }
+  #procedureDetailsModal .details-modal-body { padding-top: 14px; padding-bottom: 18px; }
+  #procedureDetailsModal .modal-header { padding-top: 14px; padding-bottom: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #procedureDetailsModal .details-modal-card,
+  .schedule-skeleton { animation: none; }
+  .date-chip { transition: none; }
+}
+
+
+.date-chip.active span { color: var(--text-muted); }
+#slotGrid .slot-btn { min-height: 54px; }
+#slotGrid .slot-btn.active {
+  border-color: var(--v1-terracotta-dark, var(--accent-dark));
+  background: var(--v1-terracotta-dark, var(--accent-dark));
+  color: #fff;
+  box-shadow: var(--v1-shadow-glow, 0 10px 28px rgba(217,164,65,.22));
+}
+#slotGrid .slot-btn.active .timeline-slot-status,
+#slotGrid .slot-btn.active .timeline-slot-badge { color: #fff; }
+#slotGrid .slot-btn:disabled {
+  color: #6f6661;
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  background: #f2efed;
+  border-color: #e3ddda;
+  opacity: .82;
+  cursor: not-allowed;
+}
+#slotGrid .timeline-row.is-disabled .timeline-time {
+  color: #6f6661;
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}

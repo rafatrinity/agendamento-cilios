@@ -58,6 +58,52 @@ test("deriva nome, preço e duração do catálogo do servidor ignorando valores
   assert.equal(result.booking.priceFormatted, "R$ 180,00");
 });
 
+
+test("duração efetiva aceita Russo às 18h até 21h e não duplica remoção avulsa", () => {
+  const russian = validateAndResolveBooking({
+    procId: "volume-russo",
+    dateIso: "2026-12-11",
+    time: "18:00",
+    clientName: "Maria Silva",
+    clientPhone: "21999998888",
+    intakeRemoval: "yes",
+  }, FIXED_NOW);
+  assert.equal(russian.ok, true);
+  assert.equal(russian.booking.durationMin, 180);
+  assert.equal(russian.booking.end.toISOString(), "2026-12-12T00:00:00.000Z");
+
+  const catalog = {
+    ...PROCEDURES_CATALOG,
+    "remocao-cilios": {
+      id: "remocao-cilios", name: "Remoção de extensão", available: true,
+      durationMin: 45, price: 50,
+    },
+  };
+  const removalOnly = validateAndResolveBooking({
+    procId: "remocao-cilios",
+    dateIso: "2026-12-11",
+    time: "18:00",
+    clientName: "Maria Silva",
+    clientPhone: "21999998888",
+    intakeRemoval: "yes",
+  }, FIXED_NOW, catalog);
+  assert.equal(removalOnly.ok, true);
+  assert.equal(removalOnly.booking.durationMin, 45);
+});
+
+test("backend aceita somente os seis horários de início publicados", () => {
+  for (const time of ["09:00", "18:30", "07:30", "19:00"]) {
+    const result = validateAndResolveBooking({
+      procId: "volume-brasileiro",
+      dateIso: "2026-12-11",
+      time,
+      clientName: "Maria Silva",
+      clientPhone: "21999998888",
+    }, FIXED_NOW);
+    assert.equal(result.ok, false, `Horário não permitido: ${time}`);
+  }
+});
+
 test("intake mínimo aceita sensibilidade e remoção e limita observações", () => {
   const result = validateAndResolveBooking(
     {
@@ -76,6 +122,8 @@ test("intake mínimo aceita sensibilidade e remoção e limita observações", (
   assert.equal(result.ok, true);
   assert.equal(result.booking.intakeSensitivity, "yes");
   assert.equal(result.booking.intakeRemoval, "yes");
+  assert.equal(result.booking.durationMin, 150);
+  assert.equal(result.booking.end.toISOString(), "2026-12-11T15:30:00.000Z");
   assert.equal(result.booking.intakeNotes, "Prefiro um efeito discreto.");
 });
 
@@ -107,8 +155,8 @@ test("rejeita procedimento inexistente, data inválida, passado, domingo e pós-
     { procId: "volume-brasileiro", dateIso: "2026-02-30", time: "10:00" },
     { procId: "volume-brasileiro", dateIso: "2026-12-10", time: "10:00" }, // passado
     { procId: "volume-brasileiro", dateIso: "2026-12-13", time: "10:00" }, // domingo
-    { procId: "volume-brasileiro", dateIso: "2026-12-11", time: "08:30" }, // antes das 09:00
-    { procId: "volume-russo", dateIso: "2026-12-11", time: "17:30" }, // 17:30 + 2h30 = 20:00 > 19:00
+    { procId: "volume-brasileiro", dateIso: "2026-12-11", time: "07:30" }, // antes das 08:00
+    { procId: "volume-russo", dateIso: "2026-12-11", time: "19:00" }, // início após 18:00
   ];
 
   for (const overrides of cases) {
@@ -164,7 +212,7 @@ test("POST /book reconsulta freeBusy e retorna 409 quando horário está ocupado
       body: JSON.stringify({
         procId: "volume-brasileiro",
         dateIso: "2026-12-11",
-        time: "10:30",
+        time: "10:00",
         clientName: "Maria Silva",
         clientPhone: "21999998888",
       }),
@@ -211,7 +259,7 @@ test("POST /book cria evento com dados do catálogo e evita duplicação no reen
       durationMin: 5, // tentativa de adulteração
       priceFormatted: "R$ 0,01",
       dateIso: "2026-12-12",
-      time: "13:30",
+      time: "12:00",
       clientName: "Ana Paula",
       clientPhone: "21988887777",
       intakeSensitivity: "yes",
@@ -299,7 +347,7 @@ test("POST /book bloqueia criação quando freeBusy retorna calendário ausente 
       body: JSON.stringify({
         procId: "volume-brasileiro",
         dateIso: "2026-12-11",
-        time: "10:30",
+        time: "10:00",
         clientName: "Maria Silva",
         clientPhone: "21999998888",
       }),
@@ -337,7 +385,7 @@ test("POST /book alerta calendar_freebusy_failed quando freeBusy falha com 403/5
         body: JSON.stringify({
           procId: "volume-brasileiro",
           dateIso: "2026-12-11",
-          time: "10:30",
+          time: "10:00",
           clientName: "Maria Silva",
           clientPhone: "21999998888",
         }),
@@ -389,7 +437,7 @@ test("POST /book rejeita com 409 quando o mesmo requestId é reutilizado com dad
         requestId: "req-reused-1",
         procId: "volume-brasileiro",
         dateIso: "2026-12-12",
-        time: "09:00",
+        time: "08:00",
         clientName: "Ana Paula",
         clientPhone: "21988887777",
       }),
@@ -432,7 +480,7 @@ function validBookingPayload(overrides = {}) {
     requestId: "req-test-30",
     procId: "volume-brasileiro",
     dateIso: "2026-12-11",
-    time: "10:30",
+    time: "10:00",
     clientName: "Maria Silva",
     clientPhone: "21999998888",
     ...overrides,
@@ -490,20 +538,20 @@ test("regras de passado respeitam America/Sao_Paulo na virada do dia em UTC", ()
   };
 
   const nextLocalDay = validateAndResolveBooking(
-    { ...payload, dateIso: "2026-12-11", time: "09:00" },
+    { ...payload, dateIso: "2026-12-11", time: "08:00" },
     nowMs
   );
   assert.equal(nextLocalDay.ok, true);
-  assert.equal(nextLocalDay.booking.start.toISOString(), "2026-12-11T12:00:00.000Z");
+  assert.equal(nextLocalDay.booking.start.toISOString(), "2026-12-11T11:00:00.000Z");
 
   const previousLocalDay = validateAndResolveBooking(
-    { ...payload, dateIso: "2026-12-10", time: "17:30" },
+    { ...payload, dateIso: "2026-12-10", time: "18:00" },
     nowMs
   );
   assert.equal(previousLocalDay.ok, false);
 
   const exactlyNow = validateAndResolveBooking(
-    { ...payload, dateIso: "2026-12-11", time: "09:00" },
+    { ...payload, dateIso: "2026-12-11", time: "08:00" },
     Date.parse("2026-12-11T12:00:00Z")
   );
   assert.equal(exactlyNow.ok, false);
@@ -615,7 +663,7 @@ test("notificação vai só à profissional com os 7 parâmetros do template", a
         "Maria Silva",
         PROCEDURES_CATALOG["volume-brasileiro"].name,
         "11/12/2026",
-        "10:30",
+        "10:00",
         "5521999998888",
         "Prefiro efeito discreto.",
         encodeURIComponent(
@@ -789,28 +837,28 @@ test("backend aplica janela de 30 dias e antecedência mínima sem pausa fixa", 
   };
 
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "volume-brasileiro", dateIso: "2027-01-09", time: "09:00",
+    ...base, procId: "volume-brasileiro", dateIso: "2027-01-09", time: "08:00",
   }, FIXED_NOW).ok, true);
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "volume-brasileiro", dateIso: "2027-01-11", time: "09:00",
+    ...base, procId: "volume-brasileiro", dateIso: "2027-01-11", time: "08:00",
   }, FIXED_NOW).ok, false);
 
-  const oneHourBefore = Date.parse("2026-12-11T08:00:00-03:00");
+  const oneHourBefore = Date.parse("2026-12-11T07:00:00-03:00");
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "manutencao-brasileiro", dateIso: "2026-12-11", time: "09:00",
+    ...base, procId: "manutencao-brasileiro", dateIso: "2026-12-11", time: "08:00",
   }, oneHourBefore).ok, true);
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "manutencao-brasileiro", dateIso: "2026-12-11", time: "09:00",
+    ...base, procId: "manutencao-brasileiro", dateIso: "2026-12-11", time: "08:00",
   }, oneHourBefore + 60_000).ok, false);
 
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "volume-brasileiro", dateIso: "2026-12-11", time: "10:30",
+    ...base, procId: "volume-brasileiro", dateIso: "2026-12-11", time: "10:00",
   }, FIXED_NOW).ok, true);
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "volume-brasileiro", dateIso: "2026-12-11", time: "10:30",
+    ...base, procId: "volume-brasileiro", dateIso: "2026-12-11", time: "10:00",
   }, FIXED_NOW).ok, true);
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "volume-russo", dateIso: "2026-12-11", time: "10:30",
+    ...base, procId: "volume-russo", dateIso: "2026-12-11", time: "10:00",
   }, FIXED_NOW).ok, true);
 });
 
@@ -2628,22 +2676,22 @@ test("agenda (#77): parser resolve datas relativas e horários no fuso do salão
   // FIXED_NOW: quinta 10/12/2026 12:00 BRT.
   assert.deepEqual(parseCommand("amanhã não trabalho", FIXED_NOW), {
     kind: "schedule_block",
-    block: { dateIso: "2026-12-11", startMin: 540, endMin: 1140 },
+    block: { dateIso: "2026-12-11", startMin: 480, endMin: 1260 },
     summary: "sexta-feira, 11/12/2026: sem atendimento o dia todo",
   });
   assert.equal(parseCommand("bloqueia dia 25/12", FIXED_NOW).block.dateIso, "2026-12-25");
   const until = parseCommand("sexta só até as 15h", FIXED_NOW);
-  assert.deepEqual(until.block, { dateIso: "2026-12-11", startMin: 900, endMin: 1140 });
+  assert.deepEqual(until.block, { dateIso: "2026-12-11", startMin: 900, endMin: 1260 });
   assert.match(until.summary, /sexta-feira, 11\/12\/2026: atendimento só até as 15h/);
   const from = parseCommand("sexta começo às 11h", FIXED_NOW);
-  assert.deepEqual(from.block, { dateIso: "2026-12-11", startMin: 540, endMin: 660 });
+  assert.deepEqual(from.block, { dateIso: "2026-12-11", startMin: 480, endMin: 660 });
   assert.equal(parseCommand("desbloqueia dia 25/12", FIXED_NOW).kind, "schedule_unblock");
   assert.equal(parseCommand("quais dias estão bloqueados?", FIXED_NOW).kind, "schedule_query");
   // Com procedimento, continua sendo bloqueio de procedimento (#69).
   assert.equal(parseCommand("bloqueia o egípcio dia 30/12", FIXED_NOW).kind, "block");
   // Ambíguos/fora das regras: esclarece, nunca chuta.
   assert.equal(parseCommand("só até as 15h", FIXED_NOW).kind, "clarify");
-  assert.match(parseCommand("sexta só até as 20h", FIXED_NOW).text, /9h às 19h/);
+  assert.match(parseCommand("sexta só até as 21h", FIXED_NOW).text, /8h e 21h/);
   assert.match(parseCommand("bloqueia dia 13/12", FIXED_NOW).text, /já não atende/);
   assert.match(parseCommand("bloqueia dia 31/02", FIXED_NOW).text, /não existe/);
   assert.match(parseCommand("bloqueia dia 01/12/2026", FIXED_NOW).text, /já passou/);
@@ -2706,13 +2754,13 @@ test("agenda (#77) revisão Gemini: remoção, turno/janela, próxima semana e v
 
   // 2. Turno/janela não vira dia inteiro em silêncio.
   assert.deepEqual(parseCommand("sexta não trabalho à tarde", FIXED_NOW).block,
-    { dateIso: "2026-12-11", startMin: 720, endMin: 1140 });
+    { dateIso: "2026-12-11", startMin: 720, endMin: 1260 });
   assert.deepEqual(parseCommand("bloqueia dia 25/12 de manhã", FIXED_NOW).block,
-    { dateIso: "2026-12-25", startMin: 540, endMin: 720 });
+    { dateIso: "2026-12-25", startMin: 480, endMin: 720 });
   assert.deepEqual(parseCommand("bloqueia sexta das 14h às 16h", FIXED_NOW).block,
     { dateIso: "2026-12-11", startMin: 840, endMin: 960 });
   assert.deepEqual(parseCommand("sexta só trabalho de manhã", FIXED_NOW).block,
-    { dateIso: "2026-12-11", startMin: 720, endMin: 1140 });
+    { dateIso: "2026-12-11", startMin: 720, endMin: 1260 });
   assert.equal(parseCommand("sexta trabalho à tarde", FIXED_NOW).kind, "clarify");
   assert.equal(parseCommand("sexta das 14h às 16h", FIXED_NOW).kind, "clarify");
   assert.equal(
@@ -2763,13 +2811,13 @@ test("agenda (#77) revisão Gemini: remoção, turno/janela, próxima semana e v
 
   // 6. Limites de atendimento sem pedir procedimento.
   assert.deepEqual(parseCommand("sexta trabalho até as 15h", FIXED_NOW).block,
-    { dateIso: "2026-12-11", startMin: 900, endMin: 1140 });
+    { dateIso: "2026-12-11", startMin: 900, endMin: 1260 });
   assert.deepEqual(parseCommand("sexta só a partir das 11h", FIXED_NOW).block,
-    { dateIso: "2026-12-11", startMin: 540, endMin: 660 });
+    { dateIso: "2026-12-11", startMin: 480, endMin: 660 });
   // E o sentido inverso continua distinto, sem inverter.
   assert.deepEqual(
     parseCommand("sexta não trabalho até as 15h", FIXED_NOW).block,
-    { dateIso: "2026-12-11", startMin: 540, endMin: 900 }
+    { dateIso: "2026-12-11", startMin: 480, endMin: 900 }
   );
   assert.equal(parseCommand("bloqueia sexta até as 15h", FIXED_NOW).kind, "clarify");
 });

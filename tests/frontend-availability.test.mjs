@@ -15,7 +15,7 @@ import {
 } from "../js/api.js";
 import { state } from "../js/state.js";
 import { maskPhone } from "../js/ui.js";
-import { CONFIG, getUpcomingDays, getSlotUnavailableReason, PROCEDURES } from "../js/data.js";
+import { CONFIG, BASE_SLOTS, getUpcomingDays, getSlotUnavailableReason, getEffectiveDurationMin, PROCEDURES } from "../js/data.js";
 
 const originalFetch = globalThis.fetch;
 
@@ -61,8 +61,8 @@ test("frontend usa somente intervalos reais para bloquear horários", async () =
       return {
         busy: [
           {
-            start: "2026-12-11T12:00:00Z",
-            end: "2026-12-11T13:00:00Z",
+            start: "2026-12-11T11:00:00Z",
+            end: "2026-12-11T12:00:00Z",
           },
         ],
       };
@@ -71,9 +71,9 @@ test("frontend usa somente intervalos reais para bloquear horários", async () =
 
   const intervals = await fetchProBusyIntervals("2026-12-11");
 
-  // 09:00 em America/Sao_Paulo equivale a 12:00 UTC.
-  assert.equal(hasBusyOverlap("2026-12-11", "09:00", 90, intervals), true);
-  assert.equal(hasBusyOverlap("2026-12-11", "10:30", 90, intervals), false);
+  // 08:00 em America/Sao_Paulo equivale a 11:00 UTC.
+  assert.equal(hasBusyOverlap("2026-12-11", "08:00", 90, intervals), true);
+  assert.equal(hasBusyOverlap("2026-12-11", "10:00", 90, intervals), false);
 });
 
 test("frontend propaga HTTP 409 e invalida o cache de disponibilidade da data", async () => {
@@ -136,26 +136,29 @@ test("sem seletor de canal nem campo de e-mail; WhatsApp é o contato principal"
   assert.match(mainSource, /profissional confirmará pelo WhatsApp/);
 });
 
-test("calendário cobre 30 dias em America/Sao_Paulo sem domingos nem virada UTC", () => {
+test("calendário cobre 30 dias em America/Sao_Paulo mantendo domingos visíveis e fechados", () => {
   // 02:30 UTC ainda é 23:30 do dia anterior em São Paulo.
   const days = getUpcomingDays(30, new Date("2026-12-11T02:30:00Z"));
 
   assert.equal(days[0].iso, "2026-12-10");
   assert.equal(days.at(-1).iso, "2027-01-09");
-  assert.equal(days.length, 27);
-  assert.ok(days.every((day) => day.dateObj.getUTCDay() !== 0));
+  assert.equal(days.length, 31);
+  assert.ok(days.some((day) => day.isSunday && day.dayOfWeek === 0));
+  assert.ok(days.every((day) => day.isSunday === (day.dayOfWeek === 0)));
 });
 
 test("frontend bloqueia passado, antecedência e fechamento sem pausa fixa", () => {
-  const now = Date.parse("2026-12-10T08:30:00-03:00");
+  const now = Date.parse("2026-12-10T07:30:00-03:00");
 
-  assert.equal(getSlotUnavailableReason("2026-12-10", "09:00", 60, now), "lead");
-  assert.equal(getSlotUnavailableReason("2026-12-10", "09:30", 60, now), null);
-  assert.equal(getSlotUnavailableReason("2026-12-11", "10:30", 90, now), null);
-  assert.equal(getSlotUnavailableReason("2026-12-11", "10:30", 120, now), null);
-  assert.equal(getSlotUnavailableReason("2026-12-11", "10:30", 150, now), null);
-  assert.equal(getSlotUnavailableReason("2026-12-11", "17:30", 90, now), null);
-  assert.equal(getSlotUnavailableReason("2026-12-11", "17:30", 150, now), "closing");
+  assert.deepEqual(BASE_SLOTS, ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"]);
+  assert.equal(getSlotUnavailableReason("2026-12-10", "08:00", 60, now), "lead");
+  assert.equal(getSlotUnavailableReason("2026-12-10", "10:00", 60, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "10:00", 90, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "10:00", 120, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "10:00", 150, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "18:00", 180, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "18:00", 210, now), "closing");
+  assert.equal(getSlotUnavailableReason("2026-12-13", "10:00", 60, now), "closed");
 });
 
 test("interface oferece navegação de 30 dias e busca do próximo horário", async () => {
@@ -167,6 +170,8 @@ test("interface oferece navegação de 30 dias e busca do próximo horário", as
   assert.match(indexSource, /id="calendarPrevBtn"/);
   assert.match(indexSource, /id="calendarNextBtn"/);
   assert.match(indexSource, /id="nextAvailableBtn"/);
+  assert.match(indexSource, /Ver próximo dia com vaga/);
+  assert.match(indexSource, /id="scheduleContinueBtn"/);
   assert.match(mainSource, /async function findNextAvailableSlot/);
   assert.match(mainSource, /Não há horários disponíveis nos próximos 30 dias/);
 });
@@ -227,7 +232,7 @@ test("modal de manutenção não depende mais de contexto redundante e remoção
 test("trocar procedimento limpa seleção temporal e preserva contato", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
   const block = mainSource.match(/function openBookingModal\(procId\) \{([\s\S]*?)\n\}\n\nfunction closeBookingModal/)?.[1] || "";
-  assert.match(block, /state\.selectedDateIdx = 0/);
+  assert.match(block, /state\.selectedDateIdx = firstBookableDayIndex\(\)/);
   assert.match(block, /state\.selectedTime = null/);
   assert.match(block, /bookingSelectionNotice/);
   assert.match(block, /hadPreviousTemporalChoice/);
@@ -277,7 +282,7 @@ test("revisão oculta etapa de dados e distribui as três ações", async () => 
   ]);
   assert.match(indexSource, /id="bookingContactStepTitle"/);
   assert.match(indexSource, /id="bookingModalActions"/);
-  assert.match(mainSource, /bookingContactStepTitle.*classList\.toggle\("hidden", isReview\)/);
+  assert.match(mainSource, /bookingContactStepTitle.*classList\.toggle\("hidden", !showContact\)/);
   assert.match(mainSource, /bookingModalActions.*classList\.toggle\("is-review", isReview\)/);
   assert.match(styleSource, /\.modal-actions\.is-review\s*\{[^}]*grid-template-columns:[^}]*1\.2fr/s);
 });
@@ -841,4 +846,45 @@ test("homologação: página gerada tem banner, noindex e está em sincronia", a
   assert.match(page, /HOMOLOGAÇÃO — pagamentos de teste/);
   assert.match(page, /noindex, nofollow/);
   assert.doesNotMatch(page, /rel="canonical"/);
+});
+
+
+test("duração efetiva inclui 30 minutos de remoção e preserva procedimento de remoção", () => {
+  const russian = PROCEDURES.find((proc) => proc.id === "volume-russo");
+  assert.equal(getEffectiveDurationMin(russian, "no"), 150);
+  assert.equal(getEffectiveDurationMin(russian, "yes"), 180);
+  assert.equal(getEffectiveDurationMin({ id: "remocao-cilios", name: "Remoção de extensão", durationMin: 45 }, "yes"), 45);
+});
+
+test("issue 116: datas e seleção têm estados acessíveis e layout dedicado", async () => {
+  const [indexSource, mainSource, cssSource] = await Promise.all([
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../css/schedule-v1.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(indexSource, /schedule-v1\.css/);
+  assert.match(mainSource, /aria-disabled="\$\{closed\}"/);
+  assert.match(mainSource, /Falar com a Amanda/);
+  assert.match(mainSource, /scheduleContinueBtn/);
+  assert.match(mainSource, /bookingDateBackBtn/);
+  assert.match(mainSource, /detailsTouchStartY/);
+  assert.match(cssSource, /schedule-sticky-bar/);
+  assert.match(cssSource, /text-decoration: line-through/);
+  assert.match(cssSource, /min-height: 44px/);
+});
+
+
+test('revisão Gemini #116: contraste, especificidade, sheet e gesto', async () => {
+  const css = await readFile(new URL('../css/schedule-v1.css', import.meta.url), 'utf8');
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const main = await readFile(new URL('../js/main.js', import.meta.url), 'utf8');
+  assert.match(css, /\.date-chip\.active \{[\s\S]*?color: var\(--text\);/);
+  assert.match(css, /#slotGrid \.slot-btn\.active \{[\s\S]*?background: var\(--v1-terracotta-dark/);
+  assert.match(css, /#procedureDetailsModal \{[\s\S]*?padding: 0 0 max\(0px, 100lvh - 100dvh\);/);
+  assert.match(css, /scheduleSheetRise 280ms[^;]*backwards;/);
+  assert.match(main, /event\.touches\.length === 1/);
+  assert.match(main, /detailsBody\?\.scrollTop/);
+  assert.match(main, /touchcancel/);
+  assert.match(html, /Seg a sáb · horários flexíveis · reserve com 1h de antecedência/);
+  assert.match(html, /adiciona 30 min à duração/);
 });
