@@ -9,7 +9,7 @@ function prefillSessionFields(user) {
   if (nameInput && !nameInput.value.trim() && user.name) {
     nameInput.value = user.name;
   }
-  const emailInput = document.getElementById("pixOfferEmail");
+  const emailInput = document.getElementById("clientEmail");
   if (emailInput && !emailInput.value.trim() && user.email) {
     emailInput.value = user.email;
   }
