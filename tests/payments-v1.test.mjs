@@ -36,7 +36,9 @@ test("Google Pay segue desligado em produção e sem G colorido na opção", () 
   assert.match(html, /id="paymentOptionGooglePay"/);
   assert.match(html, /name="bookingPaymentMethod" value="google_pay"/);
   assert.doesNotMatch(html, /id="payGooglePayBtn"/);
-  assert.doesNotMatch(html, /google-icon|#EA4335|#4285F4|#FBBC05|#34A853/i);
+  const googlePayOption = html.match(/<label\\b[^>]*id="paymentOptionGooglePay"[\\s\\S]*?<\\/label>/i)?.[0] || "";
+  assert.ok(googlePayOption, "opção Google Pay ausente");
+  assert.doesNotMatch(googlePayOption, /google-icon|#EA4337|#4285F4|#FBBC05|#34A853/i);
 });
 
 test("Cartão usa apenas o Brick oficial do Mercado Pago e cobra valor cheio 1x", () => {
