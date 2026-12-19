@@ -122,14 +122,16 @@ test("máscara de telefone normaliza código do país sem apagar DDD 55", async 
   assert.match(indexSource, /id="clientPhone"[^>]*maxlength="19"/);
 });
 
-test("sem seletor de canal nem campo de e-mail; WhatsApp é o contato principal", async () => {
+test("sem seletor de canal; WhatsApp é o contato principal e e-mail segue opcional para pagamento", async () => {
   const [indexSource, mainSource, apiSource] = await Promise.all([
     readFile(new URL("../index.html", import.meta.url), "utf8"),
     readFile(new URL("../js/main.js", import.meta.url), "utf8"),
     readFile(new URL("../js/api.js", import.meta.url), "utf8"),
   ]);
 
-  assert.doesNotMatch(indexSource, /notificationPreference|notificationSwitch|id="clientEmail"/);
+  assert.doesNotMatch(indexSource, /notificationPreference|notificationSwitch/);
+  assert.match(indexSource, /id="clientEmail"[^>]*type="email"/);
+  assert.match(indexSource, /E-mail \\(opcional\\)/i);
   assert.doesNotMatch(mainSource, /notificationPreference|updateNotificationFields/);
   assert.doesNotMatch(apiSource, /notificationPreference|clientEmail/);
   assert.match(indexSource, /<label for="clientPhone">Telefone \/ WhatsApp \*<\/label>/);
@@ -423,7 +425,7 @@ test("Pix Mercado Pago: validação local de e-mail/CPF com dígito verificador 
   assert.match(mainSource, /function isValidPixEmail/);
   assert.match(mainSource, /function isValidPixCpf/);
   assert.match(mainSource, /\(sum \* 10\) % 11 % 10/);
-  assert.match(mainSource, /Informe um e-mail válido para o pagamento antecipado/);
+  assert.match(mainSource, /Informe um e-mail válido para gerar o Pix/);
   assert.match(mainSource, /Informe um CPF válido para o pagamento antecipado/);
   assert.match(mainSource, /taxIdInput\.value = maskPixCpf\(taxIdInput\.value\)/);
   assert.match(mainSource, /maxlength="14"/);
@@ -667,7 +669,7 @@ test("Cartão Mercado Pago: Brick tokeniza no navegador, 1x, sem dado bruto", as
     readFile(new URL("../js/main.js", import.meta.url), "utf8"),
     readFile(new URL("../index.html", import.meta.url), "utf8"),
   ]);
-  assert.match(indexSource, /id="payCardBtn"[^>]*>Pagar antecipado no cartão/);
+  assert.doesNotMatch(indexSource, /id="payCardBtn"/);
   assert.match(indexSource, /id="cardSheetModal"/);
   assert.match(mainSource, /function isCardEnabled\(\)/);
   assert.match(mainSource, /MERCADOPAGO_PUBLIC_KEY/);
@@ -755,7 +757,7 @@ test("Google Pay Mercado Pago: SDK exibe botão, preço cheio, sem dado bruto", 
     readFile(new URL("../js/main.js", import.meta.url), "utf8"),
     readFile(new URL("../index.html", import.meta.url), "utf8"),
   ]);
-  assert.match(indexSource, /id="payGooglePayBtn"[^>]*>Pagar antecipado com Google Pay/);
+  assert.doesNotMatch(indexSource, /id="payGooglePayBtn"/);
   assert.match(indexSource, /id="googlePaySheetModal"/);
   assert.match(mainSource, /function isGooglePayEnabled\(\)/);
   assert.match(mainSource, /GOOGLE_PAY_MERCHANT_ID/);
