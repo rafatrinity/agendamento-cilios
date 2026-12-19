@@ -33,6 +33,13 @@ const PROCEDURE_PRESENTATION = {
     indication: "Para quem prefere cílios mais encorpados, com densidade e destaque.",
     maintenance: "A manutenção costuma ser avaliada entre 15 e 21 dias, conforme a retenção dos fios."
   },
+  "remocao": {
+    volumeLevel: 0,
+    volumeLabel: "Remoção",
+    retention: "Sessão única",
+    indication: "Para quem deseja remover extensões atuais com cuidado e preservar os fios naturais.",
+    maintenance: "Procedimento avulso, agendável sozinho pelo mesmo fluxo com 5% de desconto no Pix."
+  },
   "manutencao-fio-a-fio": {
     volumeLevel: 1,
     volumeLabel: "Leve",
@@ -72,9 +79,14 @@ const MAINTENANCE_BY_BASE_ID = {
 
 const STUDIO_MAPS_URL = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(CONFIG.STUDIO_ADDRESS)}`;
 
+const STUDIO_WHATSAPP_NUMBER = "5521973844875";
+
 let recommendedProcedureId = null;
 let bookingReviewStage = false;
 let bookingContactStage = false;
+let catalogTab = "colocacao";
+let catalogSelectedId = null;
+let waitlistProcId = null;
 const cardModeByBaseId = new Map();
 
 function findMaintenanceFor(baseProc) {
@@ -115,78 +127,156 @@ function discountPercent(proc) {
 
 function priceHtml(proc) {
   const pct = discountPercent(proc);
-  if (!pct) return `<strong class="product-price">${formatBRL(proc.price)}</strong>`;
-  return `<span class="price-promo"><s class="price-original" aria-label="Preço original ${formatBRL(proc.originalPrice)}">${formatBRL(proc.originalPrice)}</s> <strong class="product-price">${formatBRL(proc.price)}</strong> <span class="discount-badge">-${pct}%</span></span>`;
+  if (!pct) return `<strong class="catalog-v1-price">${formatBRL(proc.price)}</strong>`;
+  return `<span class="catalog-v1-price-group"><s class="catalog-v1-price-original" aria-label="Preço original ${formatBRL(proc.originalPrice)}">${formatBRL(proc.originalPrice)}</s> <strong class="catalog-v1-price">${formatBRL(proc.price)}</strong> <span class="catalog-v1-discount">-${pct}%</span></span>`;
+}
+
+function sortByOrder(list) {
+  return [...list].sort((a, b) => {
+    const orderA = Number.isInteger(a.sortOrder) ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+    const orderB = Number.isInteger(b.sortOrder) ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+    if (orderA !== orderB) return orderA - orderB;
+    return String(a.id).localeCompare(String(b.id));
+  });
+}
+
+function isValidWaitlistPhone(value) {
+  const rawDigits = String(value || "").replace(/\D/g, "");
+  const digits = rawDigits.length === 13 && rawDigits.startsWith("55")
+    ? rawDigits.slice(2)
+    : rawDigits;
+  return /^(?:11|12|13|14|15|16|17|18|19|21|22|24|27|28|31|32|33|34|35|37|38|41|42|43|44|45|46|47|48|49|51|53|54|55|61|62|63|64|65|66|67|68|69|71|73|74|75|77|79|81|82|83|84|85|86|87|88|89|91|92|93|94|95|96|97|98|99)9\d{8}$/.test(digits);
+}
+
+function buildWaitlistWhatsAppUrl(proc, phone) {
+  const message = `Olá! Gostaria de entrar na lista de espera para ${proc.name}. Meu WhatsApp para aviso é ${phone}.`;
+  return `https://wa.me/${STUDIO_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+}
+
+function catalogMediaHtml(proc) {
+  const isDataUri = typeof proc.image === "string" && proc.image.startsWith("data:");
+  if (!proc.image || isDataUri) {
+    return `
+      <div class="catalog-v1-media is-removal-placeholder" aria-hidden="true">
+        <svg viewBox="0 0 64 64" fill="none" focusable="false">
+          <path d="M14 35c6-8 12-12 18-12s12 4 18 12" stroke="#8C4F40" stroke-width="2.6" stroke-linecap="round"/>
+          <path d="M22 34l-3-6M29 29l-1.5-6M36 28.5l.8-6M43 31l3-5.5" stroke="#9E7B4F" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M22 44h20" stroke="#A66353" stroke-width="2" stroke-linecap="round" opacity="0.65"/>
+        </svg>
+      </div>
+    `;
+  }
+  const baseSrc = escapeHtml(proc.image).replace(/\.jpg$/i, "");
+  return `
+    <div class="catalog-v1-media">
+      <picture>
+        <source type="image/webp" srcset="${baseSrc}-400.webp 400w, ${baseSrc}-800.webp 800w, ${baseSrc}-1152.webp 1152w" sizes="(max-width: 520px) 84px, 104px" />
+        <img src="${escapeHtml(proc.image)}" width="1152" height="864" alt="${escapeHtml(proc.name)}" loading="lazy" />
+      </picture>
+    </div>
+  `;
+}
+
+function ensureValidCatalogSelection() {
+  const selected = catalogSelectedId
+    ? PROCEDURES.find((item) => item.id === catalogSelectedId && item.available !== false)
+    : null;
+  if (selected) return selected;
+  const firstAvailable = sortByOrder(PROCEDURES.filter((item) =>
+    catalogTab === "manutencao" ? item.category === "manutencao" : item.category !== "manutencao"
+  )).find((item) => item.available !== false)
+    || sortByOrder(PROCEDURES).find((item) => item.available !== false)
+    || null;
+  catalogSelectedId = firstAvailable ? firstAvailable.id : null;
+  return firstAvailable;
+}
+
+function updateCatalogBottomBar() {
+  const bar = document.getElementById("catalogBottomBar");
+  if (!bar) return;
+  const selected = ensureValidCatalogSelection();
+  if (!selected) {
+    bar.classList.add("hidden");
+    return;
+  }
+  const nameEl = document.getElementById("catalogBottomName");
+  const metaEl = document.getElementById("catalogBottomMeta");
+  const continueBtn = document.getElementById("catalogContinueBtn");
+  if (nameEl) nameEl.textContent = selected.name;
+  if (metaEl) metaEl.textContent = `${formatBRL(selected.price)} · ${selected.durationLabel}`;
+  if (continueBtn) continueBtn.dataset.procId = selected.id;
+  bar.classList.remove("hidden");
+}
+
+function updateCatalogTabs() {
+  const isManutencao = catalogTab === "manutencao";
+  const colocacaoTab = document.getElementById("catalogTabColocacao");
+  const manutencaoTab = document.getElementById("catalogTabManutencao");
+  const grid = document.getElementById("procedureGrid");
+  const note = document.getElementById("catalogMaintenanceNote");
+  if (colocacaoTab) {
+    colocacaoTab.setAttribute("aria-selected", String(!isManutencao));
+    colocacaoTab.tabIndex = isManutencao ? -1 : 0;
+  }
+  if (manutencaoTab) {
+    manutencaoTab.setAttribute("aria-selected", String(isManutencao));
+    manutencaoTab.tabIndex = isManutencao ? 0 : -1;
+  }
+  if (grid) {
+    grid.setAttribute("aria-labelledby", isManutencao ? "catalogTabManutencao" : "catalogTabColocacao");
+  }
+  if (note) note.classList.toggle("hidden", !isManutencao);
 }
 
 function renderCatalog() {
   const grid = document.getElementById("procedureGrid");
   if (!grid) return;
 
-  const baseList = PROCEDURES.filter((proc) => proc.category !== "manutencao");
-  const filtered = state.filter === "all"
-    ? baseList
-    : baseList.filter((proc) => proc.category === state.filter);
-  // Disponíveis primeiro; indisponíveis (cinza) vão para baixo.
-  const list = [...filtered].sort((a, b) => Number(b.available !== false) - Number(a.available !== false));
+  updateCatalogTabs();
+  const filtered = PROCEDURES.filter((proc) =>
+    catalogTab === "manutencao" ? proc.category === "manutencao" : proc.category !== "manutencao"
+  );
+  // Ordenação explícita por sortOrder: nunca empurra indisponíveis quebrando a ordem.
+  const list = sortByOrder(filtered);
+  const selected = ensureValidCatalogSelection();
 
   grid.innerHTML = list.map((proc) => {
-    const maintProc = findMaintenanceFor(proc);
-    const mode = cardModeByBaseId.get(proc.id) === "manutencao" && maintProc
-      ? "manutencao"
-      : "procedimento";
-    const activeProc = mode === "manutencao" ? maintProc : proc;
-    const presentation = getPresentation(activeProc);
-    const isAvailable = proc.available !== false && activeProc.available !== false;
-    const isRecommended = isAvailable && (recommendedProcedureId === proc.id || recommendedProcedureId === activeProc.id);
-    const volumeDots = Array.from({ length: 5 }, (_, index) =>
-      `<span class="volume-dot ${index < presentation.volumeLevel ? "active" : ""}"></span>`
-    ).join("");
+    const isAvailable = proc.available !== false;
+    const isSelected = isAvailable && selected?.id === proc.id;
+    const isRecommended = isAvailable && recommendedProcedureId === proc.id;
 
     return `
-      <article class="product-card ${isRecommended ? "is-recommended" : ""} ${isAvailable ? "" : "is-unavailable"}" data-proc-card="${escapeHtml(proc.id)}" ${isAvailable ? "" : 'aria-disabled="true"'}>
-        <div class="product-media">
-          <picture>
-            <source type="image/webp" srcset="${escapeHtml(activeProc.image).replace(/\.jpg$/i, "")}-400.webp 400w, ${activeProc.image.replace(/\.jpg$/i, "")}-800.webp 800w, ${activeProc.image.replace(/\.jpg$/i, "")}-1152.webp 1152w" sizes="(max-width: 640px) 100vw, 280px" />
-            <img src="${escapeHtml(activeProc.image)}" width="1152" height="864" alt="${escapeHtml(activeProc.name)}" loading="lazy" />
-          </picture>
-          <span class="product-tag">${isAvailable ? escapeHtml(activeProc.badge) : "Indisponível no momento"}</span>
-          <div class="volume-meter" aria-label="Volume ${presentation.volumeLabel}">
-            <span class="volume-label">${presentation.volumeLabel}</span>
-            <span class="volume-dots" aria-hidden="true">${volumeDots}</span>
+      <article class="catalog-v1-card ${isSelected ? "is-selected" : ""} ${isAvailable ? "" : "is-unavailable"}" data-proc-card="${escapeHtml(proc.id)}" data-available="${String(isAvailable)}" tabindex="0" role="group" aria-label="${escapeHtml(proc.name)}${isAvailable ? "" : ", indisponível no momento"}">
+        ${catalogMediaHtml(proc)}
+        <div class="catalog-v1-content">
+          <div class="catalog-v1-badges">
+            ${isAvailable
+              ? `<span class="catalog-v1-badge">${escapeHtml(proc.badge)}</span>`
+              : `<span class="catalog-v1-badge catalog-v1-badge--unavailable">Indisponível no momento</span>`}
+            ${isRecommended ? `<span class="catalog-v1-badge catalog-v1-badge--recommended">✦ Ideal para você</span>` : ""}
           </div>
-        </div>
-        <div class="product-body">
-          ${isRecommended ? '<span class="recommendation-label">✦ Ideal para você</span>' : ""}
-          <div class="product-header-row">
-            <h3 class="product-title">${escapeHtml(proc.name)}</h3>
-            ${maintProc ? `
-              <div class="card-mode-switch" role="group" aria-label="Tipo de atendimento para ${escapeHtml(proc.name)}">
-                <button class="card-mode-btn ${mode === "procedimento" ? "active" : ""}" type="button" data-base-id="${escapeHtml(proc.id)}" data-mode="procedimento" aria-pressed="${mode === "procedimento"}" ${isAvailable ? "" : "disabled aria-disabled=\"true\""}>Procedimento</button>
-                <button class="card-mode-btn ${mode === "manutencao" ? "active" : ""}" type="button" data-base-id="${escapeHtml(proc.id)}" data-mode="manutencao" aria-pressed="${mode === "manutencao"}" ${isAvailable ? "" : "disabled aria-disabled=\"true\""}>Manutenção</button>
-              </div>
-            ` : ""}
+          <div class="catalog-v1-copy">
+            <h3 class="catalog-v1-title">${escapeHtml(proc.name)}</h3>
+            <p class="catalog-v1-desc">${escapeHtml(proc.description)}</p>
           </div>
-          <p class="product-desc">${escapeHtml(activeProc.description)}</p>
-          <span class="product-retention">Durabilidade: ${presentation.retention}</span>
-          <div class="product-meta">
-            <div class="product-meta-item">
-              <span class="product-meta-label">Valor</span>
-              ${isAvailable ? priceHtml(activeProc) : `<strong class="product-price">${formatBRL(activeProc.price)}</strong>`}
-            </div>
-            <div class="product-meta-item">
-              <span class="product-meta-label">Duração</span>
-              <strong class="product-duration">◷ ${escapeHtml(activeProc.durationLabel)}</strong>
-            </div>
+          <div class="catalog-v1-meta-row">
+            ${isAvailable ? priceHtml(proc) : `<strong class="catalog-v1-price">${formatBRL(proc.price)}</strong>`}
+            <span class="catalog-v1-duration">◷ ${escapeHtml(proc.durationLabel)}</span>
           </div>
-          <div class="product-actions">
-            <button class="btn btn-details details-trigger" type="button" data-proc-id="${escapeHtml(activeProc.id)}" ${isAvailable ? "" : 'disabled aria-disabled="true"'}>Detalhes</button>
-            <button class="btn btn-primary book-trigger" type="button" data-proc-id="${escapeHtml(activeProc.id)}" ${isAvailable ? "" : 'disabled aria-disabled="true"'}>${isAvailable ? "Agendar" : "Indisponível no momento"}</button>
+          <div class="catalog-v1-actions">
+            ${isAvailable ? `
+              <button class="btn btn-details details-trigger" type="button" data-proc-id="${escapeHtml(proc.id)}">Detalhes</button>
+              <button class="btn ${isSelected ? "btn-primary" : "btn-secondary"} catalog-v1-select-btn select-trigger" type="button" data-proc-id="${escapeHtml(proc.id)}" aria-pressed="${String(isSelected)}">${isSelected ? "Selecionado" : "Selecionar"}</button>
+            ` : `
+              <button class="btn catalog-v1-waitlist-btn waitlist-trigger" type="button" data-proc-id="${escapeHtml(proc.id)}">Me avisar</button>
+            `}
           </div>
         </div>
       </article>
     `;
   }).join("");
+
+  updateCatalogBottomBar();
 }
 
 function renderDates() {
@@ -478,9 +568,9 @@ function chooseRecommendation(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId && item.category !== "manutencao");
   if (!proc || proc.available === false) return;
 
-  state.filter = "all";
+  catalogTab = "colocacao";
+  catalogSelectedId = procId;
   recommendedProcedureId = procId;
-  updateFilterButtons("all");
   renderCatalog();
 
   document.getElementById("consultPanel").classList.add("hidden");
@@ -519,6 +609,66 @@ function closeActiveModal(expectedModalId = null) {
   const target = modalReturnFocus;
   modalReturnFocus = null;
   if (target?.isConnected && !target.closest(".hidden")) requestAnimationFrame(() => target.focus());
+}
+
+function validateWaitlistPhoneField() {
+  const input = document.getElementById("waitlistPhone");
+  const error = document.getElementById("waitlistPhoneError");
+  if (!input || !error) return false;
+  const message = isValidWaitlistPhone(input.value)
+    ? ""
+    : "Informe um celular brasileiro válido com DDD (ex.: (21) 99999-9999).";
+  if (input.dataset.touched === "true") {
+    input.setAttribute("aria-invalid", String(Boolean(message)));
+    error.textContent = message;
+    error.classList.toggle("hidden", !message);
+  }
+  return !message;
+}
+
+function openWaitlistSheet(procId) {
+  const proc = PROCEDURES.find((item) => item.id === procId);
+  if (!proc) return;
+  waitlistProcId = proc.id;
+  const nameEl = document.getElementById("waitlistProcName");
+  const metaEl = document.getElementById("waitlistProcMeta");
+  const phoneInput = document.getElementById("waitlistPhone");
+  const phoneError = document.getElementById("waitlistPhoneError");
+  if (nameEl) nameEl.textContent = proc.name;
+  if (metaEl) metaEl.textContent = `${formatBRL(proc.price)} · ${proc.durationLabel} · Indisponível no momento`;
+  if (phoneInput) {
+    phoneInput.value = "";
+    phoneInput.dataset.touched = "false";
+    phoneInput.removeAttribute("aria-invalid");
+  }
+  if (phoneError) {
+    phoneError.textContent = "";
+    phoneError.classList.add("hidden");
+  }
+  showModal("waitlistSheetModal");
+}
+
+function closeWaitlistSheet() {
+  waitlistProcId = null;
+  closeActiveModal("waitlistSheetModal");
+}
+
+function handleWaitlistSubmit(event) {
+  event.preventDefault();
+  const proc = PROCEDURES.find((item) => item.id === waitlistProcId);
+  const phoneInput = document.getElementById("waitlistPhone");
+  if (!proc || !phoneInput) return;
+  phoneInput.dataset.touched = "true";
+  if (!validateWaitlistPhoneField()) {
+    phoneInput.focus();
+    return;
+  }
+  const informedPhone = maskPhone(phoneInput.value);
+  const whatsappUrl = buildWaitlistWhatsAppUrl(proc, informedPhone);
+  window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+  phoneInput.value = "";
+  closeWaitlistSheet();
+  showToast("Abrimos o WhatsApp do estúdio com sua solicitação. Seu número não foi salvo aqui.");
 }
 
 function openDetailsModal(procId) {
@@ -2371,48 +2521,114 @@ document.addEventListener("DOMContentLoaded", () => {
   consultToggle.addEventListener("pointerup", finishConsultDrag);
   consultToggle.addEventListener("pointercancel", finishConsultDrag);
 
-  document.querySelectorAll(".filter-btn").forEach((button) => {
+  const catalogTabsContainer = document.querySelector(".catalog-v1-tabs");
+  const catalogTabButtons = Array.from(document.querySelectorAll(".catalog-v1-tab"));
+  catalogTabButtons.forEach((button) => {
     button.addEventListener("click", () => {
-      state.filter = button.dataset.filter;
+      const nextTab = button.dataset.catalogTab === "manutencao" ? "manutencao" : "colocacao";
+      if (catalogTab === nextTab) return;
+      catalogTab = nextTab;
       recommendedProcedureId = null;
-      updateFilterButtons(state.filter);
       renderCatalog();
     });
   });
 
-  // Permite navegar pelos filtros como abas usando as setas do teclado.
-  const filterTabs = document.querySelector(".filter-tabs");
-  if (filterTabs) {
-    filterTabs.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-      const buttons = Array.from(filterTabs.querySelectorAll(".filter-btn"));
-      const currentIndex = buttons.indexOf(document.activeElement);
-      if (currentIndex < 0 || buttons.length < 2) return;
+  if (catalogTabsContainer) {
+    catalogTabsContainer.addEventListener("keydown", (event) => {
+      const keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
+      if (!keys.includes(event.key) || catalogTabButtons.length < 2) return;
+      const currentIndex = catalogTabButtons.indexOf(document.activeElement);
+      if (currentIndex < 0) return;
 
       event.preventDefault();
-      const direction = event.key === "ArrowRight" ? 1 : -1;
-      const nextIndex = (currentIndex + direction + buttons.length) % buttons.length;
-      buttons[nextIndex].focus();
-      buttons[nextIndex].click();
+      let nextIndex = currentIndex;
+      if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % catalogTabButtons.length;
+      else if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + catalogTabButtons.length) % catalogTabButtons.length;
+      else if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = catalogTabButtons.length - 1;
+      catalogTabButtons[nextIndex].focus();
+      catalogTabButtons[nextIndex].click();
     });
   }
 
-  document.getElementById("procedureGrid").addEventListener("click", (event) => {
-    const modeButton = event.target.closest(".card-mode-btn");
-    if (modeButton) {
-      cardModeByBaseId.set(modeButton.dataset.baseId, modeButton.dataset.mode);
-      renderCatalog();
+  const handleCatalogCardActivate = (card) => {
+    const procId = card?.dataset?.procCard;
+    if (!procId) return;
+    const proc = PROCEDURES.find((item) => item.id === procId);
+    if (!proc) return;
+    if (proc.available === false) {
+      openWaitlistSheet(proc.id);
       return;
     }
+    catalogSelectedId = proc.id;
+    renderCatalog();
+  };
 
+  document.getElementById("procedureGrid").addEventListener("click", (event) => {
     const detailsButton = event.target.closest(".details-trigger");
     if (detailsButton) {
       openDetailsModal(detailsButton.dataset.procId);
       return;
     }
 
+    const waitlistButton = event.target.closest(".waitlist-trigger");
+    if (waitlistButton) {
+      openWaitlistSheet(waitlistButton.dataset.procId);
+      return;
+    }
+
     const bookButton = event.target.closest(".book-trigger");
-    if (bookButton) openBookingModal(bookButton.dataset.procId);
+    if (bookButton) {
+      openBookingModal(bookButton.dataset.procId);
+      return;
+    }
+
+    const selectButton = event.target.closest(".select-trigger");
+    if (selectButton) {
+      catalogSelectedId = selectButton.dataset.procId;
+      renderCatalog();
+      return;
+    }
+
+    const card = event.target.closest("[data-proc-card]");
+    if (card) handleCatalogCardActivate(card);
+  });
+
+  document.getElementById("procedureGrid").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const card = event.target.closest("[data-proc-card]");
+    if (!card || event.target !== card) return;
+    event.preventDefault();
+    handleCatalogCardActivate(card);
+  });
+
+  document.getElementById("catalogContinueBtn")?.addEventListener("click", () => {
+    const selected = ensureValidCatalogSelection();
+    if (selected) openBookingModal(selected.id);
+  });
+
+  document.getElementById("waitlistForm")?.addEventListener("submit", handleWaitlistSubmit);
+  const waitlistPhoneInput = document.getElementById("waitlistPhone");
+  if (waitlistPhoneInput) {
+    waitlistPhoneInput.addEventListener("input", () => {
+      waitlistPhoneInput.value = maskPhone(waitlistPhoneInput.value);
+      validateWaitlistPhoneField();
+    });
+    waitlistPhoneInput.addEventListener("blur", () => {
+      waitlistPhoneInput.value = maskPhone(waitlistPhoneInput.value);
+      waitlistPhoneInput.dataset.touched = "true";
+      validateWaitlistPhoneField();
+    });
+  }
+  document.getElementById("closeWaitlistSheetBtn")?.addEventListener("click", closeWaitlistSheet);
+  document.getElementById("waitlistSheetModal")?.addEventListener("click", (event) => {
+    if (event.target.id === "waitlistSheetModal") closeWaitlistSheet();
+  });
+  document.getElementById("waitlistOtherBtn")?.addEventListener("click", () => {
+    closeWaitlistSheet();
+    catalogTab = "colocacao";
+    renderCatalog();
+    document.getElementById("catalogo")?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   document.getElementById("detailsBookBtn").addEventListener("click", (event) => {

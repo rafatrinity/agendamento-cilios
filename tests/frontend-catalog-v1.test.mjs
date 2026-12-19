@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import test from "node:test";
+
+import { PROCEDURES, applyRemoteCatalog } from "../js/data.js";
+
+const require = createRequire(import.meta.url);
+const { STATIC_CATALOG, normalizeProcedure, sortProcedures } = require("../backend/catalog.js");
+
+test("catálogo V1: ordenação explícita por sortOrder com Remoção e preservação de Volume Egípcio", () => {
+  const colocacao = PROCEDURES.filter((proc) => proc.category !== "manutencao")
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const manutencao = PROCEDURES.filter((proc) => proc.category === "manutencao")
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+
+  assert.deepEqual(
+    colocacao.map((proc) => proc.id),
+    ["volume-brasileiro", "volume-russo", "remocao", "fio-a-fio", "volume-egipcio"]
+  );
+  assert.deepEqual(
+    manutencao.map((proc) => proc.id),
+    ["manutencao-brasileiro", "manutencao-russo", "manutencao-fio-a-fio", "manutencao-egipcio"]
+  );
+});
+
+test("catálogo V1: prints não sobrescrevem Manutenção Brasileiro (1h00) nem Manutenção Russo (R$130)", () => {
+  const byId = Object.fromEntries(STATIC_CATALOG.map((proc) => [proc.id, proc]));
+  assert.equal(byId["manutencao-brasileiro"].durationMin, 60);
+  assert.equal(byId["manutencao-brasileiro"].durationLabel, "1h00");
+  assert.equal(byId["manutencao-russo"].price, 130);
+  assert.equal(byId["manutencao-russo"].durationMin, 90);
+  assert.equal(byId["remocao"].price, 30);
+  assert.equal(byId["remocao"].durationMin, 30);
+  assert.equal(byId["remocao"].available, true);
+  assert.equal(byId["remocao"].sortOrder, 3);
+});
+
+test("backend/catalog.js preserva e ordena sortOrder mesmo com indisponíveis no meio", () => {
+  const normalized = normalizeProcedure({
+    id: "remocao",
+    price: 35,
+    available: true,
+    sortOrder: 10,
+  });
+  assert.equal(normalized.price, 35);
+  assert.equal(normalized.sortOrder, 10);
+
+  const sorted = sortProcedures([
+    { id: "c", sortOrder: 3, available: true },
+    { id: "a", sortOrder: 1, available: false },
+    { id: "b", sortOrder: 2, available: true },
+  ]);
+  assert.deepEqual(sorted.map((item) => item.id), ["a", "b", "c"]);
+});
+
+test("applyRemoteCatalog respeita sortOrder remoto sem quebrar ordem por disponibilidade", () => {
+  const snapshot = PROCEDURES.map((proc) => ({ ...proc }));
+  try {
+    const changed = applyRemoteCatalog([
+      { id: "remocao", price: 35, available: false, sortOrder: 2 },
+      { id: "volume-russo", sortOrder: 3 },
+    ]);
+    assert.equal(changed, true);
+    const colocacao = PROCEDURES.filter((proc) => proc.category !== "manutencao");
+    assert.deepEqual(
+      colocacao.map((proc) => proc.id),
+      ["volume-brasileiro", "remocao", "volume-russo", "fio-a-fio", "volume-egipcio"]
+    );
+    assert.equal(PROCEDURES.find((proc) => proc.id === "remocao").price, 35);
+    assert.equal(PROCEDURES.find((proc) => proc.id === "remocao").available, false);
+  } finally {
+    PROCEDURES.splice(0, PROCEDURES.length, ...snapshot);
+  }
+});
+
+test("HTML e CSS do catálogo V1: sem filtros antigos, abas acessíveis, barra fixa e lista de espera", async () => {
+  const [indexHtml, catalogCss, mainJs] = await Promise.all([
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+    readFile(new URL("../css/catalog-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+  ]);
+
+  // Sem filtros antigos.
+  assert.doesNotMatch(indexHtml, /data-filter="all"|data-filter="natural"|data-filter="volume"/);
+  assert.match(indexHtml, /href="css\/catalog-v1\.css"/);
+
+  // Abas Colocação / Manutenção acessíveis.
+  assert.match(indexHtml, /id="catalogTabColocacao"[^>]*role="tab"[^>]*aria-selected="true"/);
+  assert.match(indexHtml, /id="catalogTabManutencao"[^>]*role="tab"[^>]*aria-selected="false"/);
+  assert.match(indexHtml, /id="procedureGrid"[^>]*role="tabpanel"/);
+
+  // Nota neutra (não afirma regra de 21 dias).
+  assert.doesNotMatch(indexHtml, /em até 21 dias|Depois disso, é uma nova colocação/i);
+
+  // Barra inferior fixa e sheet de lista de espera.
+  assert.match(indexHtml, /id="catalogBottomBar"[^>]*class="v1-bottom-bar catalog-bottom-bar hidden"/);
+  assert.match(indexHtml, /id="catalogContinueBtn"/);
+  assert.match(indexHtml, /id="waitlistSheetModal"[^>]*role="dialog" aria-modal="true"/);
+  assert.match(indexHtml, /id="waitlistPhone"/);
+  assert.match(indexHtml, /id="waitlistPhoneError"/);
+  assert.match(indexHtml, /Me avisar no WhatsApp/);
+  assert.match(indexHtml, /Ver outras técnicas/);
+
+  // Sem persistência de telefone da lista de espera.
+  assert.doesNotMatch(mainJs, /localStorage\.setItem\([^)]*waitlist/i);
+  assert.doesNotMatch(mainJs, /sessionStorage\.setItem\([^)]*waitlist/i);
+  assert.match(mainJs, /https:\/\/wa\.me\/\$\{STUDIO_WHATSAPP_NUMBER\}\?text=/);
+  assert.match(mainJs, /buildWaitlistWhatsAppUrl/);
+
+  // Acessibilidade, alvos >=44px e reduced motion.
+  assert.match(catalogCss, /\.catalog-v1-tab\[aria-selected="true"\][\s\S]*?background:\s*var\(--v1-surface\)/);
+  assert.match(catalogCss, /min-height:\s*44px/);
+  assert.match(catalogCss, /prefers-reduced-motion:\s*reduce/);
+  assert.match(catalogCss, /body:has\(\.modal-backdrop:not\(\.hidden\)\) \.catalog-bottom-bar/);
+});

@@ -506,6 +506,7 @@ test("catálogo do servidor contém preço e duração esperados para todos os p
     {
       "volume-brasileiro": [130, 120],
       "volume-russo": [180, 150],
+      "remocao": [30, 30],
       "fio-a-fio": [150, 90],
       "volume-egipcio": [200, 120],
       "manutencao-brasileiro": [100, 60],

@@ -217,8 +217,8 @@ test('revisão cruzada: barra some na consultoria e catálogo tem catch', async 
 });
 
 
-test('janela de 45 min não é anunciada se o menor procedimento disponível exige 60', async () => {
-  assert.equal(getShortestAvailableDurationMin(), 60);
+test('janela de 45 min respeita menor duração disponível e Remoção de 30', async () => {
+  assert.equal(getShortestAvailableDurationMin(), 30);
   assert.equal(getShortestAvailableDurationMin([
     { available: true, durationMin: 30 },
     { available: true, durationMin: 60 },
@@ -229,6 +229,7 @@ test('janela de 45 min não é anunciada se o menor procedimento disponível exi
     days: getUpcomingDays(5, new Date(nowMs)),
     slots: BASE_SLOTS,
     nowMs,
+    minDurationMin: 60,
     getBusyIntervals: async (dateIso) => dateIso === '2026-12-19' ? [
       { start: '2026-12-19T12:00:00-03:00', end: '2026-12-19T14:00:00-03:00' },
       { start: '2026-12-19T14:45:00-03:00', end: '2026-12-19T16:00:00-03:00' }

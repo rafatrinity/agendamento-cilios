@@ -1,0 +1,475 @@
+/* Catálogo V1 — Olhar Editorial (#115)
+ * Depende dos tokens declarados em styles.css (#113).
+ * Escopo isolado: catálogo, abas Colocação/Manutenção, barra fixa inferior e sheet de lista de espera.
+ */
+
+.catalog-v1 {
+  padding-bottom: calc(112px + env(safe-area-inset-bottom));
+}
+
+body:has(.catalog-bottom-bar.hidden) .catalog-v1 {
+  padding-bottom: 56px;
+}
+
+.catalog-v1-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.catalog-v1-tabs {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid rgba(35, 31, 30, 0.08);
+  border-radius: 999px;
+  background: var(--v1-soft);
+}
+
+.catalog-v1-tab {
+  min-width: 132px;
+  min-height: 44px;
+  padding: 10px 20px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(35, 31, 30, 0.72);
+  font-family: inherit;
+  font-size: 0.94rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background var(--v1-step-duration) var(--v1-ease-out-quint),
+    color var(--v1-step-duration) var(--v1-ease-out-quint),
+    box-shadow var(--v1-step-duration) var(--v1-ease-out-quint);
+}
+
+/* Aba selecionada sempre clara com glow dourado (Colocação e Manutenção). */
+.catalog-v1-tab[aria-selected="true"] {
+  background: var(--v1-surface);
+  color: var(--v1-ink);
+  box-shadow: var(--v1-shadow-card);
+}
+
+.catalog-v1-tab:focus-visible {
+  outline: 3px solid var(--v1-terracotta-dark);
+  outline-offset: 2px;
+}
+
+.catalog-v1-maintenance-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 18px;
+  padding: 12px 16px;
+  border: 1px solid rgba(158, 123, 79, 0.25);
+  border-radius: 16px;
+  background: var(--v1-soft);
+  color: var(--v1-ink);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.catalog-v1-maintenance-note.hidden {
+  display: none;
+}
+
+.catalog-v1-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.catalog-v1-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px;
+  border: 1.5px solid rgba(35, 31, 30, 0.1);
+  border-radius: 22px;
+  background: var(--v1-surface);
+  color: var(--v1-ink);
+  box-shadow: 0 6px 20px rgba(35, 31, 30, 0.04);
+  cursor: pointer;
+  transition: border-color var(--v1-step-duration) var(--v1-ease-out-quint),
+    box-shadow var(--v1-step-duration) var(--v1-ease-out-quint),
+    background var(--v1-step-duration) var(--v1-ease-out-quint);
+}
+
+.catalog-v1-card:hover {
+  border-color: rgba(166, 99, 83, 0.42);
+}
+
+.catalog-v1-card:focus-visible {
+  outline: 3px solid var(--v1-terracotta-dark);
+  outline-offset: 2px;
+}
+
+.catalog-v1-card.is-selected {
+  border: 2px solid var(--v1-gold);
+  box-shadow: var(--v1-shadow-highlight);
+}
+
+/* Indisponível permanece legível (sem esmaecer preço/título) com selo acima do título. */
+.catalog-v1-card.is-unavailable {
+  border-style: dashed;
+  border-color: rgba(35, 31, 30, 0.24);
+  background: #FAF6F1;
+}
+
+.catalog-v1-media {
+  position: relative;
+  width: 104px;
+  height: 104px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--v1-soft);
+  flex-shrink: 0;
+}
+
+.catalog-v1-media picture,
+.catalog-v1-media img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.catalog-v1-media.is-removal-placeholder {
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(158, 123, 79, 0.22);
+  background: var(--v1-soft);
+}
+
+.catalog-v1-media.is-removal-placeholder svg {
+  width: 56px;
+  height: 56px;
+}
+
+.catalog-v1-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.catalog-v1-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.catalog-v1-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--v1-soft);
+  color: var(--v1-gold-ink, #7D5D33);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.catalog-v1-badge--recommended {
+  background: rgba(217, 164, 65, 0.18);
+  color: var(--v1-gold-ink, #7D5D33);
+}
+
+.catalog-v1-badge--unavailable {
+  background: var(--v1-error-soft);
+  color: var(--v1-error-ink);
+}
+
+/* Cabeçalho + descrição separados da linha de preço/duração para o texto nunca passar sob o preço. */
+.catalog-v1-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.catalog-v1-title {
+  margin: 0;
+  color: var(--v1-ink);
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 1.42rem;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.catalog-v1-desc {
+  margin: 0;
+  color: rgba(35, 31, 30, 0.78);
+  font-size: 0.86rem;
+  line-height: 1.42;
+  overflow-wrap: break-word;
+}
+
+.catalog-v1-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(35, 31, 30, 0.07);
+}
+
+.catalog-v1-price-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.catalog-v1-price-original {
+  color: rgba(35, 31, 30, 0.56);
+  font-size: 0.84rem;
+}
+
+.catalog-v1-price {
+  color: var(--v1-ink);
+  font-size: 1.06rem;
+  font-weight: 700;
+}
+
+.catalog-v1-discount {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(166, 99, 83, 0.14);
+  color: var(--v1-terracotta-dark);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.catalog-v1-duration {
+  color: rgba(35, 31, 30, 0.76);
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.catalog-v1-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.catalog-v1-actions .btn {
+  min-height: 44px;
+  padding: 10px 14px;
+  font-size: 0.88rem;
+}
+
+.catalog-v1-actions .catalog-v1-waitlist-btn {
+  flex: 1 1 auto;
+  min-height: 44px;
+  border: 1px solid rgba(140, 79, 64, 0.35);
+  border-radius: 14px;
+  background: var(--v1-surface);
+  color: var(--v1-terracotta-dark);
+  font-weight: 600;
+}
+
+.catalog-v1-actions .catalog-v1-select-btn {
+  flex: 1 1 auto;
+}
+
+/* Barra inferior fixa: fica abaixo dos modais (z-index 60) e da consultoria (z-index 80). */
+.catalog-bottom-bar {
+  z-index: 45;
+  justify-content: space-between;
+}
+
+.catalog-bottom-bar.hidden {
+  display: none;
+}
+
+body:has(.modal-backdrop:not(.hidden)) .catalog-bottom-bar {
+  display: none;
+}
+
+.catalog-bottom-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.catalog-bottom-label {
+  color: rgba(35, 31, 30, 0.62);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.catalog-bottom-name {
+  overflow: hidden;
+  color: var(--v1-ink);
+  font-size: 0.96rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalog-bottom-meta {
+  color: rgba(35, 31, 30, 0.74);
+  font-size: 0.84rem;
+}
+
+.catalog-bottom-cta {
+  min-width: 138px;
+  min-height: 52px;
+  flex-shrink: 0;
+}
+
+/* Bottom sheet de lista de espera (sem cadastro fictício; abre wa.me). */
+#waitlistSheetModal {
+  align-items: flex-end;
+  justify-content: stretch;
+  padding: 0 0 max(0px, 100lvh - 100dvh);
+}
+
+#waitlistSheetModal .waitlist-sheet-card {
+  width: 100%;
+  max-width: 560px;
+  max-height: min(92dvh, 720px);
+  margin: 0 auto;
+  border: 0;
+  border-radius: 28px 28px 0 0;
+  background: var(--v1-surface);
+  box-shadow: var(--v1-shadow-highlight);
+  animation: v1-sheet-in var(--v1-step-duration) var(--v1-ease-out-quint) both;
+  animation-fill-mode: backwards;
+}
+
+.waitlist-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.waitlist-sheet-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--v1-soft);
+}
+
+.waitlist-sheet-summary strong {
+  color: var(--v1-ink);
+  font-family: "Cormorant Garamond", Georgia, serif;
+  font-size: 1.35rem;
+}
+
+.waitlist-sheet-summary span {
+  color: rgba(35, 31, 30, 0.74);
+  font-size: 0.88rem;
+}
+
+.waitlist-sheet-note {
+  margin: 0;
+  color: rgba(35, 31, 30, 0.78);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.waitlist-sheet-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.waitlist-sheet-actions .btn {
+  width: 100%;
+  min-height: 44px;
+  justify-content: center;
+}
+
+.waitlist-sheet-actions #waitlistSubmitBtn {
+  min-height: 56px;
+}
+
+#waitlistSheetModal .field-error {
+  margin: 6px 0 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--v1-error-soft);
+  color: var(--v1-error-ink);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+#waitlistSheetModal .field-error.hidden {
+  display: none;
+}
+
+@media (max-width: 780px) {
+  .catalog-v1-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .catalog-v1-tabs {
+    width: 100%;
+  }
+
+  .catalog-v1-tab {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .catalog-v1-card {
+    grid-template-columns: 84px minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .catalog-v1-media {
+    width: 84px;
+    height: 84px;
+  }
+
+  .catalog-bottom-bar {
+    gap: 12px;
+    padding-right: max(20px, env(safe-area-inset-right));
+    padding-left: max(20px, env(safe-area-inset-left));
+  }
+
+  .catalog-bottom-cta {
+    min-width: 124px;
+    min-height: 56px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .catalog-v1-tab,
+  .catalog-v1-card,
+  #waitlistSheetModal .waitlist-sheet-card {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+
+/* Integração com a home: uma barra inferior por vez. */
+body:has(#catalogBottomBar:not(.hidden)) .home-mobile-bar,
+body:has(#waitlistSheetModal:not(.hidden)) .home-mobile-bar {
+  display: none;
+}

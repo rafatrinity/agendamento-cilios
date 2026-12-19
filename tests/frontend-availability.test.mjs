@@ -295,7 +295,7 @@ test("modais mobile cobrem o viewport sem esconder ações atrás da barra do na
   assert.match(styleSource, /#procedureDetailsModal \.details-modal-card\s*\{[^}]*max-height:\s*min\(91dvh, 920px\)/s);
 });
 
-test("catálogo: só Brasileiro e Russo disponíveis, com preços promocionais", () => {
+test("catálogo: Brasileiro, Russo e Remoção disponíveis, com preços promocionais e ordem explícita", () => {
   const byId = Object.fromEntries(PROCEDURES.map((proc) => [proc.id, proc]));
   assert.deepEqual(
     ["volume-brasileiro", "manutencao-brasileiro", "volume-russo", "manutencao-russo"].map(
@@ -303,12 +303,16 @@ test("catálogo: só Brasileiro e Russo disponíveis, com preços promocionais",
     ),
     [[true, 180, 130], [true, 120, 100], [true, 230, 180], [true, 150, 130]]
   );
+  assert.equal(byId.remocao.available, true);
+  assert.equal(byId.remocao.price, 30);
+  assert.equal(byId.remocao.durationMin, 30);
+  assert.equal(byId.remocao.durationLabel, "0h30");
   for (const id of ["fio-a-fio", "volume-egipcio", "manutencao-fio-a-fio", "manutencao-egipcio"]) {
     assert.equal(byId[id].available, false, id);
   }
   const base = PROCEDURES.filter((proc) => proc.category !== "manutencao");
   assert.deepEqual(base.map((proc) => proc.id),
-    ["volume-brasileiro", "volume-russo", "fio-a-fio", "volume-egipcio"]);
+    ["volume-brasileiro", "volume-russo", "remocao", "fio-a-fio", "volume-egipcio"]);
 });
 
 test("Pix Mercado Pago: flag ligada e desconto/janela configurados", () => {

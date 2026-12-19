@@ -14,12 +14,13 @@
 const STATIC_CATALOG = Object.freeze([
   { id: "volume-brasileiro", name: "Volume Brasileiro", category: "natural", badge: "Favorito", price: 130, originalPrice: 180, available: true, blockedUntil: null, durationMin: 120, durationLabel: "2h00", description: "Fios em formato Y que entregam preenchimento leve, maciez e excelente retenção.", image: "images/volume-brasileiro.jpg", sortOrder: 1 },
   { id: "volume-russo", name: "Volume Russo", category: "volume", badge: "Máximo Volume", price: 180, originalPrice: 230, available: true, blockedUntil: null, durationMin: 150, durationLabel: "2h30", description: "Fans artesanais de alta densidade para cílios encorpados, linha bem definida e visual glamouroso.", image: "images/volume-russo.jpg", sortOrder: 2 },
-  { id: "fio-a-fio", name: "Fio a Fio Clássico", category: "natural", badge: "Mais Natural", price: 150, originalPrice: null, available: false, blockedUntil: null, durationMin: 90, durationLabel: "1h30", description: "Um fio sintético ultrafino aplicado sobre cada fio natural. Efeito rímel elegante para o dia a dia.", image: "images/fio-a-fio-classico.jpg", sortOrder: 3 },
-  { id: "volume-egipcio", name: "Volume Egípcio", category: "volume", badge: "Efeito Pluma", price: 200, originalPrice: null, available: false, blockedUntil: null, durationMin: 120, durationLabel: "2h00", description: "Fios tecnológicos em W (3D) para um olhar marcante, texturizado e com acabamento aveludado.", image: "images/volume-egipcio.jpg", sortOrder: 4 },
-  { id: "manutencao-brasileiro", name: "Manutenção Volume Brasileiro", category: "manutencao", badge: "Retoque 15–21d", price: 100, originalPrice: 120, available: true, blockedUntil: null, durationMin: 60, durationLabel: "1h00", description: "Retoque para preencher as falhas do ciclo natural e preservar a maciez e a definição em Y.", image: "images/volume-brasileiro.jpg", sortOrder: 5 },
-  { id: "manutencao-russo", name: "Manutenção Volume Russo", category: "manutencao", badge: "Retoque 15–21d", price: 130, originalPrice: 150, available: true, durationMin: 90, durationLabel: "1h30", description: "Reposição dos fans artesanais para recuperar a densidade e o volume marcante dentro do prazo de retoque.", image: "images/volume-russo.jpg", sortOrder: 6, blockedUntil: null },
-  { id: "manutencao-fio-a-fio", name: "Manutenção Fio a Fio", category: "manutencao", badge: "Retoque 15–21d", price: 100, originalPrice: null, available: false, blockedUntil: null, durationMin: 60, durationLabel: "1h00", description: "Reposição dos fios que caíram naturalmente entre 15 e 21 dias, mantendo o efeito clássico alinhado.", image: "images/fio-a-fio-classico.jpg", sortOrder: 7 },
-  { id: "manutencao-egipcio", name: "Manutenção Volume Egípcio", category: "manutencao", badge: "Retoque 15–21d", price: 135, originalPrice: null, available: false, blockedUntil: null, durationMin: 75, durationLabel: "1h15", description: "Manutenção dos fios em W (3D) para devolver a textura leve e o efeito pluma sem refazer do zero.", image: "images/volume-egipcio.jpg", sortOrder: 8 },
+  { id: "remocao", name: "Remoção", category: "remocao", badge: "Remoção", price: 30, originalPrice: null, available: true, blockedUntil: null, durationMin: 30, durationLabel: "0h30", description: "Remoção cuidadosa dos fios com produto específico para preservar a saúde dos seus cílios naturais.", image: "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 240' fill='none'%3E%3Crect width='320' height='240' fill='%23F2ECE4'/%3E%3Cpath d='M92 126c22-26 48-39 68-39s46 13 68 39' stroke='%238C4F40' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M118 124l-10-16M142 111l-5-18M168 109l2-19M194 116l10-17M214 128l14-12' stroke='%239E7B4F' stroke-width='3.5' stroke-linecap='round'/%3E%3Cpath d='M120 156h80' stroke='%23A66353' stroke-width='3' stroke-linecap='round' opacity='0.65'/%3E%3C/svg%3E", sortOrder: 3 },
+  { id: "fio-a-fio", name: "Fio a Fio Clássico", category: "natural", badge: "Mais Natural", price: 150, originalPrice: null, available: false, blockedUntil: null, durationMin: 90, durationLabel: "1h30", description: "Um fio sintético ultrafino aplicado sobre cada fio natural. Efeito rímel elegante para o dia a dia.", image: "images/fio-a-fio-classico.jpg", sortOrder: 4 },
+  { id: "volume-egipcio", name: "Volume Egípcio", category: "volume", badge: "Efeito Pluma", price: 200, originalPrice: null, available: false, blockedUntil: null, durationMin: 120, durationLabel: "2h00", description: "Fios tecnológicos em W (3D) para um olhar marcante, texturizado e com acabamento aveludado.", image: "images/volume-egipcio.jpg", sortOrder: 5 },
+  { id: "manutencao-brasileiro", name: "Manutenção Volume Brasileiro", category: "manutencao", badge: "Retoque", price: 100, originalPrice: 120, available: true, blockedUntil: null, durationMin: 60, durationLabel: "1h00", description: "Retoque para preencher as falhas do ciclo natural e preservar a maciez e a definição em Y.", image: "images/volume-brasileiro.jpg", sortOrder: 6 },
+  { id: "manutencao-russo", name: "Manutenção Volume Russo", category: "manutencao", badge: "Retoque", price: 130, originalPrice: 150, available: true, blockedUntil: null, durationMin: 90, durationLabel: "1h30", description: "Reposição dos fans artesanais para recuperar a densidade e o volume marcante.", image: "images/volume-russo.jpg", sortOrder: 7 },
+  { id: "manutencao-fio-a-fio", name: "Manutenção Fio a Fio", category: "manutencao", badge: "Retoque", price: 100, originalPrice: null, available: false, blockedUntil: null, durationMin: 60, durationLabel: "1h00", description: "Reposição dos fios que caíram naturalmente, mantendo o efeito clássico alinhado.", image: "images/fio-a-fio-classico.jpg", sortOrder: 8 },
+  { id: "manutencao-egipcio", name: "Manutenção Volume Egípcio", category: "manutencao", badge: "Retoque", price: 135, originalPrice: null, available: false, blockedUntil: null, durationMin: 75, durationLabel: "1h15", description: "Manutenção dos fios em W (3D) para devolver a textura leve e o efeito pluma sem refazer do zero.", image: "images/volume-egipcio.jpg", sortOrder: 9 },
 ].map((item) => Object.freeze(item)));
 
 const STATIC_BY_ID = new Map(STATIC_CATALOG.map((item) => [item.id, item]));
@@ -58,7 +59,19 @@ function normalizeProcedure(raw) {
     promoUntil: Number.isFinite(promoUntilMs) ? new Date(promoUntilMs).toISOString() : null,
     durationMin,
     durationLabel: `${Math.floor(durationMin / 60)}h${String(durationMin % 60).padStart(2, "0")}`,
+    sortOrder: Number.isInteger(Number(raw.sortOrder)) && Number(raw.sortOrder) >= 1 && Number(raw.sortOrder) <= 999
+      ? Number(raw.sortOrder)
+      : base.sortOrder,
   };
+}
+
+function sortProcedures(procedures) {
+  return [...procedures].sort((a, b) => {
+    const orderA = Number.isInteger(a?.sortOrder) ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+    const orderB = Number.isInteger(b?.sortOrder) ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+    if (orderA !== orderB) return orderA - orderB;
+    return String(a?.id || "").localeCompare(String(b?.id || ""));
+  });
 }
 
 // Disponibilidade efetiva: desligado manualmente ou bloqueio temporário
@@ -120,7 +133,7 @@ function createCatalogService(options = {}) {
       if (normalized) byId.set(normalized.id, normalized);
     }
     if (!byId.size) throw new Error("Catálogo do Firestore sem procedimentos válidos.");
-    return STATIC_CATALOG.map((proc) => byId.get(proc.id) || { ...proc });
+    return sortProcedures(STATIC_CATALOG.map((proc) => byId.get(proc.id) || { ...proc }));
   }
 
   let inFlightLoad = null;
@@ -141,7 +154,7 @@ function createCatalogService(options = {}) {
             console.error("Catálogo dinâmico indisponível, usando fallback:", err && err.message ? err.message : err);
           }
         }
-        const fallback = lastKnown || STATIC_CATALOG.map((proc) => ({ ...proc }));
+        const fallback = sortProcedures(lastKnown || STATIC_CATALOG.map((proc) => ({ ...proc })));
         cache = { procedures: fallback, expiresAt: nowFn() + Math.min(cacheTtlMs, 10_000) };
         return { procedures: fallback, source: lastKnown ? "last-known" : "static" };
       })().finally(() => { inFlightLoad = null; });
@@ -308,5 +321,6 @@ module.exports = {
   createFirestoreCatalogStore,
   isEffectivelyAvailable,
   normalizeProcedure,
+  sortProcedures,
   withEffectiveAvailability,
 };
