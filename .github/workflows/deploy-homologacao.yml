@@ -161,6 +161,9 @@ jobs:
           COPY css /usr/share/nginx/html/css
           COPY js /usr/share/nginx/html/js
           COPY images /usr/share/nginx/html/images
+          # Remove a página padrão da imagem nginx: /index.html tem
+          # que responder 404 na homologação (smoke check exige).
+          RUN rm -f /usr/share/nginx/html/index.html
           EXPOSE 8080
           DOCKER
           ls -la "$FRONT_DIR"
