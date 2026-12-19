@@ -241,3 +241,6 @@
   text-decoration: line-through;
   text-decoration-thickness: 1px;
 }
+
+#slotGrid .slot-btn.active { background: var(--v1-terracotta-dark, #8C4F40) !important; color:#fff !important; }
+#slotGrid .slot-btn.active * { color:#fff !important; }

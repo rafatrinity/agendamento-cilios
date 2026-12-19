@@ -2774,6 +2774,8 @@ function updateBookingPaymentUI() {
   const pixCard = document.getElementById("pixOfferCard");
   if (pixCard) {
     pixCard.classList.toggle("hidden", !(bookingReviewStage && advanceSelected));
+    const pixPromo = pixCard.querySelectorAll("#pixOfferTitle, #pixOfferText, .pix-offer-badge, .pix-offer-note");
+    pixPromo.forEach((el) => el.classList.toggle("hidden", selectedPaymentMethod !== "pix"));
   }
 
   // No fluxo V1 com seleção por radio, o botão de confirmar dispara o método escolhido.
