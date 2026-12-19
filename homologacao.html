@@ -12,6 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="css/home-v1.css" />
   <link rel="stylesheet" href="css/schedule-v1.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
@@ -19,18 +20,8 @@
   <div role="alert" style="position:sticky;top:0;z-index:9999;background:#7c2d12;color:#fff;text-align:center;padding:10px 16px;font:600 14px/1.4 system-ui,sans-serif">HOMOLOGAÇÃO — pagamentos de teste, nenhum valor real é cobrado</div>
   <header class="topbar">
     <div class="container topbar-inner">
-      <a href="#inicio" class="brand" aria-label="Atelier Cílios — início">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 12c2.4-3.1 5.4-4.7 9-4.7s6.6 1.6 9 4.7c-2.4 3.1-5.4 4.7-9 4.7S5.4 15.1 3 12Z"/>
-            <path d="M8.2 9.2 7 6.8M11 8V5.5M13.8 8.4l1.1-2.3M16.5 9.3l1.8-1.8"/>
-            <circle cx="12" cy="12" r="2.1"/>
-          </svg>
-        </span>
-        <span class="brand-copy">
-          <strong class="brand-name">Atelier Cílios</strong>
-          <span class="brand-sub">Lash Design &amp; Estética</span>
-        </span>
+      <a href="#inicio" class="brand brand-v1" aria-label="Atelier Cílios — início">
+        <strong class="brand-name">Atelier Cílios</strong>
       </a>
 
       <nav class="nav-links" aria-label="Navegação principal">
@@ -40,7 +31,7 @@
       </nav>
 
       <div class="topbar-status">
-        <button id="headerGoogleBtn" class="btn btn-google-sm" type="button">
+        <button id="headerGoogleBtn" class="btn btn-google-sm" type="button" aria-label="Entrar com Google para preencher nome e e-mail nesta sessão">
           <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
             <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
@@ -49,75 +40,87 @@
           </svg>
           <span id="headerGoogleLabel">Entrar</span>
         </button>
+        <a href="#catalogo" class="btn-v1-header-cta">Agendar agora</a>
       </div>
     </div>
   </header>
 
   <main id="inicio">
-    <section class="hero">
-      <div class="container hero-inner">
-        <div class="hero-copy">
-          <div class="social-proof">
-            <span class="social-stars" aria-label="Avaliação 4,9 de 5">★★★★★</span>
-            <strong>4,9</strong>
-            <span class="proof-divider" aria-hidden="true"></span>
-            <span>+180 clientes</span>
-            <span class="proof-divider" aria-hidden="true"></span>
-            <span class="open-status"><i aria-hidden="true"></i> Seg a sáb, 09h–19h</span>
-          </div>
-
-          <span class="eyebrow">Lash design com hora marcada</span>
-          <h1>Realce o seu olhar com <em>leveza e naturalidade.</em></h1>
-          <p class="hero-description">
-            Mapeamento pensado para o formato dos seus olhos, técnicas que valorizam sua beleza e uma reserva online simples — no seu ritmo.
+    <section class="hero hero-v1">
+      <div class="container hero-v1-inner">
+        <div class="hero-v1-copy">
+          <span class="hero-v1-eyebrow">
+            <span class="hero-v1-eyebrow-mobile">Lash design · Eng. do Mato</span>
+            <span class="hero-v1-eyebrow-desktop">Lash design · Engenho do Mato, Niterói</span>
+          </span>
+          <h1 class="hero-v1-title">Realce o seu olhar<br /><em>com leveza<span class="hero-v1-title-extra"> e naturalidade</span>.</em></h1>
+          <p class="hero-v1-subtitle">
+            Mapeamento para o formato dos seus olhos e reserva online simples — no seu ritmo, sem senha · confirmação no WhatsApp.
           </p>
 
-          <div class="hero-guarantees" aria-label="Diferenciais do atendimento">
-            <span>
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg>
-              Retenção média de 20 a 30 dias
-            </span>
-            <span>
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg>
-              Aplicação cuidadosa
-            </span>
-            <span>
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg>
-              Pagamento no estúdio
-            </span>
+          <div class="hero-v1-desktop-actions">
+            <a class="hero-v1-cta-primary" href="#catalogo">Agendar agora</a>
+            <a class="hero-v1-cta-secondary" href="#catalogo">Ver horários livres</a>
           </div>
 
-          <a class="btn btn-primary hero-cta" href="#catalogo">
-            Descobrir procedimentos
-            <span aria-hidden="true">↓</span>
-          </a>
-          <p class="hero-note">Escolha sua técnica. Encontre o melhor horário. Pronto.</p>
-        </div>
-
-        <div class="hero-visual">
-          <div class="hero-image-frame">
-            <picture>
-              <source type="image/webp" srcset="images/volume-brasileiro-400.webp 400w, images/volume-brasileiro-800.webp 800w, images/volume-brasileiro-1152.webp 1152w" sizes="(max-width: 768px) 92vw, 540px" />
-              <img src="images/volume-brasileiro.jpg" width="1152" height="864" alt="Detalhe de extensão de cílios com acabamento delicado" fetchpriority="high" />
-            </picture>
-            <div class="hero-image-shade" aria-hidden="true"></div>
-            <div class="image-caption">
-              <span>Beleza nos detalhes</span>
-              <strong>Um olhar que é só seu.</strong>
+          <div class="hero-v1-desktop-metrics" aria-label="Informações do estúdio">
+            <div class="hero-v1-metric">
+              <strong>4,9 / 5</strong>
+              <span>Avaliação média das clientes</span>
+            </div>
+            <div class="hero-v1-metric">
+              <strong>20–30 dias</strong>
+              <span>de retenção média</span>
+            </div>
+            <div class="hero-v1-metric">
+              <strong>-5%</strong>
+              <span>no Pix antecipado</span>
             </div>
           </div>
-          <div class="floating-booking-card">
-            <span class="floating-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3.5" y="5" width="17" height="15" rx="2.5"/>
-                <path d="M7.5 3.5v3M16.5 3.5v3M3.5 9h17M8 13h3M8 16h6"/>
-              </svg>
+        </div>
+
+        <div class="hero-v1-visual">
+          <span class="hero-retention-badge">Retenção 20–30 dias</span>
+
+          <div class="hero-blob-stage">
+            <svg class="hero-blob-defs" aria-hidden="true" focusable="false">
+              <defs>
+                <clipPath id="heroBlobClip" clipPathUnits="objectBoundingBox">
+                  <path d="M 0.3000 0.0787 C 0.4950 0.0056 0.7600 0.0674 0.8850 0.2753 C 0.9850 0.4438 0.9650 0.7135 0.8050 0.8539 C 0.6350 1.0000 0.3450 0.9888 0.1750 0.8371 C 0.0400 0.7191 0.0150 0.4775 0.0850 0.2978 C 0.1350 0.1742 0.1950 0.1236 0.3000 0.0787 Z" />
+                </clipPath>
+              </defs>
+            </svg>
+            <svg class="hero-blob-outline" viewBox="0 0 400 356" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <path d="M120 28 C198 2, 304 24, 354 98 C394 158, 386 254, 322 304 C254 356, 138 352, 70 298 C16 256, 6 170, 34 106 C54 62, 78 44, 120 28 Z" fill="none" stroke="#C9973F" stroke-width="2" vector-effect="non-scaling-stroke" />
+            </svg>
+            <picture class="hero-blob-media">
+              <source type="image/webp" srcset="images/volume-brasileiro-400.webp 400w, images/volume-brasileiro-800.webp 800w, images/volume-brasileiro-1152.webp 1152w" sizes="(max-width: 899px) 86vw, 460px" />
+              <img src="images/volume-brasileiro.jpg" width="1152" height="864" alt="Detalhe de extensão de cílios com acabamento delicado" fetchpriority="high" decoding="async" />
+            </picture>
+          </div>
+
+          <a id="heroNextSlotCard" class="hero-next-slot-card hidden" href="#catalogo" aria-busy="true" aria-label="Ver próximo horário livre no catálogo">
+            <span class="hero-next-slot-dot" aria-hidden="true"></span>
+            <span class="hero-next-slot-copy">
+              <span class="hero-next-slot-label">Próximo horário livre</span>
+              <strong id="heroNextSlotValue" class="hero-next-slot-value"></strong>
             </span>
-            <span class="floating-copy">
-              <strong>Atendimento com hora marcada</strong>
-              <small>Escolha uma técnica e reserve seu horário.</small>
-            </span>
-            <a href="#catalogo" aria-label="Ir para os procedimentos">Agendar <span aria-hidden="true">↓</span></a>
+          </a>
+        </div>
+
+        <div class="hero-proof-card" aria-label="Avaliação do Atelier Cílios">
+          <div class="hero-proof-stars" aria-label="Avaliação 4,9 de 5">
+            <span aria-hidden="true">★</span>
+            <span aria-hidden="true">★</span>
+            <span aria-hidden="true">★</span>
+            <span aria-hidden="true">★</span>
+            <span aria-hidden="true">★</span>
+          </div>
+          <p class="hero-proof-headline">Nota <strong>4,9</strong> · Avaliação média das clientes</p>
+          <div class="hero-proof-meta">
+            <span>+180 clientes</span>
+            <span class="hero-proof-sep" aria-hidden="true">·</span>
+            <span>Seg a sáb · horários flexíveis</span>
           </div>
         </div>
       </div>
@@ -160,49 +163,45 @@
       </div>
     </section>
 
-    <section id="avaliacoes" class="experience-section">
-      <div class="container experience-inner">
-        <div class="experience-copy">
-          <span class="section-kicker">A experiência Atelier</span>
+    <section id="avaliacoes" class="experience-section experience-v1">
+      <div class="container">
+        <div class="experience-v1-card">
+          <span class="experience-v1-kicker">A experiência Atelier</span>
           <h2>Seu momento de cuidado começa <em>na escolha.</em></h2>
-          <p>
+          <p class="experience-v1-lead">
             Cada detalhe foi pensado para que você escolha com tranquilidade, entenda as opções e chegue ao atendimento sabendo o que esperar.
           </p>
-          <div class="rating-summary">
-            <div class="rating-stars" aria-hidden="true">★★★★★</div>
-            <strong>4,9 <small>/ 5</small></strong>
-            <span>Avaliação média informada no Google</span>
+          <div class="experience-v1-rating">
+            <span class="hero-proof-stars" aria-hidden="true">
+              <span>★</span><span>★</span><span>★</span><span>★</span><span>★</span>
+            </span>
+            <strong>4,9 / 5</strong>
+            <span>Avaliação média das clientes</span>
           </div>
-        </div>
 
-        <div class="experience-points">
-          <article class="experience-point">
-            <span class="experience-number">01</span>
-            <div>
+          <div class="experience-v1-points">
+            <article class="experience-v1-point">
+              <span class="experience-v1-num">01</span>
               <h3>Escolha com intenção</h3>
               <p>Compare técnicas, efeitos, duração e valores antes de decidir.</p>
-            </div>
-          </article>
-          <article class="experience-point">
-            <span class="experience-number">02</span>
-            <div>
+            </article>
+            <article class="experience-v1-point">
+              <span class="experience-v1-num">02</span>
               <h3>Horário reservado</h3>
-              <p>Consulte a disponibilidade real e escolha o melhor momento para você.</p>
-            </div>
-          </article>
-          <article class="experience-point">
-            <span class="experience-number">03</span>
-            <div>
+              <p>Disponibilidade real e confirmação no WhatsApp.</p>
+            </article>
+            <article class="experience-v1-point">
+              <span class="experience-v1-num">03</span>
               <h3>Atendimento individual</h3>
               <p>Um procedimento escolhido para valorizar o seu olhar e seu estilo.</p>
-            </div>
-          </article>
+            </article>
+          </div>
         </div>
       </div>
     </section>
   </main>
 
-  <footer id="estudio" class="footer">
+  <footer id="estudio" class="footer footer-v1">
     <div class="container footer-main">
       <div class="footer-brand">
         <a href="#inicio" class="brand">
@@ -238,6 +237,14 @@
       <span>Atendimento personalizado com hora marcada</span>
     </div>
   </footer>
+
+  <div class="home-mobile-bar" role="region" aria-label="Atalho para agendamento">
+    <div class="home-mobile-bar-price">
+      <span id="homeBottomBarLabel" class="home-mobile-bar-label">Atendimento</span>
+      <strong id="homeBottomBarPrice" class="home-mobile-bar-value">Ver valores</strong>
+    </div>
+    <a class="home-mobile-bar-cta" href="#catalogo">Agendar agora</a>
+  </div>
 
   <!-- Modal de detalhes do procedimento -->
   <div id="procedureDetailsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailsTitle">
@@ -534,5 +541,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/home-v1.js"></script>
 </body>
 </html>
