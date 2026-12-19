@@ -551,7 +551,7 @@ function openBookingModal(procId) {
   setBookingReviewStage(false);
   const previousProc = state.selectedProc;
   const changedProcedure = Boolean(previousProc && previousProc.id !== proc.id);
-  const hadPreviousTemporalChoice = state.selectedTime !== null || state.selectedDateIdx !== 0;
+  const hadPreviousTemporalChoice = state.selectedTime !== null || state.selectedDateIdx !== firstBookableDayIndex();
   state.selectedProc = proc;
   state.selectedDateIdx = firstBookableDayIndex();
   state.selectedTime = null;
@@ -2425,16 +2425,23 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   const detailsCard = document.querySelector("#procedureDetailsModal .details-modal-card");
   let detailsTouchStartY = null;
+  const detailsBody = detailsCard?.querySelector(".details-modal-body");
   detailsCard?.addEventListener("touchstart", (event) => {
-    detailsTouchStartY = event.touches[0]?.clientY ?? null;
+    detailsTouchStartY = event.touches.length === 1 && (detailsBody?.scrollTop || 0) <= 0
+      ? event.touches[0].clientY
+      : null;
   }, { passive: true });
   detailsCard?.addEventListener("touchend", (event) => {
     const endY = event.changedTouches[0]?.clientY;
-    if (detailsTouchStartY !== null && Number.isFinite(endY) && endY - detailsTouchStartY > 90) {
+    if (detailsTouchStartY !== null
+      && (detailsBody?.scrollTop || 0) <= 0
+      && Number.isFinite(endY)
+      && endY - detailsTouchStartY > 90) {
       closeDetailsModal();
     }
     detailsTouchStartY = null;
   }, { passive: true });
+  detailsCard?.addEventListener("touchcancel", () => { detailsTouchStartY = null; }, { passive: true });
 
   document.getElementById("headerGoogleBtn").addEventListener("click", () => {
     if (state.googleUser) {
@@ -2472,6 +2479,7 @@ document.addEventListener("DOMContentLoaded", () => {
     bookingContactStage = false;
     setBookingReviewStage(false);
     updateScheduleStickyBar();
+    document.getElementById("scheduleContinueBtn")?.focus();
   });
 
   document.getElementById("slotGrid").addEventListener("click", (event) => {

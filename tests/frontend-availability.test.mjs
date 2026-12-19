@@ -872,3 +872,19 @@ test("issue 116: datas e seleção têm estados acessíveis e layout dedicado", 
   assert.match(cssSource, /text-decoration: line-through/);
   assert.match(cssSource, /min-height: 44px/);
 });
+
+
+test('revisão Gemini #116: contraste, especificidade, sheet e gesto', async () => {
+  const css = await readFile(new URL('../css/schedule-v1.css', import.meta.url), 'utf8');
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const main = await readFile(new URL('../js/main.js', import.meta.url), 'utf8');
+  assert.match(css, /\.date-chip\.active \{[\s\S]*?color: var\(--text\);/);
+  assert.match(css, /#slotGrid \.slot-btn\.active \{[\s\S]*?background: var\(--v1-terracotta-dark/);
+  assert.match(css, /#procedureDetailsModal \{[\s\S]*?padding: 0 0 max\(0px, 100lvh - 100dvh\);/);
+  assert.match(css, /scheduleSheetRise 280ms[^;]*backwards;/);
+  assert.match(main, /event\.touches\.length === 1/);
+  assert.match(main, /detailsBody\?\.scrollTop/);
+  assert.match(main, /touchcancel/);
+  assert.match(html, /Seg a sáb · horários flexíveis · reserve com 1h de antecedência/);
+  assert.match(html, /adiciona 30 min à duração/);
+});
