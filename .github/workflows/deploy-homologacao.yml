@@ -1,0 +1,193 @@
+name: Deploy homologação to Cloud Run
+
+# Pipeline de homologação: push em release/** atualiza os serviços de teste
+# (backend agendamento-cilios-homologacao e frontend
+# agendamento-cilios-homologacao-front). Não toca em produção.
+#
+# Credenciais isoladas das de produção:
+# - Pool WIF próprio (github-actions-homologacao) com provider que só aceita
+#   tokens de refs/heads/release/* deste repositório. Um token de branch
+#   release não consegue impersonar a SA de produção, e vice-versa o pool
+#   de produção continua restrito à master.
+# - SA github-homologacao-deploy com roles/run.developer condicionado aos
+#   dois serviços de homologação, artifactregistry.writer só no repo
+#   cloud-run-source-deploy, storage.objectAdmin só no bucket de staging
+#   do source deploy e iam.serviceAccountUser só sobre as SAs de runtime
+#   dos serviços de homologação.
+
+on:
+  push:
+    branches:
+      - "release/**"
+    paths:
+      - "backend/**"
+      - "index.html"
+      - "homologacao.html"
+      - "styles.css"
+      - "css/**"
+      - "js/**"
+      - "images/**"
+      - "favicon.svg"
+      - "scripts/**"
+      - ".github/workflows/deploy-homologacao.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-homologacao-cloud-run
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Testes backend e frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Testes do backend
+        working-directory: backend
+        run: npm test
+
+      - name: Testes do frontend
+        run: node --test tests/*.test.mjs
+
+  deploy:
+    name: Deploy homologação (backend + frontend)
+    if: startsWith(github.ref, 'refs/heads/release/')
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate Workload Identity configuration
+        env:
+          WIF_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER_HOMOLOGACAO }}
+          DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT_HOMOLOGACAO }}
+        run: |
+          if [ -z "$WIF_PROVIDER" ] || [ -z "$DEPLOY_SERVICE_ACCOUNT" ]; then
+            echo "::error::Configure as variáveis GCP_WORKLOAD_IDENTITY_PROVIDER_HOMOLOGACAO e GCP_DEPLOY_SERVICE_ACCOUNT_HOMOLOGACAO antes de deployar."
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER_HOMOLOGACAO }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT_HOMOLOGACAO }}
+          project_id: beauty-amanda-souza
+
+      # env_vars_update_strategy: merge preserva as envs já configuradas no
+      # serviço (calendário de teste, chaves de teste etc.).
+      - name: Deploy backend de homologação
+        id: deploy-backend
+        uses: google-github-actions/deploy-cloudrun@v3
+        with:
+          service: agendamento-cilios-homologacao
+          project_id: beauty-amanda-souza
+          region: southamerica-east1
+          source: ./backend
+          env_vars_update_strategy: merge
+          wait: true
+
+      - name: Smoke check backend /catalog
+        env:
+          SERVICE_URL: ${{ steps.deploy-backend.outputs.url }}
+        run: |
+          if [ -z "$SERVICE_URL" ]; then
+            echo "::error::Deploy do backend não retornou URL do serviço."
+            exit 1
+          fi
+          for attempt in 1 2 3 4 5; do
+            if curl --fail --silent --show-error \
+              --retry 2 --retry-delay 2 \
+              "$SERVICE_URL/catalog" \
+              --output /tmp/catalog-response.json; then
+              head -c 500 /tmp/catalog-response.json
+              echo
+              exit 0
+            fi
+            echo "Smoke check do backend, tentativa $attempt falhou; aguardando."
+            sleep 5
+          done
+          echo "::error::GET /catalog não retornou sucesso."
+          exit 1
+
+      # Frontend estático: monta diretório temporário fora do repo com os
+      # arquivos do site + Dockerfile nginx na porta 8080. Usa o
+      # homologacao.html commitado (não regenera, para não reintroduzir
+      # ajustes manuais já removidos dele).
+      - name: Montar frontend estático
+        run: |
+          FRONT_DIR="$(mktemp -d)"
+          echo "FRONT_DIR=$FRONT_DIR" >> "$GITHUB_ENV"
+          cp index.html homologacao.html styles.css favicon.svg "$FRONT_DIR/"
+          cp -r css js images "$FRONT_DIR/"
+          cat > "$FRONT_DIR/nginx.conf" <<'NGINX'
+          server {
+              listen 8080;
+              server_name _;
+              root /usr/share/nginx/html;
+              index homologacao.html;
+              location / {
+                  try_files $uri $uri/ =404;
+              }
+              location ~* \.(html)$ {
+                  add_header Cache-Control "no-cache";
+              }
+          }
+          NGINX
+          cat > "$FRONT_DIR/Dockerfile" <<'DOCKER'
+          FROM nginx:alpine
+          COPY nginx.conf /etc/nginx/conf.d/default.conf
+          COPY . /usr/share/nginx/html/
+          EXPOSE 8080
+          DOCKER
+          ls -la "$FRONT_DIR"
+
+      - name: Deploy frontend de homologação
+        id: deploy-frontend
+        uses: google-github-actions/deploy-cloudrun@v3
+        with:
+          service: agendamento-cilios-homologacao-front
+          project_id: beauty-amanda-souza
+          region: southamerica-east1
+          source: ${{ env.FRONT_DIR }}
+          env_vars_update_strategy: merge
+          wait: true
+
+      - name: Smoke check frontend /homologacao.html
+        env:
+          SERVICE_URL: ${{ steps.deploy-frontend.outputs.url }}
+        run: |
+          if [ -z "$SERVICE_URL" ]; then
+            echo "::error::Deploy do frontend não retornou URL do serviço."
+            exit 1
+          fi
+          for attempt in 1 2 3 4 5; do
+            if curl --fail --silent --show-error \
+              --retry 2 --retry-delay 2 \
+              "$SERVICE_URL/homologacao.html" \
+              --output /tmp/homologacao-response.html \
+              && grep -qi "HOMOLOGA" /tmp/homologacao-response.html; then
+              echo "Frontend de homologação respondendo com a página de testes."
+              exit 0
+            fi
+            echo "Smoke check do frontend, tentativa $attempt falhou; aguardando."
+            sleep 5
+          done
+          echo "::error::GET /homologacao.html não retornou a página de homologação."
+          exit 1
