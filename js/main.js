@@ -2816,16 +2816,7 @@ function updateBookingPaymentUI() {
   document.querySelector(".booking-trust-note")?.classList.toggle("hidden",
     !(bookingReviewStage && selectedPaymentMethod === "pix"));
 
-  // No fluxo V1 com seleção por radio, o botão de confirmar dispara o método escolhido.
-  // Mantemos #payAdvanceBtn/#payCardBtn/#payGooglePayBtn preservados no DOM para #119/PR #126.
-  const payBtn = document.getElementById("payAdvanceBtn");
-  const cardBtn = document.getElementById("payCardBtn");
-  const googlePayBtn = document.getElementById("payGooglePayBtn");
-  if (bookingReviewStage) {
-    payBtn?.classList.add("hidden");
-    cardBtn?.classList.add("hidden");
-    googlePayBtn?.classList.add("hidden");
-  }
+  // O CTA único do formulário encaminha o método selecionado nos radios.
 
   const footerTotal = document.getElementById("bookingFooterTotal");
   const footerLabel = document.getElementById("bookingFooterTotalLabel");
@@ -3142,23 +3133,14 @@ async function handleBookingSubmit(event, intent = "salon") {
   };
 
   const submitBtn = document.getElementById("confirmBookingBtn");
-  const payBtn = document.getElementById("payAdvanceBtn");
-  const cardBtn = document.getElementById("payCardBtn");
-  const googlePayBtn = document.getElementById("payGooglePayBtn");
   bookingSubmissionInFlight = true;
   if (submitBtn) submitBtn.disabled = true;
-  if (payBtn) payBtn.disabled = true;
-  if (cardBtn) cardBtn.disabled = true;
-  if (googlePayBtn) googlePayBtn.disabled = true;
   let apiResult;
   try {
     apiResult = await syncToGoogleCalendarAPI(booking);
   } finally {
     bookingSubmissionInFlight = false;
     if (submitBtn) submitBtn.disabled = state.availabilityStatus !== "ready";
-    if (payBtn) payBtn.disabled = false;
-    if (cardBtn) cardBtn.disabled = false;
-    if (googlePayBtn) googlePayBtn.disabled = false;
   }
 
   if (CONFIG.FREEBUSY_API_URL && !apiResult?.ok) {
@@ -3599,9 +3581,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const resolvedMethod = bookingReviewStage ? selectedPaymentMethod : "salon";
     handleBookingSubmit(event, resolvedMethod);
   });
-  document.getElementById("payAdvanceBtn")?.addEventListener("click", (event) => handleBookingSubmit(event, "pix"));
-  document.getElementById("payCardBtn")?.addEventListener("click", (event) => handleBookingSubmit(event, "card"));
-  document.getElementById("payGooglePayBtn")?.addEventListener("click", (event) => handleBookingSubmit(event, "google_pay"));
   document.getElementById("closeGooglePaySheetBtn")?.addEventListener("click", closeGooglePaySheet);
   document.getElementById("googlePaySheetModal")?.addEventListener("click", (event) => {
     if (event.target.id === "googlePaySheetModal") closeGooglePaySheet();
