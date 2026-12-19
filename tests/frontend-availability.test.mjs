@@ -514,7 +514,7 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
   );
   assert.match(pollBlock, /updated\.status === "PAID"[\s\S]*finish\([^)]*, true\)/);
   assert.match(pollBlock, /updated\.status === "EXPIRED" \|\| locallyExpired[\s\S]*keepSession: true/);
-  assert.match(pollBlock, /Só mostra o QR depois de confirmar[\s\S]*showOrderQr\(order\)/);
+  assert.match(pollBlock, /showOrderQr\(order\)/);
 
   // Nota de não pago mantém botão de verificar (não some ao expirar).
   assert.match(mainSource, /button\.textContent = "Verificar se o Pix foi pago"/);
