@@ -807,8 +807,13 @@
 .v1-paid-success-steps p { margin: 2px 0 0; color: var(--text-muted,#5F5651); font-size: .76rem; line-height: 1.4; }
 .v1-paid-success-actions { width: 100%; display: grid; gap: 8px; margin-top: 4px; }
 .v1-paid-success-actions .pay-v1-btn { min-height: 48px; border-radius: 999px; }
-.v1-paid-success-calendar { background: #231F1E; color: #fff; }
-.v1-paid-success-whatsapp { color: #287A50; }
+.v1-paid-success-actions .v1-paid-success-calendar { background: #231F1E; color: #fff; }
+.v1-paid-success-actions .v1-paid-success-calendar:hover,
+.v1-paid-success-actions .v1-paid-success-calendar:focus-visible { background: #332E2C; color: #fff; box-shadow: 0 6px 18px rgba(35,31,30,.2); }
+.v1-paid-success-actions .v1-paid-success-calendar:active { background: #171413; color: #fff; box-shadow: 0 2px 8px rgba(35,31,30,.18); }
+.v1-paid-success-whatsapp { color: #231F1E; }
+.v1-paid-success-whatsapp-icon { width: 19px; height: 19px; flex: 0 0 19px; color: #287A50; }
+.v1-paid-success-map-pin { width: 16px; height: 16px; flex: 0 0 16px; color: #8C4F40; vertical-align: -3px; margin-right: 4px; }
 .v1-paid-success-home { text-decoration: underline; }
 .v1-paid-success-calendar[aria-disabled="true"] { opacity: .55; pointer-events: none; }
 @media (min-width: 700px) {
