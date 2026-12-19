@@ -1171,10 +1171,8 @@ function createAppServer(options = {}) {
   async function syncMercadoPagoPixRecordStatus(record, sanitized) {
     if (!record || !sanitized) return record;
     let status = sanitized.status || record.status;
-    const expiresAtMs = Date.parse(record.expiresAt || sanitized.expiresAt || "");
-    if (status === "WAITING" && Number.isFinite(expiresAtMs) && nowFn() > expiresAtMs) {
-      status = "EXPIRED";
-    }
+    // Sem expiração só pelo relógio local: liberar outro método ou
+    // desfecho exige terminal explícito do provedor.
     if (status === record.status) return record;
     if (isPaymentStatusRegression(record.status, status)) return record;
     const paymentState = pixPaymentState(status);

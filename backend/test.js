@@ -1216,11 +1216,11 @@ test("Reconciliação: erro isolado com alerta, órfão >48h expira após últim
     const result = await postReconcile(baseUrl, RECONCILE_SECRET);
     assert.equal(result.status, 200);
     assert.deepEqual(result.body.reconcile.mercadoPagoPix, {
-      checked: 4, updated: 3, paid: 1, expired: 2, errors: 1, skipped: 0,
+      checked: 4, updated: 2, paid: 1, expired: 1, errors: 1, skipped: 0,
       followUpRetried: 0,
     });
     assert.equal((await pixStore.getByReference("mp90-pago")).status, "PAID");
-    assert.equal((await pixStore.getByReference("mp90-vencido")).status, "EXPIRED");
+    assert.equal((await pixStore.getByReference("mp90-vencido")).status, "WAITING");
     assert.equal((await pixStore.getByReference("mp90-erro")).status, "WAITING");
     // Órfão >48h saiu do WAITING: não satura mais o listByStatus.
     const velho = await pixStore.getByReference("mp90-velho");
@@ -1231,7 +1231,7 @@ test("Reconciliação: erro isolado com alerta, órfão >48h expira após últim
     assert.equal(alerts.filter((a) => a.type === "payment_reconcile_failed").length, 1);
     // listByStatus da memória respeita status e limite.
     assert.equal((await pixStore.listByStatus("WAITING", 1)).length, 1);
-    assert.equal((await pixStore.listByStatus("WAITING", 100)).length, 1);
+    assert.equal((await pixStore.listByStatus("WAITING", 100)).length, 2);
   });
 });
 
