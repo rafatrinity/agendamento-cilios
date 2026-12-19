@@ -251,33 +251,58 @@
     <a class="home-mobile-bar-cta" href="#catalogo">Agendar agora</a>
   </div>
 
-  <!-- Modal de detalhes do procedimento -->
-  <div id="procedureDetailsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailsTitle">
-    <div class="modal-card details-modal-card">
-      <div class="modal-header">
-        <div>
-          <span id="detailsBadge" class="modal-kicker">Detalhes do procedimento</span>
-          <h3 id="detailsTitle">Procedimento</h3>
-        </div>
-        <button id="closeDetailsModalBtn" class="icon-close" type="button" aria-label="Fechar detalhes">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
-      </div>
-      <div class="modal-body details-modal-body">
-        <p id="detailsDescription" class="details-description"></p>
-        <div class="details-price-duration" aria-label="Valor e duração do procedimento">
-          <div><span>Valor</span><div id="detailsPrice" class="details-price-value"></div></div>
-          <div><span>Duração</span><strong id="detailsDuration"></strong></div>
-        </div>
-        <div class="details-info-grid">
-          <div><span>Indicado para</span><strong id="detailsIndication"></strong></div>
-          <div><span>Durabilidade média</span><strong id="detailsRetention"></strong></div>
-          <div class="details-info-wide"><span>Manutenção</span><strong id="detailsMaintenance"></strong></div>
-        </div>
-        <div class="details-modal-actions">
-          <button id="detailsBookBtn" class="btn btn-primary" type="button">Escolher horário</button>
+  <!-- Detalhes do procedimento: hero fotográfico + bottom sheet -->
+  <div id="procedureDetailsModal" class="modal-backdrop details-v1-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailsTitle">
+    <div class="details-v1-shell">
+      <div class="details-v1-hero">
+        <img id="detailsHeroImage" class="details-v1-hero-img" src="" alt="" />
+        <div class="details-v1-hero-scrim" aria-hidden="true"></div>
+        <div class="details-v1-hero-bar">
+          <button id="closeDetailsModalBtn" class="details-v1-back-btn" type="button" aria-label="Voltar para procedimentos">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>
+            </svg>
+          </button>
+          <span id="detailsBadge" class="details-v1-badge">FAVORITO</span>
         </div>
       </div>
+
+      <section class="modal-card details-modal-card details-v1-sheet" aria-label="Detalhes e agendamento">
+        <div class="details-v1-handle" aria-hidden="true"></div>
+        <div class="details-v1-body modal-body details-modal-body">
+          <h3 id="detailsTitle" class="details-v1-title">Procedimento</h3>
+          <p id="detailsDescription" class="details-v1-desc"></p>
+
+          <div class="details-v1-stats" aria-label="Resumo do procedimento">
+            <div class="details-v1-stat">
+              <span class="details-v1-stat-label">DURAÇÃO</span>
+              <strong id="detailsDuration" class="details-v1-stat-value">—</strong>
+            </div>
+            <div class="details-v1-stat">
+              <span class="details-v1-stat-label">RETENÇÃO</span>
+              <strong id="detailsRetention" class="details-v1-stat-value">—</strong>
+            </div>
+            <div class="details-v1-stat">
+              <span id="detailsMaintenanceLabel" class="details-v1-stat-label">MANUT. 15–21D</span>
+              <strong id="detailsMaintenance" class="details-v1-stat-value">—</strong>
+            </div>
+          </div>
+
+          <ul id="detailsHighlights" class="details-v1-highlights" aria-label="Destaques do procedimento"></ul>
+          <div class="details-v1-divider" aria-hidden="true"></div>
+
+          <div class="details-v1-pricing">
+            <div id="detailsOriginalPrice" class="details-v1-original hidden"></div>
+            <div class="details-v1-price-row">
+              <strong id="detailsPrice" class="details-v1-price">—</strong>
+              <span id="detailsPixPill" class="details-v1-pix-pill"></span>
+            </div>
+          </div>
+
+          <button id="detailsBookBtn" class="btn btn-primary details-v1-cta" type="button">Escolher horário</button>
+          <p class="details-v1-footnote">Você também pode pagar no estúdio, sem desconto.</p>
+        </div>
+      </section>
     </div>
   </div>
 

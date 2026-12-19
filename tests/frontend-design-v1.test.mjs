@@ -91,3 +91,31 @@ test('revisão Gemini: sheets, foco e drag não regredem', () => {
   assert.match(css, /\.v1-sheet\.is-dragging,[\s\S]*?animation: none;/);
   assert.match(css, /--v1-gold-ink: #7D5D33;/);
 });
+
+test("detalhes do procedimento V1: hero, sheet, estatísticas, destaques e Pix dinâmico", async () => {
+  const [indexHtml, mainJs, styles] = await Promise.all([
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../styles.css", import.meta.url), "utf8"),
+  ]);
+
+  for (const id of [
+    "detailsHeroImage", "detailsBadge", "detailsTitle", "detailsDescription",
+    "detailsDuration", "detailsRetention", "detailsMaintenanceLabel",
+    "detailsMaintenance", "detailsHighlights", "detailsOriginalPrice",
+    "detailsPrice", "detailsPixPill", "detailsBookBtn", "closeDetailsModalBtn",
+  ]) assert.ok(indexHtml.includes(`id="${id}"`), `ID ausente: ${id}`);
+
+  assert.match(indexHtml, /details-v1-hero/);
+  assert.match(indexHtml, /details-v1-sheet/);
+  assert.match(indexHtml, /details-v1-stats/);
+  assert.match(indexHtml, /details-v1-highlights/);
+  assert.match(indexHtml, /Você também pode pagar no estúdio, sem desconto\./);
+  assert.match(mainJs, /heroImage\.src = proc\.image/);
+  assert.match(mainJs, /findMaintenanceFor\(proc\)/);
+  assert.match(mainJs, /CONFIG\.PIX_DISCOUNT_PERCENT/);
+  assert.match(mainJs, /openBookingModal\(event\.currentTarget\.dataset\.procId\)/);
+  assert.match(styles, /detailsSheetRiseFromFloor/);
+  assert.match(styles, /prefers-reduced-motion:\s*reduce/);
+  assert.match(styles, /grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
+});
