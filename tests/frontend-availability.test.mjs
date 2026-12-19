@@ -375,12 +375,13 @@ test("Pix Mercado Pago: dados primeiro, cartão de desconto e bottom sheet, sem 
     readFile(new URL("../styles.css", import.meta.url), "utf8"),
     readFile(new URL("../index.html", import.meta.url), "utf8"),
   ]);
-  // Cartão de desconto na revisão (dados já preenchidos) + dois CTAs.
-  assert.match(indexSource, /id="pixOfferCard"/);
-  assert.match(indexSource, /id="payAdvanceBtn"[^>]*>Pagar antecipado com Pix/);
-  assert.match(mainSource, /Pague antecipado no Pix e economize/);
-  assert.match(mainSource, /Pagar antecipado com Pix · /);
-  assert.match(mainSource, /confirmBtn\.textContent = "Concluir agendamento"/);
+  // Métodos escolhidos nos radios; um único CTA confirma o método selecionado.
+  assert.doesNotMatch(indexSource, /id="pixOfferCard"/);
+  assert.doesNotMatch(indexSource, /id="payAdvanceBtn"/);
+  assert.match(indexSource, /name="bookingPaymentMethod" value="pix"/);
+  assert.match(mainSource, /Confirmar com Pix ·/);
+  assert.match(mainSource, /Confirmar com cartão ·/);
+  assert.match(mainSource, /Confirmar com Google Pay ·/);
   assert.match(indexSource, /nada é cancelado automaticamente/);
   // Ambos os CTAs confirmam uma única vez.
   assert.match(mainSource, /bookingSubmissionInFlight/);
@@ -406,11 +407,8 @@ test("Pix Mercado Pago: dados primeiro, cartão de desconto e bottom sheet, sem 
   // Escape no sheet usa o mesmo caminho do botão/backdrop (foco no
   // botão de reabrir), não o fechamento genérico de modal.
   assert.match(mainSource, /activeModalId === "pixSheetModal"\) closePixSheet\(\);/);
-  // Hierarquia: oferta Pix visível => concluir secundário; sem oferta
-  // (flag desligada/fora da revisão) => concluir primário de novo.
-  assert.match(styleSource, /\.btn-secondary\s*\{/);
-  assert.match(mainSource, /confirmBtn\?\.classList\.toggle\("btn-secondary", offerVisible\)/);
-  assert.match(mainSource, /confirmBtn\?\.classList\.toggle\("btn-primary", !offerVisible\)/);
+  // O CTA principal não divide espaço com botões de pagamento concorrentes.
+  assert.match(mainSource, /confirmBtn\?\.classList\.add\("btn-primary"\)/);
   // Reabrir após falha reaproveita e-mail/CPF só da memória da página,
   // sem auto-gerar e sem persistir PII.
   assert.match(mainSource, /options\.clientEmail = emailInput\.value\.trim\(\)/);
@@ -683,7 +681,7 @@ test("Cartão Mercado Pago: Brick tokeniza no navegador, 1x, sem dado bruto", as
   assert.match(indexSource, /id="cardSheetTitle">Pagar antecipado no cartão</);
   assert.doesNotMatch(indexSource, /Cartão com 5% de desconto/);
   assert.doesNotMatch(mainSource, /Pagar no cartão com desconto|cartão confirmado com desconto/);
-  assert.match(mainSource, /Pagar antecipado no cartão · \$\{formatBRL\(effectivePrice\)\}/);
+  assert.match(mainSource, /Confirmar com cartão · \$\{formatBRL\(effectivePrice\)\}/);
   assert.match(mainSource, /Fechar o sheet não cancela agendamento nem pagamento/);
   assert.doesNotMatch(mainSource, /cardNumber|securityCode|expirationDate/);
 });
@@ -763,7 +761,7 @@ test("Google Pay Mercado Pago: SDK exibe botão, preço cheio, sem dado bruto", 
   assert.match(mainSource, /GOOGLE_PAY_MERCHANT_ID/);
   assert.match(mainSource, /bricksBuilder\.create\("googlePay", "googlePayContainer"/);
   assert.match(mainSource, /mercadopago_google_pay_advance/);
-  assert.match(mainSource, /Pagar antecipado com Google Pay · \$\{formatBRL\(effectivePrice\)\}/);
+  assert.match(mainSource, /Confirmar com Google Pay · \$\{formatBRL\(effectivePrice\)\}/);
   assert.doesNotMatch(mainSource, /Google Pay com desconto|Google Pay confirmado com desconto/);
   assert.doesNotMatch(mainSource, /cardNumber|securityCode|expirationDate/);
  });
