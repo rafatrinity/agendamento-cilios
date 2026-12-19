@@ -125,3 +125,12 @@ test("Escape e closeActiveModal reconhecem googlePaySheetModal e studioSuccessSh
   assert.match(js, /if \(activeModalId === "pixSheetModal"\) closePixSheet\(\);\s*else if \(activeModalId === "cardSheetModal"\) closeCardSheet\(\);\s*else if \(activeModalId === "googlePaySheetModal"\) closeGooglePaySheet\(\);\s*else if \(activeModalId === "studioSuccessSheetModal"\) closeStudioSuccessSheet\(\);/);
   assert.match(js, /"googlePaySheetModal",\s*"studioSuccessSheetModal"/);
 });
+
+test("Sheet Pix pede e-mail, não CPF", () => {
+  const pixSetup = js.slice(
+    js.indexOf("function setupPixPaymentSection"),
+    js.indexOf("function openPixSheet")
+  );
+  assert.match(pixSetup, /pix-email/);
+  assert.doesNotMatch(pixSetup, /pix-tax-id|taxIdInput|isValidPixCpf|maskPixCpf|CPF para gerar a cobrança/);
+});
