@@ -10,7 +10,21 @@ import {
 } from "./data.js";
 import { fetchCatalog, fetchProBusyIntervals, hasBusyOverlap } from "./api.js";
 
-export const MIN_FREE_SLOT_DURATION_MIN = 30;
+export function getShortestAvailableDurationMin(procedures = PROCEDURES, nowMs = Date.now()) {
+  if (!Array.isArray(procedures)) return null;
+  let shortest = null;
+  for (const proc of procedures) {
+    if (!proc || proc.available !== true) continue;
+    if (proc.blockedUntil) {
+      const blockedMs = Date.parse(proc.blockedUntil);
+      if (Number.isFinite(blockedMs) && blockedMs > nowMs) continue;
+    }
+    const duration = Number(proc.durationMin);
+    if (!Number.isFinite(duration) || duration <= 0) continue;
+    if (shortest === null || duration < shortest) shortest = duration;
+  }
+  return shortest;
+}
 export const MAX_NEXT_SLOT_DAYS_CHECKED = 14;
 
 function getCivilDateKey(nowMs) {
@@ -61,9 +75,12 @@ export async function findNextAvailableSlot({
   slots = BASE_SLOTS,
   getBusyIntervals = fetchProBusyIntervals,
   nowMs = Date.now(),
-  minDurationMin = MIN_FREE_SLOT_DURATION_MIN,
+  minDurationMin = getShortestAvailableDurationMin(PROCEDURES, nowMs),
   maxDays = MAX_NEXT_SLOT_DAYS_CHECKED
 } = {}) {
+  if (!Number.isFinite(minDurationMin) || minDurationMin <= 0) {
+    return { status: "empty", slot: null };
+  }
   const candidates = Array.isArray(days) ? days.slice(0, maxDays) : [];
   let checkedAnyDay = false;
 
@@ -173,28 +190,24 @@ export function initHomeV1() {
   // Atualiza preço imediatamente com fallback estático (sem preço fixo duplicado no HTML)
   updateBottomBarPrice(PROCEDURES);
 
-  // Sincroniza catálogo remoto (quando disponível) e recalcula menor manutenção disponível
-  if (CONFIG.FREEBUSY_API_URL) {
-    fetchCatalog().then((remote) => {
-      if (!remote || !applyRemoteCatalog(remote)) return;
-      updateBottomBarPrice(PROCEDURES);
-    }).catch(() => {
-      // Fallback estático já exibido; falha de rede não vira rejeição não tratada.
-    });
+  const card = document.getElementById("heroNextSlotCard");
+  if (!CONFIG.FREEBUSY_API_URL) {
+    if (card) applyNextSlotCardState({ status: "unavailable", slot: null });
+    return;
   }
 
-  // Busca próximo horário real de disponibilidade; em erro ou ausência, oculta o card sem inventar texto
-  const card = document.getElementById("heroNextSlotCard");
-  if (card) {
-    if (!CONFIG.FREEBUSY_API_URL) {
+  if (card) card.setAttribute("aria-busy", "true");
+  // Catálogo primeiro: preço e menor duração disponível mandam no card.
+  fetchCatalog().then((remote) => {
+    if (remote && applyRemoteCatalog(remote)) updateBottomBarPrice(PROCEDURES);
+  }).catch(() => {
+    // Fallback estático já exibido; falha de rede não vira rejeição não tratada.
+  }).finally(() => {
+    if (!card) return;
+    findNextAvailableSlot().then(applyNextSlotCardState).catch(() => {
       applyNextSlotCardState({ status: "unavailable", slot: null });
-    } else {
-      card.setAttribute("aria-busy", "true");
-      findNextAvailableSlot().then(applyNextSlotCardState).catch(() => {
-        applyNextSlotCardState({ status: "unavailable", slot: null });
-      });
-    }
-  }
+    });
+  });
 }
 
 if (typeof document !== "undefined") {

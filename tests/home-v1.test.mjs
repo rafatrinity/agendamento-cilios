@@ -4,13 +4,13 @@ import { readFile } from "node:fs/promises";
 
 import { BASE_SLOTS, PROCEDURES, getUpcomingDays } from "../js/data.js";
 import {
-  MIN_FREE_SLOT_DURATION_MIN,
+  getShortestAvailableDurationMin,
   findNextAvailableSlot,
   formatHomeDayLabel,
   getCheapestMaintenancePrice
 } from "../js/home-v1.js";
 
-test("findNextAvailableSlot respeita antecedência de 1h e duração mínima de 30 min", async () => {
+test("findNextAvailableSlot respeita antecedência de 1h e menor duração disponível", async () => {
   // Sábado 2026-12-19 às 13:45 BRT: 14:00 está dentro de 1h, 16:00 livre
   const nowMs = Date.parse("2026-12-19T13:45:00-03:00");
   const days = getUpcomingDays(5, new Date(nowMs));
@@ -20,7 +20,7 @@ test("findNextAvailableSlot respeita antecedência de 1h e duração mínima de 
     days,
     slots: BASE_SLOTS,
     nowMs,
-    minDurationMin: MIN_FREE_SLOT_DURATION_MIN,
+    minDurationMin: getShortestAvailableDurationMin(),
     getBusyIntervals: async (dateIso) => {
       calls.push(dateIso);
       return [];
@@ -35,7 +35,7 @@ test("findNextAvailableSlot respeita antecedência de 1h e duração mínima de 
   assert.deepEqual(calls, ["2026-12-19"]);
 });
 
-test("findNextAvailableSlot considera conflito parcial dentro dos 30 min mínimos", async () => {
+test("findNextAvailableSlot considera conflito parcial dentro da menor duração disponível", async () => {
   const nowMs = Date.parse("2026-12-19T11:00:00-03:00");
   const days = getUpcomingDays(5, new Date(nowMs));
 
@@ -214,4 +214,25 @@ test('revisão cruzada: barra some na consultoria e catálogo tem catch', async 
   const js = await readFile(new URL('../js/home-v1.js', import.meta.url), 'utf8');
   assert.match(css, /body:has\(#consultPanel:not\(\.hidden\)\) \.home-mobile-bar/);
   assert.match(js, /fetchCatalog\(\)[\s\S]*?\.catch\(\(\) =>/);
+});
+
+
+test('janela de 45 min não é anunciada se o menor procedimento disponível exige 60', async () => {
+  assert.equal(getShortestAvailableDurationMin(), 60);
+  assert.equal(getShortestAvailableDurationMin([
+    { available: true, durationMin: 30 },
+    { available: true, durationMin: 60 },
+    { available: false, durationMin: 15 }
+  ]), 60 - 30);
+  const nowMs = Date.parse('2026-12-19T11:00:00-03:00');
+  const result = await findNextAvailableSlot({
+    days: getUpcomingDays(5, new Date(nowMs)),
+    slots: BASE_SLOTS,
+    nowMs,
+    getBusyIntervals: async (dateIso) => dateIso === '2026-12-19' ? [
+      { start: '2026-12-19T12:00:00-03:00', end: '2026-12-19T14:00:00-03:00' },
+      { start: '2026-12-19T14:45:00-03:00', end: '2026-12-19T16:00:00-03:00' }
+    ] : []
+  });
+  assert.equal(result.slot.time, '16:00');
 });
