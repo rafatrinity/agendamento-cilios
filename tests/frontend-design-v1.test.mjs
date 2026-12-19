@@ -119,3 +119,12 @@ test("detalhes do procedimento V1: hero, sheet, estatísticas, destaques e Pix d
   assert.match(styles, /prefers-reduced-motion:\s*reduce/);
   assert.match(styles, /grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
 });
+
+test("detalhes V1: três destaques de fallback, Pix configurável e gesto no scroll do sheet", async () => {
+  const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  assert.match(mainJs, /fallbackHighlights = proc\.id === "remocao"/);
+  assert.match(mainJs, /fallbackHighlights\.filter\(Boolean\)\.slice\(0, 3\)/);
+  assert.match(mainJs, /Math\.max\(0, Math\.min\(100, configuredDiscount\)\)/);
+  assert.match(mainJs, /#procedureDetailsModal \.details-v1-sheet/);
+  assert.match(mainJs, /const detailsBody = detailsCard;/);
+});

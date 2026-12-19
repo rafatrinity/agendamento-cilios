@@ -729,9 +729,26 @@ function openDetailsModal(procId) {
     maintenanceValue.textContent = "Consulte";
   }
 
+  const fallbackHighlights = proc.id === "remocao"
+    ? [
+      presentation.indication,
+      "Remoção cuidadosa para preservar os fios naturais.",
+      "Sessão avulsa, sem necessidade de manutenção."
+    ]
+    : proc.category === "manutencao"
+      ? [
+        presentation.indication,
+        "Recupera o preenchimento e a definição da técnica.",
+        "A avaliação considera a retenção dos fios naturais."
+      ]
+      : [
+        presentation.indication,
+        "Aplicação individualizada para valorizar o formato dos olhos.",
+        "A escolha respeita a leveza e a condição dos fios naturais."
+      ];
   const highlightItems = Array.isArray(presentation.highlights) && presentation.highlights.length
     ? presentation.highlights.slice(0, 3)
-    : [presentation.indication, presentation.maintenance].filter(Boolean).slice(0, 3);
+    : fallbackHighlights.filter(Boolean).slice(0, 3);
   document.getElementById("detailsHighlights").innerHTML = highlightItems.map((item) => `
     <li>
       <svg class="details-v1-check" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -752,8 +769,8 @@ function openDetailsModal(procId) {
 
   document.getElementById("detailsPrice").textContent = formatBRL(proc.price);
   const configuredDiscount = Number(CONFIG.PIX_DISCOUNT_PERCENT);
-  const pixPercent = Number.isFinite(configuredDiscount) && configuredDiscount > 0
-    ? configuredDiscount
+  const pixPercent = Number.isFinite(configuredDiscount)
+    ? Math.max(0, Math.min(100, configuredDiscount))
     : 5;
   const pixPrice = Number((proc.price * (1 - pixPercent / 100)).toFixed(2));
   const pixPill = document.getElementById("detailsPixPill");
@@ -3447,9 +3464,11 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("procedureDetailsModal").addEventListener("click", (event) => {
     if (event.target.id === "procedureDetailsModal") closeDetailsModal();
   });
-  const detailsCard = document.querySelector("#procedureDetailsModal .details-modal-card");
+  const detailsCard = document.querySelector("#procedureDetailsModal .details-v1-sheet");
   let detailsTouchStartY = null;
-  const detailsBody = detailsCard?.querySelector(".details-modal-body");
+  // O próprio sheet é a região rolável; usa seu scrollTop para só dispensar
+  // o modal quando o gesto começa no topo do conteúdo.
+  const detailsBody = detailsCard;
   detailsCard?.addEventListener("touchstart", (event) => {
     detailsTouchStartY = event.touches.length === 1 && (detailsBody?.scrollTop || 0) <= 0
       ? event.touches[0].clientY
