@@ -1200,7 +1200,7 @@ function showPaymentSuccess(section, {
 function formatPaidSuccessTimeRange(booking) {
   const start = String(booking?.time || "").slice(0, 5);
   const duration = Number(booking?.proc?.durationMin) || 0;
-  if (!/^\\d{2}:\\d{2}$/.test(start) || !duration) return start || "Horário a confirmar";
+  if (!/^\d{2}:\d{2}$/.test(start) || !duration) return start || "Horário a confirmar";
   const [hours, minutes] = start.split(":").map(Number);
   const endMinutes = (hours * 60 + minutes + duration) % (24 * 60);
   return `${start}–${String(Math.floor(endMinutes / 60)).padStart(2, "0")}:${String(endMinutes % 60).padStart(2, "0")}`;
@@ -1216,7 +1216,7 @@ function openPaidSuccessScreen(booking, {
   const content = document.getElementById("paidSuccessContent");
   if (!modal || !content || !booking) return;
 
-  const firstName = String(booking.clientName || "").trim().split(/\\s+/)[0] || "";
+  const firstName = String(booking.clientName || "").trim().split(/\s+/)[0] || "";
   const methodLabel = method === "pix" ? "Pix" : method === "card" ? "cartão" : "Google Pay";
   content.innerHTML = `
     <h1 id="paidSuccessTitle" class="v1-paid-success-title">Horário reservado!</h1>
