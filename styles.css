@@ -64,7 +64,7 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--sans);
-  font-size: 1rem;
+  font-size: 0.9375rem;
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
 }
