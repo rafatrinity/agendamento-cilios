@@ -3214,6 +3214,30 @@ test("Mercado Pago: Pix expirado regenera nova cobrança com nova janela", async
   });
 });
 
+test("Mercado Pago: Pix vencido pago remoto bloqueia regeneração", async () => {
+  let now = FIXED_NOW;
+  let calls = 0;
+  const options = mpServerOptions({
+    nowFn: () => now,
+    mercadopagoPixCreateFn: async (payload) => {
+      calls += 1;
+      return mpRawOrder(payload.referenceId);
+    },
+    mercadopagoPixGetFn: async () => mpRawOrder(
+      mercadoPagoPixReferenceId(MP_PAYLOAD.bookingEventId), "processed", "accredited"
+    ),
+  });
+  await withServer(options, async (baseUrl) => {
+    assert.equal((await postMpOrder(baseUrl)).status, 201);
+    now += 31 * 60_000;
+    const second = await postMpOrder(baseUrl);
+    assert.equal(second.status, 200);
+    assert.equal(second.body.duplicate, true);
+    assert.equal(second.body.order.status, "PAID");
+    assert.equal(calls, 1);
+  });
+});
+
 test("Mercado Pago: webhook valida x-signature e reconfirma na API, sem confiar no payload", async () => {
   const secret = "segredo-webhook-teste";
   const options = mpServerOptions({

@@ -1186,6 +1186,24 @@ function createAppServer(options = {}) {
     return updated || { ...record, status, paymentState };
   }
 
+  // Antes de liberar regeneração/outro método, WAITING vencido é
+  // reconfirmado no Mercado Pago: pagamento no limite pode já estar
+  // PAID remoto sem webhook/polling ter atualizado o registro local.
+  async function refreshMercadoPagoPixRecord(record) {
+    const expiresAtMs = Date.parse(record?.expiresAt || "");
+    if (!record?.orderId || record.status !== "WAITING"
+      || !Number.isFinite(expiresAtMs) || nowFn() <= expiresAtMs) {
+      return syncMercadoPagoPixRecordStatus(record, { status: record?.status });
+    }
+    const sanitized = sanitizeMercadoPagoPixOrder(
+      await mercadoPagoPixGetFn(record.orderId)
+    );
+    if (!sanitized || sanitized.orderId !== record.orderId) {
+      throw new Error("Reconfirmação Pix inválida do Mercado Pago.");
+    }
+    return syncMercadoPagoPixRecordStatus(record, sanitized);
+  }
+
   // Sync do cartão (#100): IN_ANALYSIS não expira pela janela local
   // (análise pode passar de 30 min; reconciliação/órfão decide).
   // WAITING vencido vira EXPIRED. Guarda monotônica igual à do Pix.
@@ -1239,7 +1257,7 @@ function createAppServer(options = {}) {
         mercadoPagoPixReferenceId(bookingEventId, attempt)
       );
       if (!record) continue;
-      const synced = await syncMercadoPagoPixRecordStatus(record, { status: record.status });
+      const synced = await refreshMercadoPagoPixRecord(record);
       if (["PAID", "WAITING", "IN_ANALYSIS"].includes(synced.status)) return synced;
     }
     return null;
@@ -1845,7 +1863,7 @@ function createAppServer(options = {}) {
             mercadoPagoPixReferenceId(bookingEventId, attempt)
           );
           if (!existing?.orderId) break;
-          const synced = await syncMercadoPagoPixRecordStatus(existing, { status: existing.status });
+          const synced = await refreshMercadoPagoPixRecord(existing);
           if (["PAID", "WAITING", "IN_ANALYSIS"].includes(synced.status)) {
             return { record: synced, duplicate: true };
           }
