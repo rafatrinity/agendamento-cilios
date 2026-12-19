@@ -124,8 +124,8 @@ test("css/payments-v1.css implementa padding dinâmico, backwards, foco 3px, alv
 });
 
 test("Escape e closeActiveModal reconhecem todos os sheets e a tela final paga", () => {
-  assert.match(js, /if \(activeModalId === "pixSheetModal"\) closePixSheet\(\);\s*else if \(activeModalId === "cardSheetModal"\) closeCardSheet\(\);\s*else if \(activeModalId === "googlePaySheetModal"\) closeGooglePaySheet\(\);\s*else if \(activeModalId === "studioSuccessSheetModal"\) closeStudioSuccessSheet\(\);\\s*else if \(activeModalId === "paidSuccessModal"\) closeActiveModal\("paidSuccessModal"\);/);
-  assert.match(js, /"googlePaySheetModal",\s*"studioSuccessSheetModal"/);
+  assert.match(js, /if (activeModalId === "pixSheetModal") closePixSheet\(\);\s*else if (activeModalId === "cardSheetModal") closeCardSheet\(\);\s*else if (activeModalId === "googlePaySheetModal") closeGooglePaySheet\(\);\s*else if (activeModalId === "studioSuccessSheetModal") closeStudioSuccessSheet\(\);\s*else if (activeModalId === "paidSuccessModal") closeActiveModal\("paidSuccessModal"\);/);
+  assert.match(js, /"googlePaySheetModal",\s*"studioSuccessSheetModal",\s*"paidSuccessModal"/);
 });
 
 test("Sheet Pix pede e-mail, não CPF", () => {
