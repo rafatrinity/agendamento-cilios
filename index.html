@@ -541,7 +541,8 @@
 
           <!-- Etapa 4 (#118): Resumo escuro, escolha de pagamento e confirmação -->
           <section id="bookingReviewPanel" class="booking-review-panel hidden" aria-live="polite" aria-labelledby="bookingReviewTitle">
-            <div class="step-title">
+            <div class="step-title booking-review-heading">
+              <button id="reviewBackBtn" class="btn-link booking-review-back hidden" type="button">← Voltar e editar</button>
               <span class="step-num">4</span>
               <div>
                 <strong id="bookingReviewTitle">Resumo e pagamento</strong>
@@ -614,11 +615,6 @@
               <strong id="bookingFooterTotalValue"></strong>
             </div>
             <div class="booking-footer-buttons">
-              <button id="cancelModalBtn" class="btn btn-secondary" type="button">Cancelar</button>
-              <button id="reviewBackBtn" class="btn btn-secondary hidden" type="button">Voltar e editar</button>
-              <button id="payAdvanceBtn" class="btn btn-primary hidden" type="button">Pagar antecipado com Pix</button>
-              <button id="payCardBtn" class="btn btn-secondary hidden" type="button">Pagar antecipado no cartão</button>
-              <button id="payGooglePayBtn" class="btn btn-secondary hidden" type="button">Pagar antecipado com Google Pay</button>
               <button id="confirmBookingBtn" class="btn btn-primary" type="submit">Revisar agendamento</button>
             </div>
           </div>
