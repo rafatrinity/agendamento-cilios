@@ -603,6 +603,16 @@
   display: flex;
   gap: 10px;
   width: 100%;
+  min-width: 0;
+}
+.booking-footer-buttons .btn { min-width: 0; padding-inline: 14px; white-space: normal; }
+.booking-footer-buttons #cancelModalBtn,
+.booking-footer-buttons #reviewBackBtn { flex: 0 1 auto; }
+.booking-footer-buttons #confirmBookingBtn { flex: 1 1 0; }
+@media (max-width: 560px) {
+  .booking-footer-buttons { gap: 8px; }
+  .booking-footer-buttons #cancelModalBtn { padding-inline: 10px; }
+  .booking-footer-buttons #reviewBackBtn { padding-inline: 10px; }
 }
 
 #bookingModalActions .btn {
@@ -611,13 +621,15 @@
 
 #bookingModalActions #confirmBookingBtn {
   min-height: 56px;
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 #bookingModalActions #reviewBackBtn,
 #bookingModalActions #cancelModalBtn {
   min-height: 48px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 /* Foco visível de alto contraste em todo o modal */
