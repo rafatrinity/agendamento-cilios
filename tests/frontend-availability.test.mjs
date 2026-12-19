@@ -205,7 +205,7 @@ test("intake mantém apenas sensibilidade, remoção e observações", async () 
   assert.match(indexSource, /name="intakeSensitivity" value="yes"/);
   assert.doesNotMatch(indexSource, /name="intakeSensitivity" value="unsure"/);
   assert.match(indexSource, /id="intakeNotes"[^>]*maxlength="300"/);
-  assert.match(indexSource, /Há extensão atual para remover/);
+  assert.match(indexSource, /Preciso remover cílios anteriores/);
   assert.match(mainSource, /intakeRemoval/);
   assert.match(mainSource, /Consulte novamente a disponibilidade/);
   assert.doesNotMatch(apiSource, /intakeVisit/);
@@ -890,5 +890,5 @@ test('revisão Gemini #116: contraste, especificidade, sheet e gesto', async () 
   assert.match(main, /detailsBody\?\.scrollTop/);
   assert.match(main, /touchcancel/);
   assert.match(html, /Seg a sáb · horários flexíveis · reserve com 1h de antecedência/);
-  assert.match(html, /adiciona 30 min à duração/);
+  assert.match(main, /Adiciona \$\{addon\.durationMin\} min e \$\{formatBRL\(addon\.price\)\}/);
 });
