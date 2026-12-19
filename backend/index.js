@@ -1172,7 +1172,7 @@ function createAppServer(options = {}) {
     if (!record || !sanitized) return record;
     let status = sanitized.status || record.status;
     const expiresAtMs = Date.parse(record.expiresAt || sanitized.expiresAt || "");
-    if (status !== "PAID" && Number.isFinite(expiresAtMs) && nowFn() > expiresAtMs) {
+    if (status === "WAITING" && Number.isFinite(expiresAtMs) && nowFn() > expiresAtMs) {
       status = "EXPIRED";
     }
     if (status === record.status) return record;
@@ -1191,9 +1191,15 @@ function createAppServer(options = {}) {
   // PAID remoto sem webhook/polling ter atualizado o registro local.
   async function refreshMercadoPagoPixRecord(record) {
     const expiresAtMs = Date.parse(record?.expiresAt || "");
-    if (!record?.orderId || record.status !== "WAITING"
-      || !Number.isFinite(expiresAtMs) || nowFn() <= expiresAtMs) {
-      return syncMercadoPagoPixRecordStatus(record, { status: record?.status });
+    if (["PAID", "EXPIRED", "CANCELED", "DECLINED"].includes(record?.status)) return record;
+    if (record?.status === "WAITING" && Number.isFinite(expiresAtMs) && nowFn() <= expiresAtMs) {
+      return record;
+    }
+    if (!record?.orderId) {
+      const err = new Error("Registro Pix inconclusivo sem identificador.");
+      err.status = 502;
+      err.publicError = "Não foi possível confirmar o Pix anterior. Aguarde alguns instantes e tente de novo; não pague novamente.";
+      throw err;
     }
     const sanitized = sanitizeMercadoPagoPixOrder(
       await mercadoPagoPixGetFn(record.orderId)
