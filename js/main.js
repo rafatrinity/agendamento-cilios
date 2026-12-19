@@ -2751,7 +2751,6 @@ function discountedAmountCents(price) {
 }
 
 function renderPixOffer(proc) {
-  const card = document.getElementById("pixOfferCard");
   const payBtn = document.getElementById("payAdvanceBtn");
   const cardBtn = document.getElementById("payCardBtn");
   const googlePayBtn = document.getElementById("payGooglePayBtn");
@@ -2759,39 +2758,25 @@ function renderPixOffer(proc) {
   const pixEnabled = Boolean(isPixEnabled() && proc);
   const cardEnabled = Boolean(isCardEnabled() && proc);
   const googlePayEnabled = Boolean(isGooglePayEnabled() && proc);
-  const offerVisible = (pixEnabled || cardEnabled || googlePayEnabled) && bookingReviewStage;
-  card?.classList.toggle("hidden", !offerVisible);
-  payBtn?.classList.toggle("hidden", !(pixEnabled && bookingReviewStage));
-  cardBtn?.classList.toggle("hidden", !(cardEnabled && bookingReviewStage));
-  googlePayBtn?.classList.toggle("hidden", !(googlePayEnabled && bookingReviewStage));
-  // Hierarquia visual: com a oferta visível, pagar antecipado é o
-  // botão principal e concluir vira secundário; sem oferta (flag
-  // desligada ou fora da revisão), concluir volta a ser primário.
-  confirmBtn?.classList.toggle("btn-secondary", offerVisible);
-  confirmBtn?.classList.toggle("btn-primary", !offerVisible);
-  if (!pixEnabled && !cardEnabled && !googlePayEnabled) return;
-  const effectivePrice = getEffectivePrice(proc, getSelectedRemoval());
+  const effectivePrice = proc ? getEffectivePrice(proc, getSelectedRemoval()) : 0;
   const discounted = discountedAmountCents(effectivePrice) / 100;
-  const savings = effectivePrice - discounted;
-  document.getElementById("pixOfferTitle").textContent =
-    `Pague antecipado no Pix e economize ${formatBRL(savings)}`;
-  document.getElementById("pixOfferText").textContent =
-    `De ${formatBRL(effectivePrice)} por ${formatBRL(discounted)} pagando agora. ` +
-    `Prefere pagar no salão? Conclua o agendamento e pague ${formatBRL(effectivePrice)} no atendimento.`;
-  payBtn.textContent = `Pagar antecipado com Pix · ${formatBRL(discounted)}`;
-  // Cartão é preço cheio; desconto de 5% só no Pix.
-  if (cardBtn) cardBtn.textContent = `Pagar antecipado no cartão · ${formatBRL(effectivePrice)}`;
-  const badge = card?.querySelector(".pix-offer-badge");
-  if (badge) badge.textContent = pixEnabled ? "5% de desconto no Pix" : "Pagamento antecipado";
-  if (googlePayBtn) googlePayBtn.textContent = `Pagar antecipado com Google Pay · ${formatBRL(effectivePrice)}`;
-  if (!pixEnabled && cardEnabled) {
-    document.getElementById("pixOfferTitle").textContent =
-      "Pague antecipado no cartão";
-    document.getElementById("pixOfferText").textContent =
-      `Valor cheio de ${formatBRL(effectivePrice)} no crédito ou débito, à vista. ` +
-      "Prefere pagar no salão? Conclua o agendamento e pague no atendimento.";
+  payBtn?.classList.add("hidden");
+  cardBtn?.classList.add("hidden");
+  googlePayBtn?.classList.add("hidden");
+  confirmBtn?.classList.remove("btn-secondary");
+  confirmBtn?.classList.add("btn-primary");
+  if (!confirmBtn) return;
+  if (!bookingReviewStage) {
+    confirmBtn.textContent = "Revisar agendamento";
+    return;
   }
-  if (bookingReviewStage) confirmBtn.textContent = "Concluir agendamento";
+  const labels = {
+    pix: `Confirmar com Pix · ${formatBRL(discounted)}`,
+    card: `Confirmar com cartão · ${formatBRL(effectivePrice)}`,
+    google_pay: `Confirmar com Google Pay · ${formatBRL(effectivePrice)}`,
+    salon: "Confirmar agendamento",
+  };
+  confirmBtn.textContent = labels[selectedPaymentMethod] || "Confirmar agendamento";
 }
 
 function updateBookingPaymentUI() {
@@ -2837,28 +2822,8 @@ function updateBookingPaymentUI() {
     }
   });
 
-  const advanceSelected = selectedPaymentMethod === "pix"
-    || selectedPaymentMethod === "card"
-    || selectedPaymentMethod === "google_pay";
-  const pixCard = document.getElementById("pixOfferCard");
-  if (pixCard) {
-    pixCard.classList.toggle("hidden", !(bookingReviewStage && advanceSelected));
-    const isPix = selectedPaymentMethod === "pix";
-    pixCard.querySelectorAll(".pix-offer-badge, .pix-offer-note")
-      .forEach((el) => el.classList.toggle("hidden", !isPix));
-    document.querySelector(".booking-trust-note")?.classList.toggle("hidden", !isPix);
-    const title = document.getElementById("pixOfferTitle");
-    const text = document.getElementById("pixOfferText");
-    if (title && text && proc) {
-      if (isPix) {
-        title.textContent = `Pague antecipado no Pix e economize ${formatBRL(effectivePrice - pixTotal)}`;
-        text.textContent = `De ${formatBRL(effectivePrice)} por ${formatBRL(pixTotal)} pagando agora.`;
-      } else {
-        title.textContent = selectedPaymentMethod === "google_pay" ? "Pague antecipado com Google Pay" : "Pague antecipado no cartão";
-        text.textContent = `Valor cheio de ${formatBRL(effectivePrice)}, à vista. O desconto de 5% vale só no Pix.`;
-      }
-    }
-  }
+  document.querySelector(".booking-trust-note")?.classList.toggle("hidden",
+    !(bookingReviewStage && selectedPaymentMethod === "pix"));
 
   // No fluxo V1 com seleção por radio, o botão de confirmar dispara o método escolhido.
   // Mantemos #payAdvanceBtn/#payCardBtn/#payGooglePayBtn preservados no DOM para #119/PR #126.
@@ -3124,26 +3089,15 @@ async function handleBookingSubmit(event, intent = "salon") {
     || (intent === "card" && isCardEnabled())
     || (intent === "google_pay" && isGooglePayEnabled());
   if (bookingReviewStage && advanceIntent) {
-    const pixEmail = document.getElementById("pixOfferEmail").value.trim();
-    const pixTaxId = document.getElementById("pixOfferTaxId").value.replace(/\D/g, "");
-    const pixError = document.getElementById("pixOfferError");
-    const invalid = !isValidPixEmail(pixEmail)
-      ? ["Informe um e-mail válido para o pagamento antecipado.", "pixOfferEmail"]
-      : !isValidPixCpf(pixTaxId)
-        ? ["Informe um CPF válido para o pagamento antecipado.", "pixOfferTaxId"]
-        : null;
-    const emailInput = document.getElementById("pixOfferEmail");
-    const taxInput = document.getElementById("pixOfferTaxId");
-    if (emailInput) emailInput.setAttribute("aria-invalid", String(Boolean(invalid && invalid[1] === "pixOfferEmail")));
-    if (taxInput) taxInput.setAttribute("aria-invalid", String(Boolean(invalid && invalid[1] === "pixOfferTaxId")));
-    if (invalid) {
-      pixError.textContent = invalid[0];
-      pixError.classList.remove("hidden");
-      document.getElementById(invalid[1])?.focus();
+    const emailInput = document.getElementById("clientEmail");
+    const clientEmail = emailInput?.value.trim() || "";
+    if (clientEmail && !isValidPixEmail(clientEmail)) {
+      errorEl.textContent = "Confira o e-mail informado ou deixe o campo vazio para preenchê-lo no pagamento.";
+      errorEl.classList.remove("hidden");
+      emailInput?.focus();
       return;
     }
-    pixError.classList.add("hidden");
-    pixCredentials = { clientEmail: pixEmail, clientTaxId: pixTaxId };
+    pixCredentials = { clientEmail, clientTaxId: "" };
   }
   if (!bookingReviewStage) {
     const durationMin = getEffectiveDurationMin(state.selectedProc, intake.removal);
@@ -3668,13 +3622,6 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("closeCardSheetBtn")?.addEventListener("click", closeCardSheet);
   document.getElementById("cardSheetModal")?.addEventListener("click", (event) => {
     if (event.target.id === "cardSheetModal") closeCardSheet();
-  });
-  document.getElementById("pixOfferEmail")?.addEventListener("input", (event) => {
-    event.currentTarget.setAttribute("aria-invalid", "false");
-  });
-  document.getElementById("pixOfferTaxId")?.addEventListener("input", (event) => {
-    event.currentTarget.value = maskPixCpf(event.currentTarget.value);
-    event.currentTarget.setAttribute("aria-invalid", "false");
   });
   document.getElementById("closePixSheetBtn")?.addEventListener("click", closePixSheet);
   document.getElementById("pixSheetModal")?.addEventListener("click", (event) => {
