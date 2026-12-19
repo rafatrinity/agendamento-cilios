@@ -2774,8 +2774,21 @@ function updateBookingPaymentUI() {
   const pixCard = document.getElementById("pixOfferCard");
   if (pixCard) {
     pixCard.classList.toggle("hidden", !(bookingReviewStage && advanceSelected));
-    const pixPromo = pixCard.querySelectorAll("#pixOfferTitle, #pixOfferText, .pix-offer-badge, .pix-offer-note");
-    pixPromo.forEach((el) => el.classList.toggle("hidden", selectedPaymentMethod !== "pix"));
+    const isPix = selectedPaymentMethod === "pix";
+    pixCard.querySelectorAll(".pix-offer-badge, .pix-offer-note")
+      .forEach((el) => el.classList.toggle("hidden", !isPix));
+    document.querySelector(".booking-trust-note")?.classList.toggle("hidden", !isPix);
+    const title = document.getElementById("pixOfferTitle");
+    const text = document.getElementById("pixOfferText");
+    if (title && text && proc) {
+      if (isPix) {
+        title.textContent = `Pague antecipado no Pix e economize ${formatBRL(effectivePrice - pixTotal)}`;
+        text.textContent = `De ${formatBRL(effectivePrice)} por ${formatBRL(pixTotal)} pagando agora.`;
+      } else {
+        title.textContent = selectedPaymentMethod === "google_pay" ? "Pague antecipado com Google Pay" : "Pague antecipado no cartão";
+        text.textContent = `Valor cheio de ${formatBRL(effectivePrice)}, à vista. O desconto de 5% vale só no Pix.`;
+      }
+    }
   }
 
   // No fluxo V1 com seleção por radio, o botão de confirmar dispara o método escolhido.

@@ -621,13 +621,15 @@
 
 #bookingModalActions #confirmBookingBtn {
   min-height: 56px;
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 #bookingModalActions #reviewBackBtn,
 #bookingModalActions #cancelModalBtn {
   min-height: 48px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 /* Foco visível de alto contraste em todo o modal */
