@@ -149,6 +149,13 @@ test("tela final paga dedicada preserva os estados pendentes e oferece agenda/Wh
   assert.match(js, /Falar com a Amanda/);
   assert.match(js, /Voltar ao início/);
   assert.match(js, /RG Mall · Engenho do Mato, Niterói/);
+  assert.match(js, /v1-paid-success-whatsapp-icon/);
+  assert.match(js, /v1-paid-success-map-pin/);
+  assert.doesNotMatch(js, /♧|⌖/);
+  assert.match(css, /\.v1-paid-success-actions \.v1-paid-success-calendar:hover/);
+  assert.match(css, /\.v1-paid-success-actions \.v1-paid-success-calendar:active/);
+  assert.match(css, /\.v1-paid-success-whatsapp \{ color: #231F1E; \}/);
+  assert.match(css, /\.v1-paid-success-whatsapp-icon \{[^}]*color: #287A50;/);
   assert.doesNotMatch(js.match(/function openPaidSuccessScreen\([\s\S]*?\n\}/)?.[0] || "", /24h|24 horas|sem custo até/i);
   assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.v1-success-check[\s\S]*?stroke-dashoffset:\s*0/);
 });
