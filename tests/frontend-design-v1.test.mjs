@@ -147,3 +147,23 @@ test("mobile: regras legadas não sobrescrevem o novo hero e bottom sheet", asyn
   assert.match(body, /padding:\s*12px 22px max\(24px, env\(safe-area-inset-bottom\)\);/);
   assert.match(body, /gap:\s*16px;/);
 });
+
+
+test("escala tipográfica global de 85% e home sem font-size fixo em px", async () => {
+  const [styles, home, payments, booking, catalog, schedule] = await Promise.all([
+    readFile(new URL("../styles.css", import.meta.url), "utf8"),
+    readFile(new URL("../css/home-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../css/payments-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../css/booking-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../css/catalog-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../css/schedule-v1.css", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(styles, /html\s*\{[^}]*font-size:\s*85%;/);
+  assert.match(styles, /body\s*\{[^}]*font-size:\s*0\.9375rem;/);
+  for (const [name, css] of Object.entries({ styles, home, payments, booking, catalog, schedule })) {
+    assert.doesNotMatch(css, /font-size\s*:[^;]*\dpx\b/i, name + " não deve fixar font-size em px");
+  }
+  assert.equal((home.match(/font-size\s*:/g) || []).length, 31);
+  assert.equal((home.match(/font-size\s*:[^;]*\drem\s*;/gi) || []).length, 28);
+});
