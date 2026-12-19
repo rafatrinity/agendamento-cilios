@@ -409,26 +409,36 @@ test("Pix Mercado Pago: dados primeiro, cartão de desconto e bottom sheet, sem 
   assert.match(mainSource, /activeModalId === "pixSheetModal"\) closePixSheet\(\);/);
   // O CTA principal não divide espaço com botões de pagamento concorrentes.
   assert.match(mainSource, /confirmBtn\?\.classList\.add\("btn-primary"\)/);
-  // Reabrir após falha reaproveita e-mail/CPF só da memória da página,
+  // Reabrir após falha reaproveita somente o e-mail do Pix em memória,
   // sem auto-gerar e sem persistir PII.
   assert.match(mainSource, /options\.clientEmail = emailInput\.value\.trim\(\)/);
-  assert.match(mainSource, /options\.clientTaxId = taxIdInput\.value\.replace/);
   assert.match(mainSource, /\.\.\.\(pixSheetState\?\.options \|\| \{\}\), autoGenerate: false/);
+  const pixSetup = mainSource.slice(
+    mainSource.indexOf("function setupPixPaymentSection"),
+    mainSource.indexOf("function openPixSheet")
+  );
+  assert.doesNotMatch(pixSetup, /clientTaxId|taxIdInput|CPF|pix-tax-id/);
   assert.doesNotMatch(mainSource, /sessionStorage\.setItem\([^)]*(clientEmail|clientTaxId)/);
   assert.doesNotMatch(mainSource, /localStorage\.setItem\([^)]*(clientEmail|clientTaxId|pixCredentials)/);
 });
 
-test("Pix Mercado Pago: validação local de e-mail/CPF com dígito verificador e máscara", async () => {
+test("Pix Mercado Pago: exige e valida e-mail, sem exigir CPF", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
   assert.match(mainSource, /function isValidPixEmail/);
-  assert.match(mainSource, /function isValidPixCpf/);
-  assert.match(mainSource, /\(sum \* 10\) % 11 % 10/);
   assert.match(mainSource, /Informe um e-mail válido para gerar o Pix/);
-  assert.match(mainSource, /Informe um CPF válido para gerar o Pix/);
-  assert.match(mainSource, /taxIdInput\.value = maskPixCpf\(taxIdInput\.value\)/);
-  assert.match(mainSource, /maxlength="14"/);
-  // Envio continua só com dígitos, sem a máscara.
-  assert.match(mainSource, /replace\(\/\\D\/g, ""\)/);
+  const pixSetup = mainSource.slice(
+    mainSource.indexOf("function setupPixPaymentSection"),
+    mainSource.indexOf("function openPixSheet")
+  );
+  assert.doesNotMatch(pixSetup, /isValidPixCpf|maskPixCpf|taxIdInput|clientTaxId|pix-tax-id|CPF/);
+  const pixMarkup = pixSetup.slice(pixSetup.indexOf("section.innerHTML"), pixSetup.indexOf("section.querySelector"));
+  assert.match(pixMarkup, /pix-email/);
+  assert.doesNotMatch(pixMarkup, /CPF|tax-id/);
+  const generateBlock = pixSetup.slice(
+    pixSetup.indexOf("const generatePixOrder"),
+    pixSetup.indexOf("generateBtn.addEventListener")
+  );
+  assert.doesNotMatch(generateBlock, /clientTaxId|CPF/);
 });
 
 test("Pix Mercado Pago: fallback da imagem do QR e restauração após reload sem dados sensíveis", async () => {
@@ -891,4 +901,12 @@ test('revisão Gemini #116: contraste, especificidade, sheet e gesto', async () 
   assert.match(main, /touchcancel/);
   assert.match(html, /Seg a sáb · horários flexíveis · reserve com 1h de antecedência/);
   assert.match(main, /Adiciona \$\{addon\.durationMin\} min e \$\{formatBRL\(addon\.price\)\}/);
+});
+
+test("Google Identity pré-preenche o e-mail no campo atual sem sobrescrever valor digitado", async () => {
+  const authSource = await readFile(new URL("../js/auth.js", import.meta.url), "utf8");
+  assert.match(authSource, /getElementById\("clientEmail"\)/);
+  assert.match(authSource, /if \(emailInput && !emailInput\.value\.trim\(\) && user\.email\)/);
+  assert.match(authSource, /prefillSessionFields\(state\.googleUser\)/);
+  assert.doesNotMatch(authSource, /pixOfferEmail/);
 });
