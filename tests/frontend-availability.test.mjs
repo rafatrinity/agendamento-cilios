@@ -424,7 +424,7 @@ test("Pix Mercado Pago: validação local de e-mail/CPF com dígito verificador 
   assert.match(mainSource, /function isValidPixCpf/);
   assert.match(mainSource, /\(sum \* 10\) % 11 % 10/);
   assert.match(mainSource, /Informe um e-mail válido para gerar o Pix/);
-  assert.match(mainSource, /Informe um CPF válido para o pagamento antecipado/);
+  assert.match(mainSource, /Informe um CPF válido para gerar o Pix/);
   assert.match(mainSource, /taxIdInput\.value = maskPixCpf\(taxIdInput\.value\)/);
   assert.match(mainSource, /maxlength="14"/);
   // Envio continua só com dígitos, sem a máscara.
