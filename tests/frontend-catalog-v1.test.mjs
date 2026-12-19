@@ -114,3 +114,16 @@ test("HTML e CSS do catálogo V1: sem filtros antigos, abas acessíveis, barra f
   assert.match(catalogCss, /prefers-reduced-motion:\s*reduce/);
   assert.match(catalogCss, /body:has\(\.modal-backdrop:not\(\.hidden\)\) \.catalog-bottom-bar/);
 });
+
+test("catálogo V1: card selecionável abre detalhes pelo CTA e preserva lista de espera", async () => {
+  const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+
+  assert.match(mainJs, /role="\\$\\{isAvailable \\? "button" : "group"\\}"/);
+  assert.match(mainJs, /aria-pressed="\\$\\{String\\(isSelected\\)\\}"/);
+  assert.doesNotMatch(mainJs, /details-trigger|select-trigger/);
+  assert.match(mainJs, /document\\.querySelector\\(\\`\\[data-proc-card="\\$\\{CSS\\.escape\\(focusProcId\\)\\}"\\]\\`\\)\\?\\.focus\\(\\)/);
+  assert.match(mainJs, /if \\(selected\\) openDetailsModal\\(selected\\.id\\)/);
+  assert.match(mainJs, /openDetailsModal\\(selected\\.id\\)/);
+  assert.match(mainJs, /openBookingModal\\(event\\.currentTarget\\.dataset\\.procId\\)/);
+  assert.match(mainJs, /openWaitlistSheet\\(waitlistButton\\.dataset\\.procId\\)/);
+});
