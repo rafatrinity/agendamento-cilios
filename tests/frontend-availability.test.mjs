@@ -219,9 +219,7 @@ test("modal de manutenção não depende mais de contexto redundante e remoção
   const openBooking = mainSource.match(
     /function openBookingModal\(procId\) \{([\s\S]*?)\n\}\n\nfunction closeBookingModal/
   )?.[1] || "";
-  const removalListener = mainSource.match(
-    /document\.querySelectorAll\('input\[name="intakeRemoval"\]'\)\.forEach\(\(radio\) => \{([\s\S]*?)\n  \}\);/
-  )?.[1] || "";
+  const removalListener = mainSource.slice(mainSource.indexOf('radio.addEventListener("change"'));
 
   assert.doesNotMatch(openBooking, /intakeVisit|Primeira vez|Manutenção/);
   assert.match(removalListener, /state\.selectedTime = null/);
@@ -295,7 +293,7 @@ test("modais mobile cobrem o viewport sem esconder ações atrás da barra do na
   assert.match(styleSource, /#procedureDetailsModal \.details-modal-card\s*\{[^}]*max-height:\s*min\(91dvh, 920px\)/s);
 });
 
-test("catálogo: só Brasileiro e Russo disponíveis, com preços promocionais", () => {
+test("catálogo: Brasileiro, Russo e Remoção disponíveis, com preços promocionais e ordem explícita", () => {
   const byId = Object.fromEntries(PROCEDURES.map((proc) => [proc.id, proc]));
   assert.deepEqual(
     ["volume-brasileiro", "manutencao-brasileiro", "volume-russo", "manutencao-russo"].map(
@@ -303,12 +301,16 @@ test("catálogo: só Brasileiro e Russo disponíveis, com preços promocionais",
     ),
     [[true, 180, 130], [true, 120, 100], [true, 230, 180], [true, 150, 130]]
   );
+  assert.equal(byId.remocao.available, true);
+  assert.equal(byId.remocao.price, 30);
+  assert.equal(byId.remocao.durationMin, 30);
+  assert.equal(byId.remocao.durationLabel, "0h30");
   for (const id of ["fio-a-fio", "volume-egipcio", "manutencao-fio-a-fio", "manutencao-egipcio"]) {
     assert.equal(byId[id].available, false, id);
   }
   const base = PROCEDURES.filter((proc) => proc.category !== "manutencao");
   assert.deepEqual(base.map((proc) => proc.id),
-    ["volume-brasileiro", "volume-russo", "fio-a-fio", "volume-egipcio"]);
+    ["volume-brasileiro", "volume-russo", "remocao", "fio-a-fio", "volume-egipcio"]);
 });
 
 test("Pix Mercado Pago: flag ligada e desconto/janela configurados", () => {
@@ -679,7 +681,7 @@ test("Cartão Mercado Pago: Brick tokeniza no navegador, 1x, sem dado bruto", as
   assert.match(indexSource, /id="cardSheetTitle">Pagar antecipado no cartão</);
   assert.doesNotMatch(indexSource, /Cartão com 5% de desconto/);
   assert.doesNotMatch(mainSource, /Pagar no cartão com desconto|cartão confirmado com desconto/);
-  assert.match(mainSource, /Pagar antecipado no cartão · \$\{formatBRL\(proc\.price\)\}/);
+  assert.match(mainSource, /Pagar antecipado no cartão · \$\{formatBRL\(effectivePrice\)\}/);
   assert.match(mainSource, /Fechar o sheet não cancela agendamento nem pagamento/);
   assert.doesNotMatch(mainSource, /cardNumber|securityCode|expirationDate/);
 });
@@ -759,7 +761,7 @@ test("Google Pay Mercado Pago: SDK exibe botão, preço cheio, sem dado bruto", 
   assert.match(mainSource, /GOOGLE_PAY_MERCHANT_ID/);
   assert.match(mainSource, /bricksBuilder\.create\("googlePay", "googlePayContainer"/);
   assert.match(mainSource, /mercadopago_google_pay_advance/);
-  assert.match(mainSource, /Pagar antecipado com Google Pay · \$\{formatBRL\(proc\.price\)\}/);
+  assert.match(mainSource, /Pagar antecipado com Google Pay · \$\{formatBRL\(effectivePrice\)\}/);
   assert.doesNotMatch(mainSource, /Google Pay com desconto|Google Pay confirmado com desconto/);
   assert.doesNotMatch(mainSource, /cardNumber|securityCode|expirationDate/);
  });
@@ -854,6 +856,8 @@ test("duração efetiva inclui 30 minutos de remoção e preserva procedimento d
   assert.equal(getEffectiveDurationMin(russian, "no"), 150);
   assert.equal(getEffectiveDurationMin(russian, "yes"), 180);
   assert.equal(getEffectiveDurationMin({ id: "remocao-cilios", name: "Remoção de extensão", durationMin: 45 }, "yes"), 45);
+  const remote = PROCEDURES.map((proc) => proc.id === "remocao" ? { ...proc, durationMin: 45, price: 40 } : proc);
+  assert.equal(getEffectiveDurationMin(russian, "yes", remote), 195);
 });
 
 test("issue 116: datas e seleção têm estados acessíveis e layout dedicado", async () => {

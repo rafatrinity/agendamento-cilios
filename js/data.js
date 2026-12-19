@@ -90,7 +90,8 @@ export const PROCEDURES = [
     durationMin: 120,
     durationLabel: "2h00",
     description: "Fios em formato Y que entregam preenchimento leve, maciez e excelente retenção.",
-    image: "images/volume-brasileiro.jpg"
+    image: "images/volume-brasileiro.jpg",
+    sortOrder: 1
   },
   {
     id: "volume-russo",
@@ -103,7 +104,21 @@ export const PROCEDURES = [
     durationMin: 150,
     durationLabel: "2h30",
     description: "Fans artesanais de alta densidade para cílios encorpados, linha bem definida e visual glamouroso.",
-    image: "images/volume-russo.jpg"
+    image: "images/volume-russo.jpg",
+    sortOrder: 2
+  },
+  {
+    id: "remocao",
+    name: "Remoção",
+    category: "remocao",
+    badge: "Remoção",
+    price: 30,
+    available: true,
+    durationMin: 30,
+    durationLabel: "0h30",
+    description: "Remoção cuidadosa dos fios com produto específico para preservar a saúde dos seus cílios naturais.",
+    image: "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 240' fill='none'%3E%3Crect width='320' height='240' fill='%23F2ECE4'/%3E%3Cpath d='M92 126c22-26 48-39 68-39s46 13 68 39' stroke='%238C4F40' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M118 124l-10-16M142 111l-5-18M168 109l2-19M194 116l10-17M214 128l14-12' stroke='%239E7B4F' stroke-width='3.5' stroke-linecap='round'/%3E%3Cpath d='M120 156h80' stroke='%23A66353' stroke-width='3' stroke-linecap='round' opacity='0.65'/%3E%3C/svg%3E",
+    sortOrder: 3
   },
   {
     id: "fio-a-fio",
@@ -115,7 +130,8 @@ export const PROCEDURES = [
     durationMin: 90,
     durationLabel: "1h30",
     description: "Um fio sintético ultrafino aplicado sobre cada fio natural. Efeito rímel elegante para o dia a dia.",
-    image: "images/fio-a-fio-classico.jpg"
+    image: "images/fio-a-fio-classico.jpg",
+    sortOrder: 4
   },
   {
     id: "volume-egipcio",
@@ -127,57 +143,62 @@ export const PROCEDURES = [
     durationMin: 120,
     durationLabel: "2h00",
     description: "Fios tecnológicos em W (3D) para um olhar marcante, texturizado e com acabamento aveludado.",
-    image: "images/volume-egipcio.jpg"
+    image: "images/volume-egipcio.jpg",
+    sortOrder: 5
   },
   {
     id: "manutencao-brasileiro",
     name: "Manutenção Volume Brasileiro",
     category: "manutencao",
-    badge: "Retoque 15–21d",
+    badge: "Retoque",
     price: 100,
     originalPrice: 120,
     available: true,
     durationMin: 60,
     durationLabel: "1h00",
     description: "Retoque para preencher as falhas do ciclo natural e preservar a maciez e a definição em Y.",
-    image: "images/volume-brasileiro.jpg"
+    image: "images/volume-brasileiro.jpg",
+    sortOrder: 6
   },
   {
     id: "manutencao-russo",
     name: "Manutenção Volume Russo",
     category: "manutencao",
-    badge: "Retoque 15–21d",
+    badge: "Retoque",
     price: 130,
     originalPrice: 150,
     available: true,
     durationMin: 90,
     durationLabel: "1h30",
-    description: "Reposição dos fans artesanais para recuperar a densidade e o volume marcante dentro do prazo de retoque.",
-    image: "images/volume-russo.jpg"
+    description: "Reposição dos fans artesanais para recuperar a densidade e o volume marcante.",
+    image: "images/volume-russo.jpg",
+    sortOrder: 7
   },
   {
     id: "manutencao-fio-a-fio",
     name: "Manutenção Fio a Fio",
     category: "manutencao",
-    badge: "Retoque 15–21d",
+    badge: "Retoque",
     price: 100,
     available: false,
     durationMin: 60,
     durationLabel: "1h00",
-    description: "Reposição dos fios que caíram naturalmente entre 15 e 21 dias, mantendo o efeito clássico alinhado.",
-    image: "images/fio-a-fio-classico.jpg"
+    description: "Reposição dos fios que caíram naturalmente, mantendo o efeito clássico alinhado.",
+    image: "images/fio-a-fio-classico.jpg",
+    sortOrder: 8
   },
   {
     id: "manutencao-egipcio",
     name: "Manutenção Volume Egípcio",
     category: "manutencao",
-    badge: "Retoque 15–21d",
+    badge: "Retoque",
     price: 135,
     available: false,
     durationMin: 75,
     durationLabel: "1h15",
     description: "Manutenção dos fios em W (3D) para devolver a textura leve e o efeito pluma sem refazer do zero.",
-    image: "images/volume-egipcio.jpg"
+    image: "images/volume-egipcio.jpg",
+    sortOrder: 9
   }
 ];
 
@@ -194,12 +215,10 @@ export function formatBRL(value) {
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
-export function getEffectiveDurationMin(proc, intakeRemoval = "no") {
+export function getEffectiveDurationMin(proc, intakeRemoval = "no", procedures = PROCEDURES) {
   const durationMin = Number(proc?.durationMin);
   if (!Number.isFinite(durationMin) || durationMin <= 0) return 0;
-  const identity = `${proc?.id || ""} ${proc?.name || ""}`;
-  const removalOnly = /remo[cç][aã]o/i.test(identity);
-  return durationMin + (intakeRemoval === "yes" && !removalOnly ? 30 : 0);
+  return durationMin + getRemovalAddon(proc, intakeRemoval, procedures).durationMin;
 }
 
 function timeToMinutes(time) {
@@ -298,7 +317,34 @@ export function applyRemoteCatalog(remoteProcedures, nowMs = Date.now()) {
     if (typeof remote.name === "string" && remote.name.replace(/[<>"'`]/g, "").trim()) {
       proc.name = remote.name.replace(/[<>"'`]/g, "").trim().slice(0, 80);
     }
+    const sortOrder = Number(remote.sortOrder);
+    if (Number.isInteger(sortOrder) && sortOrder >= 1 && sortOrder <= 999) {
+      proc.sortOrder = sortOrder;
+    }
     changed = true;
   }
+  if (changed) {
+    PROCEDURES.sort((a, b) => {
+      const orderA = Number.isInteger(a.sortOrder) ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+      const orderB = Number.isInteger(b.sortOrder) ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+      if (orderA !== orderB) return orderA - orderB;
+      return String(a.id).localeCompare(String(b.id));
+    });
+  }
   return changed;
+}
+
+
+export function getRemovalAddon(proc, intakeRemoval = "no", procedures = PROCEDURES) {
+  const identity = `${proc?.id || ""} ${proc?.name || ""}`;
+  if (intakeRemoval !== "yes" || /remo[cç][aã]o/i.test(identity)) return { price: 0, durationMin: 0 };
+  const removal = procedures.find((item) => item.id === "remocao");
+  return {
+    price: Number(removal?.price) > 0 ? Number(removal.price) : 30,
+    durationMin: Number(removal?.durationMin) > 0 ? Number(removal.durationMin) : 30
+  };
+}
+
+export function getEffectivePrice(proc, intakeRemoval = "no", procedures = PROCEDURES) {
+  return Number(proc?.price || 0) + getRemovalAddon(proc, intakeRemoval, procedures).price;
 }

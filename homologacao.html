@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="css/home-v1.css" />
   <link rel="stylesheet" href="css/schedule-v1.css" />
+  <link rel="stylesheet" href="css/catalog-v1.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -126,27 +127,29 @@
       </div>
     </section>
 
-    <section id="catalogo" class="catalog-section">
+    <section id="catalogo" class="catalog-section catalog-v1">
       <div class="container">
         <div class="section-head catalog-head">
           <div>
             <span class="section-kicker">Menu de técnicas</span>
             <h2>Escolha seu procedimento</h2>
-            <p>Do efeito mais natural ao volume marcante, encontre o estilo que combina com você.</p>
+            <p>Toque em um procedimento disponível para selecionar e continuar, ou entre em contato pela lista de espera quando uma técnica estiver indisponível.</p>
           </div>
-          
         </div>
 
-        <div class="catalog-toolbar">
-          <div class="filter-tabs" role="tablist" aria-label="Filtrar procedimentos">
-            <button class="filter-btn active" type="button" data-filter="all" role="tab" aria-selected="true">Todos</button>
-            <button class="filter-btn" type="button" data-filter="natural" role="tab" aria-selected="false">Efeito Natural</button>
-            <button class="filter-btn" type="button" data-filter="volume" role="tab" aria-selected="false">Volume &amp; Destaque</button>
+        <div class="catalog-v1-toolbar">
+          <div class="catalog-v1-tabs" role="tablist" aria-label="Categoria de procedimentos">
+            <button id="catalogTabColocacao" class="catalog-v1-tab" type="button" data-catalog-tab="colocacao" role="tab" aria-selected="true" aria-controls="procedureGrid" tabindex="0">Colocação</button>
+            <button id="catalogTabManutencao" class="catalog-v1-tab" type="button" data-catalog-tab="manutencao" role="tab" aria-selected="false" aria-controls="procedureGrid" tabindex="-1">Manutenção</button>
           </div>
-          <span class="catalog-note">Valores e duração por procedimento</span>
+          <span class="catalog-note">Valores e duração atualizados pelo catálogo do estúdio</span>
         </div>
 
-        <div id="procedureGrid" class="procedure-grid"></div>
+        <p id="catalogMaintenanceNote" class="catalog-v1-maintenance-note hidden" role="note">
+          Os prazos e condições de manutenção são confirmados pela profissional na avaliação.
+        </p>
+
+        <div id="procedureGrid" class="catalog-v1-grid" role="tabpanel" aria-labelledby="catalogTabColocacao"></div>
       </div>
     </section>
 
@@ -313,7 +316,7 @@
               <label><input type="radio" name="intakeRemoval" value="no" checked /> Não</label>
               <label><input type="radio" name="intakeRemoval" value="yes" /> Sim</label>
             </div>
-            <p class="intake-help">Marcar “Sim” adiciona 30 min à duração do atendimento, exceto quando o procedimento já for só remoção. O valor adicional aparece no resumo antes de confirmar.</p>
+            <p class="intake-help" id="intakeRemovalHelp">Marcar “Sim” adiciona 30 min à duração do atendimento, exceto quando o procedimento já for só remoção. O valor adicional aparece no resumo antes de confirmar.</p>
           </fieldset>
           <p id="bookingSelectionNotice" class="booking-selection-notice hidden" role="status" aria-live="polite"></p>
           <div class="calendar-toolbar">
@@ -496,6 +499,52 @@
       </div>
       <div class="modal-body pix-sheet-body">
         <div id="googlePaySheetContent"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Barra inferior fixa do catálogo V1 (#115) -->
+  <div id="catalogBottomBar" class="v1-bottom-bar catalog-bottom-bar hidden" role="region" aria-label="Procedimento selecionado">
+    <div class="catalog-bottom-summary">
+      <span class="catalog-bottom-label">Selecionado</span>
+      <strong id="catalogBottomName" class="catalog-bottom-name"></strong>
+      <span id="catalogBottomMeta" class="catalog-bottom-meta"></span>
+    </div>
+    <button id="catalogContinueBtn" class="btn btn-primary catalog-bottom-cta" type="button">Continuar</button>
+  </div>
+
+  <!-- Bottom sheet de lista de espera (#115): sem endpoint/persistência, abre wa.me do salão -->
+  <div id="waitlistSheetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="waitlistSheetTitle">
+    <div class="modal-card waitlist-sheet-card v1-sheet">
+      <div class="pix-sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <span class="modal-kicker">Indisponível no momento</span>
+          <h3 id="waitlistSheetTitle">Lista de espera no WhatsApp</h3>
+        </div>
+        <button id="closeWaitlistSheetBtn" class="icon-close" type="button" aria-label="Fechar lista de espera">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body waitlist-sheet-body">
+        <div class="waitlist-sheet-summary">
+          <strong id="waitlistProcName"></strong>
+          <span id="waitlistProcMeta"></span>
+        </div>
+        <p class="waitlist-sheet-note">
+          Este site ainda não salva cadastro automático de lista de espera. Informe seu WhatsApp para abrir uma conversa pronta com o estúdio — seu número não é armazenado aqui.
+        </p>
+        <form id="waitlistForm" novalidate>
+          <div class="field">
+            <label for="waitlistPhone">Seu WhatsApp *</label>
+            <input id="waitlistPhone" class="v1-field" type="tel" placeholder="(21) 99999-9999" required autocomplete="tel" maxlength="19" aria-describedby="waitlistPhoneError" />
+            <p id="waitlistPhoneError" class="field-error hidden" role="alert"></p>
+          </div>
+          <div class="waitlist-sheet-actions">
+            <button id="waitlistSubmitBtn" class="btn btn-primary" type="submit">Me avisar no WhatsApp</button>
+            <button id="waitlistOtherBtn" class="btn btn-secondary" type="button">Ver outras técnicas</button>
+          </div>
+        </form>
       </div>
     </div>
   </div>

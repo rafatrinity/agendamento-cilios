@@ -71,8 +71,19 @@ function isRemovalOnlyProcedure(proc) {
   return /remo[cç][aã]o/i.test(`${proc?.id || ""} ${proc?.name || ""}`);
 }
 
-function getEffectiveDurationMin(proc, intakeRemoval) {
-  return Number(proc.durationMin) + (intakeRemoval === "yes" && !isRemovalOnlyProcedure(proc) ? 30 : 0);
+function getRemovalAddon(catalog, proc, intakeRemoval) {
+  if (intakeRemoval !== "yes" || isRemovalOnlyProcedure(proc)) return { price: 0, durationMin: 0 };
+  const removal = catalog?.remocao;
+  return {
+    price: Number(removal?.price) > 0 ? Number(removal.price) : 30,
+    durationMin: Number(removal?.durationMin) > 0 ? Number(removal.durationMin) : 30,
+  };
+}
+function getEffectiveDurationMin(proc, intakeRemoval, catalog = PROCEDURES_CATALOG) {
+  return Number(proc.durationMin) + getRemovalAddon(catalog, proc, intakeRemoval).durationMin;
+}
+function getEffectivePrice(proc, intakeRemoval, catalog = PROCEDURES_CATALOG) {
+  return Number(proc.price) + getRemovalAddon(catalog, proc, intakeRemoval).price;
 }
 
 function nonNegativeIntegerEnv(name, fallback) {
@@ -407,9 +418,9 @@ function validateAndResolveBooking(data, nowMs = Date.now(), catalog = PROCEDURE
     return { ok: false, status: 400, error: "Procedimento indisponível no momento." };
   }
 
-  const intakeRemoval = ["yes", "no"].includes(String(data.intakeRemoval || ""))
-    ? String(data.intakeRemoval)
-    : "no";
+  const intakeRemoval = isRemovalOnlyProcedure(proc)
+    ? "no"
+    : ["yes", "no"].includes(String(data.intakeRemoval || "")) ? String(data.intakeRemoval) : "no";
 
   const dateIso = typeof data.dateIso === "string" ? data.dateIso.trim() : "";
   const parsedDate = parseValidDateIso(dateIso);
@@ -435,7 +446,7 @@ function validateAndResolveBooking(data, nowMs = Date.now(), catalog = PROCEDURE
   }
   const [hour, minute] = time.split(":").map(Number);
   const startMinutes = hour * 60 + minute;
-  const durationMin = getEffectiveDurationMin(proc, intakeRemoval);
+  const durationMin = getEffectiveDurationMin(proc, intakeRemoval, catalog);
   const endMinutes = startMinutes + durationMin;
   if (!ALLOWED_START_TIMES.has(time)
     || startMinutes < OPEN_MINUTES
@@ -512,8 +523,10 @@ function validateAndResolveBooking(data, nowMs = Date.now(), catalog = PROCEDURE
       procId: proc.id,
       procName: proc.name,
       durationMin,
-      price: proc.price,
-      priceFormatted: formatBRL(proc.price),
+      basePrice: proc.price,
+      removalAddonPrice: getRemovalAddon(catalog, proc, intakeRemoval).price,
+      price: getEffectivePrice(proc, intakeRemoval, catalog),
+      priceFormatted: formatBRL(getEffectivePrice(proc, intakeRemoval, catalog)),
       dateIso,
       time,
       start,
@@ -2747,7 +2760,7 @@ function createAppServer(options = {}) {
               description: `${HOMOLOGATION_PREFIX}Procedimento: ${booking.procName} (${booking.procId})
 Cliente: ${booking.clientName}
 WhatsApp: ${booking.clientPhone}
-Valor: ${booking.priceFormatted}
+Valor: ${booking.priceFormatted}${booking.removalAddonPrice ? ` (${booking.procName} ${formatBRL(booking.basePrice)} + Remoção ${formatBRL(booking.removalAddonPrice)})` : ""}
 Pagamento: ${booking.paymentIntent === "mercadopago_pix_advance"
                 ? `reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação com 5% de desconto; se não confirmar, valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
                 : booking.paymentIntent === "mercadopago_card_advance"
