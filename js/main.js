@@ -723,6 +723,9 @@ function openBookingModal(procId) {
   document.getElementById("modalThumb").src = proc.image;
   document.getElementById("modalThumbWebp").srcset = proc.image.startsWith("data:") ? "" : proc.image.replace(/\.jpg$/i, "-400.webp");
   const removalOnly = proc.id === "remocao";
+  const removalAddon = getRemovalAddon(proc, "yes");
+  const removalHelp = document.getElementById("intakeRemovalHelp");
+  if (removalHelp) removalHelp.textContent = `Marcar “Sim” adiciona ${removalAddon.durationMin} min e ${formatBRL(removalAddon.price)} ao atendimento, exceto quando o procedimento já for só remoção. O valor adicional aparece no resumo antes de confirmar.`;
   document.querySelectorAll('input[name="intakeRemoval"]').forEach((radio) => {
     radio.disabled = removalOnly;
     radio.checked = removalOnly ? radio.value === "no" : radio.checked;

@@ -856,6 +856,8 @@ test("duração efetiva inclui 30 minutos de remoção e preserva procedimento d
   assert.equal(getEffectiveDurationMin(russian, "no"), 150);
   assert.equal(getEffectiveDurationMin(russian, "yes"), 180);
   assert.equal(getEffectiveDurationMin({ id: "remocao-cilios", name: "Remoção de extensão", durationMin: 45 }, "yes"), 45);
+  const remote = PROCEDURES.map((proc) => proc.id === "remocao" ? { ...proc, durationMin: 45, price: 40 } : proc);
+  assert.equal(getEffectiveDurationMin(russian, "yes", remote), 195);
 });
 
 test("issue 116: datas e seleção têm estados acessíveis e layout dedicado", async () => {

@@ -215,12 +215,10 @@ export function formatBRL(value) {
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
-export function getEffectiveDurationMin(proc, intakeRemoval = "no") {
+export function getEffectiveDurationMin(proc, intakeRemoval = "no", procedures = PROCEDURES) {
   const durationMin = Number(proc?.durationMin);
   if (!Number.isFinite(durationMin) || durationMin <= 0) return 0;
-  const identity = `${proc?.id || ""} ${proc?.name || ""}`;
-  const removalOnly = /remo[cç][aã]o/i.test(identity);
-  return durationMin + (intakeRemoval === "yes" && !removalOnly ? 30 : 0);
+  return durationMin + getRemovalAddon(proc, intakeRemoval, procedures).durationMin;
 }
 
 function timeToMinutes(time) {
