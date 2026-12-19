@@ -1217,28 +1217,9 @@ function closeStudioSuccessSheet() {
 }
 
 // Validação local é só UX (evita chamada desnecessária); o backend
-// continua sendo a autoridade para e-mail e CPF.
+// continua sendo a autoridade para o e-mail do Pix.
 function isValidPixEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || "").trim());
-}
-
-function isValidPixCpf(value) {
-  const digits = String(value || "").replace(/\D/g, "");
-  if (!/^\d{11}$/.test(digits) || /^(\d)\1{10}$/.test(digits)) return false;
-  for (const length of [9, 10]) {
-    let sum = 0;
-    for (let i = 0; i < length; i += 1) sum += Number(digits[i]) * (length + 1 - i);
-    if ((sum * 10) % 11 % 10 !== Number(digits[length])) return false;
-  }
-  return true;
-}
-
-function maskPixCpf(value) {
-  const digits = String(value || "").replace(/\D/g, "").slice(0, 11);
-  if (digits.length <= 3) return digits;
-  if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
-  if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
-  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
 }
 
 // Restauração após reload: guarda só o estado mínimo do pagamento na
@@ -1436,9 +1417,6 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
       <label>E-mail para o Pix
         <input class="pix-email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com">
       </label>
-      <label>CPF para gerar a cobrança
-        <input class="pix-tax-id" type="text" autocomplete="off" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" aria-label="CPF para gerar a cobrança">
-      </label>
     </div>
     <button class="btn btn-primary pix-generate" type="button">Gerar Pix com desconto</button>
     <div class="pix-qr hidden">
@@ -1574,10 +1552,10 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
           finished = false;
           order = null;
           showFormChrome();
-          if (isValidPixEmail(options.clientEmail) && isValidPixCpf(options.clientTaxId)) {
+          if (isValidPixEmail(options.clientEmail)) {
             void generatePixOrder();
           } else {
-            setStatus("Confira e-mail e CPF para gerar um novo Pix com 5% de desconto.");
+            setStatus("Confira o e-mail para gerar um novo Pix com 5% de desconto.");
           }
         },
         onUseCard: () => openCardSheet(booking, apiResult, { ...options }),
@@ -1656,20 +1634,13 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
     return pollInFlight;
   };
 
-  const taxIdInput = section.querySelector(".pix-tax-id");
   const emailInput = section.querySelector(".pix-email");
   if (options.clientEmail) emailInput.value = options.clientEmail;
-  if (options.clientTaxId) taxIdInput.value = maskPixCpf(options.clientTaxId);
-  // E-mail/CPF ficam só em memória desta página (options). Nunca vão
+  // O e-mail fica só em memória desta página (options). Nunca vai
   // para sessionStorage/localStorage/log.
   emailInput.addEventListener("input", () => {
     emailInput.removeAttribute("aria-invalid");
     options.clientEmail = emailInput.value.trim();
-  });
-  taxIdInput.addEventListener("input", () => {
-    taxIdInput.removeAttribute("aria-invalid");
-    taxIdInput.value = maskPixCpf(taxIdInput.value);
-    options.clientTaxId = taxIdInput.value.replace(/\D/g, "");
   });
 
   const showOrderQr = (currentOrder) => {
@@ -1694,19 +1665,11 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
 
   const generatePixOrder = async () => {
     const clientEmail = (emailInput.value || options.clientEmail || "").trim();
-    const clientTaxId = String(taxIdInput.value || options.clientTaxId || "").replace(/\D/g, "");
     if (!isValidPixEmail(clientEmail)) {
       showFormChrome();
       emailInput.setAttribute("aria-invalid", "true");
       setStatus("Informe um e-mail válido para gerar o Pix. Seu agendamento já está reservado.", true);
       emailInput.focus();
-      return;
-    }
-    if (!isValidPixCpf(clientTaxId)) {
-      showFormChrome();
-      taxIdInput.setAttribute("aria-invalid", "true");
-      setStatus("Informe um CPF válido para gerar o Pix. Seu agendamento já está reservado.", true);
-      taxIdInput.focus();
       return;
     }
     generateBtn.disabled = true;
@@ -1725,7 +1688,6 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
         procId: booking.proc.id,
         clientName: booking.clientName,
         clientEmail,
-        clientTaxId,
       });
       clearOutcomePanels();
       if (order.status === "PAID") {
