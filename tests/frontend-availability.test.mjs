@@ -131,7 +131,7 @@ test("sem seletor de canal; WhatsApp é o contato principal e e-mail segue opcio
 
   assert.doesNotMatch(indexSource, /notificationPreference|notificationSwitch/);
   assert.match(indexSource, /id="clientEmail"[^>]*type="email"/);
-  assert.match(indexSource, /E-mail \\(opcional\\)/i);
+  assert.match(indexSource, /E-mail \(opcional\)/i);
   assert.doesNotMatch(mainSource, /notificationPreference|updateNotificationFields/);
   assert.doesNotMatch(apiSource, /notificationPreference|clientEmail/);
   assert.match(indexSource, /<label for="clientPhone">Telefone \/ WhatsApp \*<\/label>/);
