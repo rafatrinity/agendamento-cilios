@@ -1189,15 +1189,15 @@ function createAppServer(options = {}) {
   // PAID remoto sem webhook/polling ter atualizado o registro local.
   async function refreshMercadoPagoPixRecord(record) {
     const expiresAtMs = Date.parse(record?.expiresAt || "");
-    if (record?.status === "PAID") return record;
-    if (record?.status === "WAITING" && Number.isFinite(expiresAtMs) && nowFn() <= expiresAtMs) {
-      return record;
-    }
     if (!record?.orderId) {
       const err = new Error("Registro Pix inconclusivo sem identificador.");
       err.status = 502;
       err.publicError = "Não foi possível confirmar o Pix anterior. Aguarde alguns instantes e tente de novo; não pague novamente.";
       throw err;
+    }
+    if (record.status === "PAID") return record;
+    if (record.status === "WAITING" && Number.isFinite(expiresAtMs) && nowFn() <= expiresAtMs) {
+      return record;
     }
     const sanitized = sanitizeMercadoPagoPixOrder(
       await mercadoPagoPixGetFn(record.orderId)
@@ -2019,6 +2019,12 @@ function createAppServer(options = {}) {
           : null;
         if (!record) record = await mercadoPagoPixStore.getByOrderId(orderId);
         if (record) {
+          if (!["PAID", "EXPIRED", "CANCELED", "DECLINED"].includes(sanitized.status)) {
+            return sendJson(req, res, 200, {
+              ok: true,
+              order: publicMercadoPagoPixOrder({ ...record, ...sanitized, status: sanitized.status }),
+            });
+          }
           record = await syncMercadoPagoPixRecordStatus(record, sanitized);
           await followUpPaidBooking(record, "mercadopago_pix", mercadoPagoPixStore);
           return sendJson(req, res, 200, { ok: true, order: publicMercadoPagoPixOrder(record) });
