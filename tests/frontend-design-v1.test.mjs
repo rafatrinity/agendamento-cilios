@@ -134,3 +134,16 @@ test("reabrir detalhes sempre retorna o bottom sheet ao topo", async () => {
   assert.match(mainJs, /modalId === "procedureDetailsModal"[\s\S]*?modal\.querySelector\("\.details-v1-sheet"\)/);
   assert.match(mainJs, /if \(scrollContainer\) scrollContainer\.scrollTop = 0/);
 });
+
+test("mobile: regras legadas não sobrescrevem o novo hero e bottom sheet", async () => {
+  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  const mobileOverrides = styles.match(/@media \(max-width: 780px\) \{[\s\S]*?#procedureDetailsModal \.details-modal-card\.details-v1-sheet \{([\s\S]*?)\n  \}[\s\S]*?#procedureDetailsModal \.modal-body\.details-modal-body\.details-v1-body \{([\s\S]*?)\n  \}[\s\S]*?\n\}/);
+  assert.ok(mobileOverrides, "overrides mobile específicos devem existir");
+  const sheet = mobileOverrides[1];
+  const body = mobileOverrides[2];
+  assert.match(sheet, /margin:\s*-28px 0 0;/);
+  assert.match(sheet, /animation:\s*detailsSheetRiseFromFloor\s+420ms/);
+  assert.match(sheet, /border-radius:\s*28px 28px 0 0;/);
+  assert.match(body, /padding:\s*12px 22px max\(24px, env\(safe-area-inset-bottom\)\);/);
+  assert.match(body, /gap:\s*16px;/);
+});

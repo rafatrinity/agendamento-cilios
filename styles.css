@@ -4412,3 +4412,24 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
     animation: none;
   }
 }
+
+
+/* Correção de especificidade: o modal legado ainda possui regras mobile
+   ancoradas no ID. Estes seletores mais específicos preservam o novo sheet. */
+@media (max-width: 780px) {
+  #procedureDetailsModal .details-modal-card.details-v1-sheet {
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    margin: -28px 0 0;
+    border: 0;
+    border-radius: 28px 28px 0 0;
+    animation: detailsSheetRiseFromFloor 420ms var(--v1-ease-out-quint, cubic-bezier(.22, 1, .36, 1)) backwards;
+    box-shadow: 0 -16px 48px rgba(18, 13, 11, .2);
+  }
+
+  #procedureDetailsModal .modal-body.details-modal-body.details-v1-body {
+    gap: 16px;
+    padding: 12px 22px max(24px, env(safe-area-inset-bottom));
+  }
+}
