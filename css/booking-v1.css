@@ -766,7 +766,7 @@
 }
 
 #bookingModal.is-review .modal-header h3 {
-  font-size: 28px;
+  font-size: 1.75rem;
   font-weight: 600;
 }
 
@@ -971,7 +971,7 @@
   border-radius: 999px;
   background: #1E7E52;
   color: #FFFFFF;
-  font-size: 12px;
+  font-size: .75rem;
   font-weight: 700;
   line-height: 1.1;
 }
