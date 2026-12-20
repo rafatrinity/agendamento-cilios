@@ -37,6 +37,37 @@ function normalizeMercadoPagoDeviceId(value) {
   return MERCADOPAGO_DEVICE_ID_PATTERN.test(deviceId) ? deviceId : "";
 }
 
+// HTTP 402 da Orders API (#143): a order foi criada, mas a
+// transação falhou (detalhe em `errors`). O payload pode trazer a
+// order no topo (com `errors` ao lado) ou aninhada em `order`/`data`.
+// Só aceitamos como order recuperável se tiver id no padrão E status
+// de falha (failed/rejected/canceled/cancelled/expired, com trim):
+// um 402 nunca pode virar WAITING/PAID/IN_ANALYSIS. A checagem final
+// pelo sanitize cobre também status_detail/pagamento divergentes
+// (ex.: order failed com pagamento accredited). Fora disso, o
+// chamador mantém a exceção 402 e nada é registrado.
+const MERCADOPAGO_402_RECOVERABLE_STATUSES = new Set([
+  "failed", "rejected", "canceled", "cancelled", "expired",
+]);
+function extractMercadoPagoOrder(payload) {
+  if (!payload || typeof payload !== "object") return null;
+  const candidates = [payload, payload.order, payload.data];
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate !== "object") continue;
+    if (!MERCADOPAGO_ORDER_ID_PATTERN.test(String(candidate.id || ""))) continue;
+    const status = typeof candidate.status === "string"
+      ? candidate.status.trim().toLowerCase() : "";
+    if (!MERCADOPAGO_402_RECOVERABLE_STATUSES.has(status)) continue;
+    const sanitized = sanitizeMercadoPagoCardOrder(candidate);
+    if (!sanitized
+      || !["DECLINED", "CANCELED", "EXPIRED"].includes(sanitized.status)) {
+      continue;
+    }
+    return candidate;
+  }
+  return null;
+}
+
 function getMercadoPagoConfig(env = process.env, flagEnvName = "MERCADOPAGO_PIX_ENABLED") {
   const environment = String(env.MERCADOPAGO_ENVIRONMENT || "").trim().toLowerCase();
   const flagEnabled = String(env[flagEnvName] || "").trim().toLowerCase() === "true";
@@ -91,7 +122,7 @@ function mapMercadoPagoStatus(status, statusDetail) {
   const d = String(statusDetail || "").trim().toLowerCase();
   if (s === "processed" || d === "accredited"
     || d === "partially_refunded" || s === "refunded") return "PAID";
-  if (d === "expired") return "EXPIRED";
+  if (s === "expired" || d === "expired") return "EXPIRED";
   if (s === "canceled" || s === "cancelled") return "CANCELED";
   if (s === "failed" || s === "rejected") return "DECLINED";
   // Cartão em análise (#100/#143): processing/in_process/in_review
@@ -134,7 +165,7 @@ function createMercadoPagoClient(options = {}) {
     throw new Error("Mercado Pago não configurado para o ambiente informado.");
   }
 
-  async function request(path, { method = "GET", body, idempotencyKey, extraHeaders } = {}) {
+  async function request(path, { method = "GET", body, idempotencyKey, extraHeaders, returnOrderOn402 = false } = {}) {
     const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
       ? AbortSignal.timeout(timeoutMs)
       : undefined;
@@ -159,6 +190,13 @@ function createMercadoPagoClient(options = {}) {
       payload = null;
     }
     if (!response.ok) {
+      // Só criação de order de cartão pede isto (#143): 402 com
+      // order identificável é recusa registrada, não exceção.
+      // Pix/Google Pay não passam a flag e seguem lançando.
+      if (response.status === 402 && returnOrderOn402) {
+        const order = extractMercadoPagoOrder(payload);
+        if (order) return order;
+      }
       const firstError = payload && Array.isArray(payload.errors)
         ? payload.errors[0]
         : null;
@@ -273,10 +311,15 @@ function createMercadoPagoClient(options = {}) {
       });
     },
 
-    // Enriquecimento #143: payer com nome, items, capture_mode
-    // síncrono e device ID no header seguem as recomendações
-    // oficiais de aprovação da Orders API. Hipótese não provada
-    // (payload mínimo já aprovou antes); homologação é a prova.
+    // Enriquecimento #143: payer com nome, items e device ID no
+    // header seguem as recomendações oficiais de aprovação.
+    // capture_mode fica "automatic_async" explícito: o
+    // "automatic" do PR #144 é modo binário (aprovado/recusado
+    // sem pendentes; quem ficaria pendente é recusado, o que
+    // pode diminuir aprovação — teste de homologação
+    // 2026-12-19 voltou failed/high_risk com HTTP 402).
+    // IN_ANALYSIS é estado suportado: polling, webhook e
+    // reconciliação decidem o desfecho.
     async createCardOrder({
       referenceId,
       customerName,
@@ -300,7 +343,7 @@ function createMercadoPagoClient(options = {}) {
       const body = {
         type: "online",
         processing_mode: "automatic",
-        capture_mode: "automatic",
+        capture_mode: "automatic_async",
         total_amount: amount,
         external_reference: String(referenceId),
         description: String(itemName),
@@ -330,6 +373,7 @@ function createMercadoPagoClient(options = {}) {
         extraHeaders: validDeviceId
           ? { "X-meli-session-id": validDeviceId }
           : undefined,
+        returnOrderOn402: true,
       });
     },
   };
@@ -463,6 +507,7 @@ module.exports = {
   MERCADOPAGO_ORDER_ID_PATTERN,
   MercadoPagoApiError,
   createMercadoPagoClient,
+  extractMercadoPagoOrder,
   getMercadoPagoConfig,
   mapMercadoPagoStatus,
   normalizeMercadoPagoDeviceId,

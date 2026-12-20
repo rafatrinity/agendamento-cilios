@@ -2233,7 +2233,10 @@ function createAppServer(options = {}) {
       try {
         const { record, duplicate } = await createPromise;
         await followUpPaidBooking(record, "mercadopago_card", mercadoPagoCardStore);
-        return sendJson(req, res, duplicate ? 200 : 201, {
+        // Recusa registrada (incl. 402 do MP, #143) responde 200
+        // com a order DECLINED: frontend mostra a tela de
+        // recusado e libera nova tentativa, sem erro genérico.
+        return sendJson(req, res, duplicate || record.status === "DECLINED" ? 200 : 201, {
           ok: true,
           duplicate,
           order: publicMercadoPagoCardOrder(record),
