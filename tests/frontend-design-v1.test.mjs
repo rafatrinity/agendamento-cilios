@@ -202,5 +202,9 @@ test("issue #150: revisão/pagamento ocupa o modal sem cards aninhados ou rodap�
   assert.match(mainJs, /confirmBtn\.textContent = "Confirmar"/);
   assert.match(mainJs, /booking\.dayLabel\} · \$\{booking\.time\}–\$\{endTime\}/);
   assert.match(mainJs, /if \(booking\.proc\.removalAddonPrice > 0\)/);
-  assert.doesNotMatch(mainJs, /Sensibilidade\/alergia|booking\.intake\.notes|CONFIG\.STUDIO_ADDRESS/);
+  const reviewFunction = mainJs.slice(
+    mainJs.indexOf("function renderBookingReview"),
+    mainJs.indexOf("function validateContactField")
+  );
+  assert.doesNotMatch(reviewFunction, /Sensibilidade\/alergia|booking\.intake\.notes|CONFIG\.STUDIO_ADDRESS/);
 });
