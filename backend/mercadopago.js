@@ -39,18 +39,31 @@ function normalizeMercadoPagoDeviceId(value) {
 
 // HTTP 402 da Orders API (#143): a order foi criada, mas a
 // transação falhou (detalhe em `errors`). O payload pode trazer a
-// order no topo (com `errors` ao lado) ou aninhada; só aceitamos
-// como order recuperável se tiver id no padrão e status. Sem isso,
-// o chamador mantém o erro genérico.
+// order no topo (com `errors` ao lado) ou aninhada em `order`/`data`.
+// Só aceitamos como order recuperável se tiver id no padrão E status
+// de falha (failed/rejected/canceled/cancelled/expired, com trim):
+// um 402 nunca pode virar WAITING/PAID/IN_ANALYSIS. A checagem final
+// pelo sanitize cobre também status_detail/pagamento divergentes
+// (ex.: order failed com pagamento accredited). Fora disso, o
+// chamador mantém a exceção 402 e nada é registrado.
+const MERCADOPAGO_402_RECOVERABLE_STATUSES = new Set([
+  "failed", "rejected", "canceled", "cancelled", "expired",
+]);
 function extractMercadoPagoOrder(payload) {
   if (!payload || typeof payload !== "object") return null;
   const candidates = [payload, payload.order, payload.data];
   for (const candidate of candidates) {
-    if (candidate && typeof candidate === "object"
-      && MERCADOPAGO_ORDER_ID_PATTERN.test(String(candidate.id || ""))
-      && typeof candidate.status === "string" && candidate.status) {
-      return candidate;
+    if (!candidate || typeof candidate !== "object") continue;
+    if (!MERCADOPAGO_ORDER_ID_PATTERN.test(String(candidate.id || ""))) continue;
+    const status = typeof candidate.status === "string"
+      ? candidate.status.trim().toLowerCase() : "";
+    if (!MERCADOPAGO_402_RECOVERABLE_STATUSES.has(status)) continue;
+    const sanitized = sanitizeMercadoPagoCardOrder(candidate);
+    if (!sanitized
+      || !["DECLINED", "CANCELED", "EXPIRED"].includes(sanitized.status)) {
+      continue;
     }
+    return candidate;
   }
   return null;
 }
@@ -109,7 +122,7 @@ function mapMercadoPagoStatus(status, statusDetail) {
   const d = String(statusDetail || "").trim().toLowerCase();
   if (s === "processed" || d === "accredited"
     || d === "partially_refunded" || s === "refunded") return "PAID";
-  if (d === "expired") return "EXPIRED";
+  if (s === "expired" || d === "expired") return "EXPIRED";
   if (s === "canceled" || s === "cancelled") return "CANCELED";
   if (s === "failed" || s === "rejected") return "DECLINED";
   // Cartão em análise (#100/#143): processing/in_process/in_review

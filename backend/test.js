@@ -3863,6 +3863,67 @@ test("Cartão MP #143: HTTP 402 com order failed vira recusa; sem order mantém 
     () => client402SemOrder.createCardOrder(base),
     (err) => err.status === 402
   );
+  // Order aninhada em payload.order / payload.data também recupera,
+  // e status de falha com espaços é aceito após trim.
+  const cloneOrder = (status, statusDetail) => {
+    const order = JSON.parse(JSON.stringify(failedOrder));
+    order.status = status;
+    order.status_detail = statusDetail;
+    order.transactions.payments[0].status = status.trim().toLowerCase();
+    order.transactions.payments[0].status_detail = statusDetail;
+    return order;
+  };
+  const client402Aninhada = makeClient(async () => ({
+    ok: false, status: 402,
+    async json() { return { order: cloneOrder(" failed ", "failed") }; },
+  }));
+  const aninhada = await client402Aninhada.createCardOrder(base);
+  assert.equal(aninhada.id, CARD_ORDER_ID);
+  assert.equal(sanitizeMercadoPagoCardOrder(aninhada).status, "DECLINED");
+  const client402Data = makeClient(async () => ({
+    ok: false, status: 402,
+    async json() { return { data: cloneOrder("canceled", "expired") }; },
+  }));
+  const viaData = await client402Data.createCardOrder(base);
+  assert.equal(sanitizeMercadoPagoCardOrder(viaData).status, "EXPIRED");
+  const client402Expirada = makeClient(async () => ({
+    ok: false, status: 402,
+    async json() { return cloneOrder("expired", "expired"); },
+  }));
+  const expirada = await client402Expirada.createCardOrder(base);
+  assert.equal(sanitizeMercadoPagoCardOrder(expirada).status, "EXPIRED");
+  // Endurecimento: 402 com status que não é falha (processed,
+  // desconhecido, em análise ou só espaços) NÃO vira order
+  // recuperável — mantém a exceção 402 e nada é registrado.
+  for (const [status, detail] of [
+    ["processed", "accredited"],
+    ["created", "created"],
+    ["in_review", "pending_review_manual"],
+    ["   ", "failed"],
+    ["desconhecido", "failed"],
+  ]) {
+    const client = makeClient(async () => ({
+      ok: false, status: 402,
+      async json() { return cloneOrder(status, detail); },
+    }));
+    await assert.rejects(
+      () => client.createCardOrder(base),
+      (err) => err.status === 402,
+      `402 com status ${JSON.stringify(status)} deveria manter exceção`
+    );
+  }
+  // Order failed mas pagamento accredited também não recupera:
+  // 402 nunca pode ser convertido em PAID.
+  const divergente = cloneOrder("failed", "failed");
+  divergente.transactions.payments[0].status = "processed";
+  divergente.transactions.payments[0].status_detail = "accredited";
+  const client402Divergente = makeClient(async () => ({
+    ok: false, status: 402, async json() { return divergente; },
+  }));
+  await assert.rejects(
+    () => client402Divergente.createCardOrder(base),
+    (err) => err.status === 402
+  );
   // Escopo: Pix não pede returnOrderOn402 e segue lançando no 402.
   const pixClient = createMercadoPagoClient({
     env: {
