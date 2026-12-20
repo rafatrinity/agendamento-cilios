@@ -107,6 +107,24 @@ function amountString(amountCents) {
   return (Number(amountCents) / 100).toFixed(2);
 }
 
+// Headers extras só de chamadores internos validados (ex.:
+// X-meli-session-id do cartão, #143); nunca sobrescrevem os headers
+// já definidos (autenticação/conteúdo/idempotência). Nomes de header
+// são case-insensitive, então a comparação é em minúsculas: um extra
+// "authorization"/"content-type" não pode passar pelo guard.
+function applyMercadoPagoExtraHeaders(headers, extraHeaders) {
+  if (!extraHeaders || typeof extraHeaders !== "object") return headers;
+  const reserved = new Set(Object.keys(headers).map((name) => name.toLowerCase()));
+  for (const [name, value] of Object.entries(extraHeaders)) {
+    const key = name.toLowerCase();
+    if (value && !reserved.has(key)) {
+      headers[name] = String(value);
+      reserved.add(key);
+    }
+  }
+  return headers;
+}
+
 function createMercadoPagoClient(options = {}) {
   const fetchImpl = options.fetchImpl || fetch;
   const config = options.config
@@ -127,14 +145,7 @@ function createMercadoPagoClient(options = {}) {
       "User-Agent": "agendamento-cilios-backend/1.0",
     };
     if (idempotencyKey) headers["X-Idempotency-Key"] = String(idempotencyKey);
-    // Headers extras só de chamadores internos validados (ex.:
-    // X-meli-session-id do cartão, #143); nunca sobrescrevem os
-    // headers de autenticação/conteúdo acima.
-    if (extraHeaders && typeof extraHeaders === "object") {
-      for (const [name, value] of Object.entries(extraHeaders)) {
-        if (value && !(name in headers)) headers[name] = String(value);
-      }
-    }
+    applyMercadoPagoExtraHeaders(headers, extraHeaders);
     const response = await fetchImpl(`${MERCADOPAGO_BASE_URL}${path}`, {
       method,
       headers,
@@ -447,6 +458,7 @@ function summarizeMercadoPagoWebhook(payload, queryDataId) {
 }
 
 module.exports = {
+  applyMercadoPagoExtraHeaders,
   MERCADOPAGO_BASE_URL,
   MERCADOPAGO_ORDER_ID_PATTERN,
   MercadoPagoApiError,

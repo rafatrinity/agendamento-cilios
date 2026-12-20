@@ -3023,6 +3023,7 @@ test("#61: retry só em falha transitória", async () => {
 const crypto90 = require("crypto");
 const { mercadoPagoPixReferenceId } = require("./index");
 const {
+  applyMercadoPagoExtraHeaders,
   createMercadoPagoClient,
   getMercadoPagoConfig,
   mapMercadoPagoStatus,
@@ -3788,6 +3789,31 @@ test("Cartão MP #143: nome único sem sobrenome inventado e device inválido/au
   assert.deepEqual(seen[1].body.items, [{
     title: "Volume Brasileiro", unit_price: "130.00", quantity: 1,
   }]);
+});
+
+test("Cartão MP #143: header extra não sobrescreve reservado com outra caixa", () => {
+  // Revisão Gemini do PR #144: nomes de header são case-insensitive,
+  // então "authorization"/"content-type" em minúsculas também são
+  // barrados; X-meli-session-id segue passando.
+  const headers = {
+    Authorization: "Bearer token-interno",
+    "Content-Type": "application/json",
+    "X-Idempotency-Key": "mp100-abc-1",
+  };
+  applyMercadoPagoExtraHeaders(headers, {
+    authorization: "Bearer token-injetado",
+    "content-type": "text/plain",
+    "x-idempotency-key": "outra-chave",
+    "X-meli-session-id": "device-session-teste_123",
+    "x-meli-session-id": "device-duplicado",
+  });
+  assert.equal(headers.Authorization, "Bearer token-interno");
+  assert.equal(headers["Content-Type"], "application/json");
+  assert.equal(headers["X-Idempotency-Key"], "mp100-abc-1");
+  assert.equal("authorization" in headers, false);
+  assert.equal("content-type" in headers, false);
+  assert.equal(headers["X-meli-session-id"], "device-session-teste_123");
+  assert.equal("x-meli-session-id" in headers, false);
 });
 
 test("Cartão MP #143: rota repassa nome e device válido, ignora inválido sem persistir", async () => {
