@@ -4459,7 +4459,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 }
 #cardSheetModal #cardSheetTitle {
   color: #1A1817;
-  font-family: "Playfair Display", Georgia, serif;
+  font-family: "Cormorant Garamond", Georgia, serif;
   font-size: clamp(1.45rem, 5vw, 1.8rem);
   letter-spacing: -.025em;
 }
