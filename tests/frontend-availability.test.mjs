@@ -686,7 +686,9 @@ test("Cartão Mercado Pago: Brick tokeniza no navegador, 1x, sem dado bruto", as
   assert.match(mainSource, /sdk\.mercadopago\.com\/js\/v2/);
   assert.match(mainSource, /bricksBuilder\.create\("cardPayment", "cardBrickContainer"/);
   assert.match(mainSource, /included: \["credit_card", "debit_card"\]/);
-  assert.match(mainSource, /maxInstallments: 1/);\n  assert.match(mainSource, /paymentType: "credit_card"/);\n  assert.match(mainSource, /baseColor: "#A66252"/);
+  assert.match(mainSource, /maxInstallments: 1/);
+  assert.match(mainSource, /paymentType: "credit_card"/);
+  assert.match(mainSource, /baseColor: "#A66252"/);
   assert.match(mainSource, /cardToken: formData\?\.token/);
   // Device ID do SDK (#143): capturado no submit, sem persistir.
   assert.match(mainSource, /window\.MP_DEVICE_SESSION_ID/);
