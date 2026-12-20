@@ -2115,6 +2115,17 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
             });
             brickEl?.classList.add("hidden");
             setStatus("");
+            // Device ID do SDK do MP (#143): global criada pelo
+            // SDK JS; vai só nesta requisição, sem persistir em
+            // storage. Ausente/inválido = omitido (backend valida
+            // de novo e ignora inválido).
+            const rawDeviceId = typeof window !== "undefined"
+              ? window.MP_DEVICE_SESSION_ID
+              : "";
+            const deviceId = typeof rawDeviceId === "string"
+              && /^[A-Za-z0-9_-]{8,128}$/.test(rawDeviceId.trim())
+              ? rawDeviceId.trim()
+              : "";
             createCardOrder({
               bookingEventId: apiResult.eventId,
               procId: booking.proc.id,
@@ -2124,6 +2135,7 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
               cardToken: formData?.token || "",
               paymentMethodId: formData?.payment_method_id || "",
               paymentType: additionalData?.paymentTypeId || "",
+              ...(deviceId ? { deviceId } : {}),
             }).then((created) => {
               order = created;
               if (cardSheetState) cardSheetState.order = order;
