@@ -187,7 +187,9 @@ test("issue #150: revisão/pagamento ocupa o modal sem cards aninhados ou rodap�
     assert.match(html, /Pague com a carteira do Google/);
     assert.match(html, /Pix, cartão ou dinheiro/);
     assert.match(html, /Crédito ou débito, sem sair da página/);
-    assert.ok(html.indexOf("</form>") < html.indexOf('id="bookingModalActions"'));
+    const bookingFormStart = html.indexOf('<form id="bookingForm"');
+    const bookingFormEnd = html.indexOf("</form>", bookingFormStart);
+    assert.ok(bookingFormStart >= 0 && bookingFormEnd < html.indexOf('id="bookingModalActions"'));
   }
 
   assert.match(bookingCss, /height:\s*100dvh/);
