@@ -274,7 +274,7 @@ test("layout responsivo preserva grade desktop, coluna mobile e alvos de toque",
 });
 
 
-test("revisão oculta etapa de dados e distribui as três ações", async () => {
+test("revisão oculta etapa de dados e mantém total e CTA em uma linha", async () => {
   const [indexSource, mainSource, styleSource] = await Promise.all([
     readFile(new URL("../index.html", import.meta.url), "utf8"),
     readFile(new URL("../js/main.js", import.meta.url), "utf8"),
@@ -282,9 +282,11 @@ test("revisão oculta etapa de dados e distribui as três ações", async () => 
   ]);
   assert.match(indexSource, /id="bookingContactStepTitle"/);
   assert.match(indexSource, /id="bookingModalActions"/);
+  assert.match(indexSource, /id="confirmBookingBtn"[^>]*form="bookingForm"/);
   assert.match(mainSource, /bookingContactStepTitle.*classList\.toggle\("hidden", !showContact\)/);
   assert.match(mainSource, /bookingModalActions.*classList\.toggle\("is-review", isReview\)/);
-  assert.match(styleSource, /\.modal-actions\.is-review\s*\{[^}]*grid-template-columns:[^}]*1\.2fr/s);
+  assert.match(styleSource, /\.modal-actions\.is-review\s*\{[^}]*display:\s*flex/s);
+  assert.doesNotMatch(styleSource, /\.modal-actions\.is-review\s*\{[^}]*grid-template-columns/s);
 });
 
 test("modais mobile cobrem o viewport sem esconder ações atrás da barra do navegador", async () => {
