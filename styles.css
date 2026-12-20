@@ -4434,3 +4434,77 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
     padding: 12px 22px max(24px, env(safe-area-inset-bottom));
   }
 }
+
+
+/* Issue #148 — identidade visual do bottom sheet de cartão.
+   Os campos permanecem no Brick oficial para preservar a tokenização
+   PCI no navegador; o SDK adapta automaticamente o CVV por bandeira. */
+#cardSheetModal {
+  background: rgba(42, 34, 28, .72);
+}
+#cardSheetModal .pix-sheet-card {
+  background: #fff;
+  color: #1A1817;
+  border-radius: 28px 28px 0 0;
+  box-shadow: 0 -16px 55px rgba(42, 34, 28, .18);
+}
+#cardSheetModal .pix-sheet-handle {
+  width: 48px;
+  height: 4px;
+  background: #E4DCD1;
+}
+#cardSheetModal .modal-header {
+  align-items: flex-start;
+  padding: 18px 22px 12px;
+}
+#cardSheetModal #cardSheetTitle {
+  color: #1A1817;
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: clamp(1.45rem, 5vw, 1.8rem);
+  letter-spacing: -.025em;
+}
+#cardSheetModal .modal-kicker {
+  color: #8C6E6A;
+}
+#cardSheetModal .icon-close {
+  color: #6F6764;
+  border-color: #E9E5E2;
+}
+#cardSheetModal .pix-sheet-body {
+  padding: 8px 22px max(28px, env(safe-area-inset-bottom));
+}
+#cardSheetModal .card-payment {
+  color: #1A1817;
+}
+#cardSheetModal .card-payment .pay-v1-summary {
+  background: #FAF7F4;
+  border: 1px solid #E9E5E2;
+  border-radius: 16px;
+  padding: 16px;
+}
+#cardSheetModal .card-payment .pay-v1-summary-meta > span,
+#cardSheetModal .card-payment .pay-v1-installment-note {
+  color: #6F6764;
+}
+#cardSheetModal .card-payment .card-amount {
+  color: #1A1817;
+}
+#cardSheetModal .card-payment .pay-v1-security-note,
+#cardSheetModal .card-payment .pay-v1-status {
+  color: #827D79;
+}
+#cardSheetModal .card-payment .card-retry,
+#cardSheetModal .card-payment .btn-primary {
+  min-height: 54px;
+  border: 0;
+  border-radius: 9999px;
+  background: #A66252;
+  color: #fff;
+}
+#cardSheetModal .card-payment .card-retry:hover,
+#cardSheetModal .card-payment .btn-primary:hover {
+  background: #915244;
+}
+@media (prefers-reduced-motion: reduce) {
+  #cardSheetModal .pix-sheet-card { animation: none; }
+}
