@@ -2819,9 +2819,10 @@ img {
 }
 
 #bookingModal .modal-actions {
-  display: grid;
-  grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
-  align-items: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
 }
 
 #bookingModal .modal-actions .btn {
@@ -3150,12 +3151,10 @@ img {
 }
 
 #bookingModal .modal-actions.is-review {
-  grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) minmax(0, 1.2fr);
-}
-@media (max-width: 600px) {
-  #bookingModal .modal-actions.is-review {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
 }
 
 /* O backdrop cobre a maior altura, mas o conteúdo termina no viewport visível (dvh),
