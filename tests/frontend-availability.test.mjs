@@ -685,7 +685,7 @@ test("Cartão Mercado Pago: Brick tokeniza no navegador, 1x, sem dado bruto", as
   assert.match(mainSource, /MERCADOPAGO_PUBLIC_KEY/);
   assert.match(mainSource, /sdk\.mercadopago\.com\/js\/v2/);
   assert.match(mainSource, /bricksBuilder\.create\("cardPayment", "cardBrickContainer"/);
-  assert.match(mainSource, /included: \["credit_card", "debit_card"\]/);
+  assert.match(mainSource, /included: \["credit_card"\]/);
   assert.match(mainSource, /maxInstallments: 1/);
   assert.match(mainSource, /paymentType: "credit_card"/);
   assert.match(mainSource, /baseColor: "#A66252"/);
