@@ -4091,6 +4091,9 @@ test("issue #146 (c): flag on pago usa pagamento_confirmado_atelier", async () =
             "Oi, Maria Silva! Seu pagamento foi confirmado e seu horário no Atelier Cílios está reservado 💖✨ Nos vemos em 11/12/2026 às 10:00!"
           )
         );
+        assert.equal(calls.calendarPatch.length, 1);
+        assert.match(calls.calendarPatch[0].description, /Avisar cliente: pagamento confirmado<\/a>/);
+        assert.doesNotMatch(calls.calendarPatch[0].description, /Chamar cliente no WhatsApp<\/a>/);
       });
     });
   } finally {
@@ -4173,6 +4176,9 @@ test("issue #146 (d): flag on pendente após 30min envia uma única vez (idempot
             "Oi, Maria Silva! Seu horário de 11/12/2026 às 10:00 no Atelier Cílios continua reservado normalmente ✨ Caso prefira pagar antecipado no Pix, você garante 5% de desconto. Se quiser, me avisa que eu te envio o código 😊"
           )
         );
+
+        assert.equal(calendarPatches.length, 1);
+        assert.match(calendarPatches[0].description, /Chamar cliente: pagamento pendente<\/a>/);
 
         // Segunda reconciliação não envia de novo (idempotente)
         const second = await postReconcile(baseUrl, RECONCILE_SECRET);
@@ -4260,4 +4266,82 @@ test("issue #146 (f): webhook loga statuses failed sanitizado", async () => {
   assert.match(loggedErrors[0], /Re-engagement message/);
   assert.doesNotMatch(loggedErrors[0], /5521999998888/);
   assert.doesNotMatch(loggedErrors[0], /wamid\.HBgLMTE/);
+});
+
+test("issue #146 (g): pendente não envia se Calendar já pago nem fora da janela 30min-6h", async () => {
+  const savedFlag = process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+  process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = "true";
+  try {
+    await withMetaEnv(async () => {
+      async function scenario({ ageMin, description, paymentState }) {
+        const pixStore = createMemoryPixStore();
+        const createdAt = new Date(FIXED_NOW - ageMin * 60_000).toISOString();
+        await pixStore.create({
+          referenceId: "mp90-pendente-g",
+          bookingEventId: "evento-g",
+          procId: "volume-brasileiro",
+          orderId: PIX_ORDER_ID,
+          status: "WAITING",
+          amountCents: 12350,
+          originalAmountCents: 13000,
+          paymentState: "awaiting_payment",
+          expiresAt: new Date(FIXED_NOW + 10 * 60_000).toISOString(),
+          createdAt,
+          updatedAt: createdAt,
+        });
+        const eventObj = {
+          id: "evento-g",
+          summary: "Volume Brasileiro - Maria Silva",
+          description,
+          start: { dateTime: "2026-12-11T13:00:00.000Z", timeZone: "America/Sao_Paulo" },
+          end: { dateTime: "2026-12-11T15:00:00.000Z", timeZone: "America/Sao_Paulo" },
+          extendedProperties: { private: paymentState ? { paymentState } : {} },
+        };
+        const whatsappCalls = [];
+        const fetchMock = async (url, options = {}) => {
+          const target = String(url);
+          if (target.includes("graph.facebook.com")) {
+            whatsappCalls.push(JSON.parse(options.body));
+            return { ok: true, status: 200, async json() { return {}; } };
+          }
+          if (target.includes("/events/")) {
+            return { ok: true, status: 200, async json() { return eventObj; } };
+          }
+          throw new Error(`URL inesperada: ${url}`);
+        };
+        const options = pixServerOptions({
+          reconcileEnv: { PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET },
+          pixStore,
+          fetchImpl: fetchMock,
+          paidFollowUpFn: async () => {},
+          mercadopagoPixGetFn: async (orderId) => pixRawOrder("mp90-pendente-g", "WAITING", orderId),
+        });
+        let sent = null;
+        await withServer(options, async (baseUrl) => {
+          const res = await postReconcile(baseUrl, RECONCILE_SECRET);
+          sent = res.body.reconcile.mercadoPagoPix.unpaidFollowUpSent;
+        });
+        return { sent, whatsappCalls };
+      }
+
+      const baseDesc = "Procedimento: Volume Brasileiro\nCliente: Maria Silva\nWhatsApp: 21999998888\nValor: R$ 130,00";
+      // Calendar já pago (corrida webhook/manual): nunca pendente.
+      const paidCal = await scenario({
+        ageMin: 40,
+        description: `${baseDesc}\nPagamento: PAGO antecipado no Pix — R$ 123,50; não cobrar de novo no salão`,
+        paymentState: "paid_discount",
+      });
+      assert.equal(paidCal.sent, 0);
+      assert.equal(paidCal.whatsappCalls.length, 0);
+      // Antes de 30min e depois de 6h: fora da janela.
+      for (const ageMin of [10, 7 * 60]) {
+        const out = await scenario({ ageMin, description: baseDesc });
+        assert.equal(out.sent, 0);
+        assert.equal(out.whatsappCalls.length, 0);
+      }
+    });
+  } finally {
+    if (savedFlag === undefined) delete process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+    else process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = savedFlag;
+  }
 });

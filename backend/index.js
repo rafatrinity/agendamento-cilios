@@ -668,13 +668,12 @@ async function sendWhatsAppTemplateToRecipients(templateName, components, fetchI
 }
 
 /**
- * @deprecated Envio legado via template notificacao_profissional (#146).
- * Será removido após aprovação dos novos templates UTILITY pela Meta.
+ * Notificação exclusiva à profissional (nunca à cliente): template
+ * notificacao_profissional para os números configurados, com link wa.me
+ * e saudação pré-preenchida para ela confirmar com a cliente.
+ * @deprecated Envio legado (#146): será removido após aprovação dos
+ * novos templates UTILITY pela Meta e virada da flag.
  */
-
-// Notificação exclusiva à profissional (nunca à cliente): template
-// notificacao_profissional para os números configurados, com link wa.me
-// e saudação pré-preenchida para ela confirmar com a cliente.
 async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) {
   // Padrão mantido por enquanto: META_PROFESSIONAL_RECIPIENTS ainda
   // não está configurada no Cloud Run, e remover o padrão quebraria a
@@ -1341,7 +1340,7 @@ function createAppServer(options = {}) {
     if (!event) return null;
     const description = String(event.description || "");
     const clientMatch = /Cliente:\s*(.+)/.exec(description);
-    const procLineMatch = /^Procedimento:\s*(.+)$/m.exec(description);
+    const procLineMatch = /^(?:\[HOMOLOGAÇÃO\]\s*)?Procedimento:\s*(.+)$/m.exec(description);
     let parsedProc = null;
     if (procLineMatch) {
       parsedProc = procLineMatch[1].replace(/\s*\([a-z0-9-]+\)\s*$/, "").trim();
@@ -1361,11 +1360,21 @@ function createAppServer(options = {}) {
       dateIso = `${values.year}-${values.month}-${values.day}`;
       time = `${values.hour}:${values.minute}`;
     }
+    let procName = parsedProc || (summaryMatch
+      ? summaryMatch[1].replace(/^\[HOMOLOGAÇÃO\]\s*/, "").trim() : null);
+    // Evento legado: remoção só na linha do intake; explicitar no nome.
+    if (procName && !procName.includes("+ Remoção")
+      && /Remoção de extensão:\s*Sim/i.test(description)) {
+      procName = `${procName} + Remoção`;
+    }
+    const paymentState = event.extendedProperties?.private?.paymentState || null;
     return {
+      paymentState,
+      alreadyPaid: ["paid", "paid_discount"].includes(paymentState)
+        || description.includes("Pagamento: PAGO antecipado"),
       clientName: clientMatch ? clientMatch[1].trim()
         : (summaryMatch ? summaryMatch[2].trim() : null),
-      procName: parsedProc || (summaryMatch
-        ? summaryMatch[1].replace(/^\[HOMOLOGAÇÃO\]\s*/, "").trim() : null),
+      procName,
       clientPhone: phoneMatch ? phoneMatch[1].replace(/\D/g, "") : null,
       dateIso,
       time,
@@ -1418,11 +1427,11 @@ function createAppServer(options = {}) {
       let newDescription = /^Pagamento:.*$/m.test(description)
         ? description.replace(/^Pagamento:.*$/m, paidLine)
         : `${description}\n${paidLine}`.trim();
-      if (newWhatsAppTemplatesEnabled()) {
+      if (newWhatsAppTemplatesEnabled() && formatWhatsAppNumber(info.clientPhone)) {
         const phone = formatWhatsAppNumber(info.clientPhone);
         const greetingPaid = `Oi, ${info.clientName || "cliente"}! Seu pagamento foi confirmado e seu horário no Atelier Cílios está reservado 💖✨ Nos vemos em ${info.dateIso ? formatDateBR(info.dateIso) : ""} às ${info.time || ""}!`;
         const paidLink = `<a href="https://wa.me/${phone}?text=${encodeURIComponent(greetingPaid)}">Avisar cliente: pagamento confirmado</a>`;
-        const linkRegex = /<a href="https:\/\/wa\.me\/[^"]*">.*?<\/a>/;
+        const linkRegex = /<a\b[^>]*href=["']https:\/\/wa\.me\/[^"']*["'][^>]*>.*?<\/a>/i;
         if (linkRegex.test(newDescription)) {
           newDescription = newDescription.replace(linkRegex, paidLink);
         } else {
@@ -1648,8 +1657,19 @@ function createAppServer(options = {}) {
   }
 
   const UNPAID_FOLLOW_UP_CLAIM_TTL_MS = 2 * 60_000;
+  const unpaidFollowUpInFlight = new Map();
   async function followUpUnpaidBooking(record, method, store, counts) {
     if (!record || !record.bookingEventId || !store) return;
+    // Trava em memória (mesmo padrão do paid): duas reconciliações no
+    // mesmo processo não duplicam; entre instâncias, claim + recheck.
+    const lockKey = record.bookingEventId;
+    if (unpaidFollowUpInFlight.has(lockKey)) return unpaidFollowUpInFlight.get(lockKey);
+    const promise = followUpUnpaidBookingInner(record, method, store, counts)
+      .finally(() => unpaidFollowUpInFlight.delete(lockKey));
+    unpaidFollowUpInFlight.set(lockKey, promise);
+    return promise;
+  }
+  async function followUpUnpaidBookingInner(record, method, store, counts) {
     try {
       const fresh = (await store.getByReference(record.referenceId)) || record;
       if (fresh.status === "PAID" || fresh.unpaidFollowUpSentAt) return;
@@ -1671,6 +1691,17 @@ function createAppServer(options = {}) {
         console.error("Erro ao ler evento do Calendar para follow-up pendente:", err && err.message ? err.message : err);
       }
 
+      // Pagamento pode ter confirmado (webhook/reconciliação/manual)
+      // entre a leitura do registro e agora: Calendar pago cancela o
+      // aviso de pendente e nunca sobrescreve o link de pago.
+      const recheck = (await store.getByReference(record.referenceId)) || fresh;
+      if (recheck.status === "PAID" || info?.alreadyPaid) {
+        await store.update(record.referenceId, {
+          unpaidFollowUpClaimedAt: "",
+          updatedAt: new Date(nowFn()).toISOString(),
+        }).catch(() => {});
+        return;
+      }
       if (!info || !info.clientName || !info.dateIso || !info.time || !info.clientPhone) {
         console.error("Dados incompletos no Calendar para enviar follow-up pendente");
         void alerter.report("unpaid_notification_failed", { component: method });
@@ -1732,7 +1763,7 @@ function createAppServer(options = {}) {
       if (counts) counts.unpaidFollowUpSent += 1;
 
       try {
-        const linkRegex = /<a href="https:\/\/wa\.me\/[^"]*">.*?<\/a>/;
+        const linkRegex = /<a\b[^>]*href=["']https:\/\/wa\.me\/[^"']*["'][^>]*>.*?<\/a>/i;
         const pendingLink = `<a href="https://wa.me/${phoneDigits55}?text=${encodeURIComponent(greetingPending)}">Chamar cliente: pagamento pendente</a>`;
         let newDescription = event.description || "";
         if (linkRegex.test(newDescription)) {
