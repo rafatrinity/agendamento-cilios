@@ -2114,6 +2114,8 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
                 formBackgroundColor: "#FFFFFF",
                 outlinePrimaryColor: "#A66252",
                 outlineSecondaryColor: "#E9E5E2",
+                buttonTextColor: "#FFFFFF",
+                borderRadiusLarge: "14px",
               },
             },
           },
