@@ -3582,7 +3582,7 @@ test("Cartão MP: recusa permite nova tentativa com referência nova, até o tet
   await withServer(options, async (baseUrl) => {
     for (let i = 1; i <= 5; i += 1) {
       const { status, body } = await postCardOrder(baseUrl);
-      assert.equal(status, 201);
+      assert.equal(status, 200); // recusa registrada responde 200 (#143)
       assert.equal(body.order.status, "DECLINED");
       assert.equal(body.order.attempt, i);
     }
@@ -3721,7 +3721,7 @@ test("Cartão MP: cliente monta payload Orders 1x com idempotency da tentativa",
   // Enriquecimento #143: device ID vai no header recomendado.
   assert.equal(seenHeaders["X-meli-session-id"], "device-session-teste_123");
   assert.equal(seenBody.total_amount, "123.50");
-  assert.equal(seenBody.capture_mode, "automatic");
+  assert.equal(seenBody.capture_mode, "automatic_async");
   assert.deepEqual(seenBody.items, [{
     title: "Volume Brasileiro", unit_price: "123.50", quantity: 1,
   }]);
@@ -3785,7 +3785,7 @@ test("Cartão MP #143: nome único sem sobrenome inventado e device inválido/au
   await client.createCardOrder({ ...base });
   assert.equal("first_name" in seen[1].body.payer, false);
   assert.equal("X-meli-session-id" in seen[1].headers, false);
-  assert.equal(seen[1].body.capture_mode, "automatic");
+  assert.equal(seen[1].body.capture_mode, "automatic_async");
   assert.deepEqual(seen[1].body.items, [{
     title: "Volume Brasileiro", unit_price: "130.00", quantity: 1,
   }]);
@@ -3814,6 +3814,97 @@ test("Cartão MP #143: header extra não sobrescreve reservado com outra caixa",
   assert.equal("content-type" in headers, false);
   assert.equal(headers["X-meli-session-id"], "device-session-teste_123");
   assert.equal("x-meli-session-id" in headers, false);
+});
+
+test("Cartão MP #143: HTTP 402 com order failed vira recusa; sem order mantém erro", async () => {
+  // Homologação 2026-12-19: APRO voltou 402 com order
+  // failed/high_risk e o client descartava a order, então a
+  // recusa não era registrada. 402 = order criada, transação
+  // falhou (detalhe em errors).
+  const failedOrder = {
+    ...cardRawOrder("mp100-abc-1", "DECLINED"),
+    status_detail: "failed",
+    errors: [{ code: "failed", message: "high_risk" }],
+  };
+  failedOrder.transactions.payments[0].status_detail = "high_risk";
+  const makeClient = (fetchImpl) => createMercadoPagoClient({
+    env: {
+      MERCADOPAGO_CARD_ENABLED: "true",
+      MERCADOPAGO_ENVIRONMENT: "test",
+      MERCADOPAGO_TEST_ACCESS_TOKEN: "TEST-token-cartao",
+    },
+    flagEnvName: "MERCADOPAGO_CARD_ENABLED",
+    fetchImpl,
+  });
+  const base = {
+    referenceId: "mp100-abc-1",
+    customerName: "Maria Silva",
+    customerEmail: "maria.teste@example.com",
+    itemName: "Volume Brasileiro",
+    amountCents: 13000,
+    cardToken: "token-cartao-teste-123",
+    paymentMethodId: "master",
+    paymentType: "credit_card",
+  };
+  // 402 com order no topo: devolve a order, sanitiza DECLINED.
+  const client402 = makeClient(async () => ({
+    ok: false, status: 402, async json() { return failedOrder; },
+  }));
+  const created = await client402.createCardOrder(base);
+  assert.equal(created.id, CARD_ORDER_ID);
+  assert.equal(sanitizeMercadoPagoCardOrder(created).status, "DECLINED");
+  // 402 sem order identificável: mantém exceção (erro genérico).
+  const client402SemOrder = makeClient(async () => ({
+    ok: false,
+    status: 402,
+    async json() { return { errors: [{ code: "failed", message: "sem order" }] }; },
+  }));
+  await assert.rejects(
+    () => client402SemOrder.createCardOrder(base),
+    (err) => err.status === 402
+  );
+  // Escopo: Pix não pede returnOrderOn402 e segue lançando no 402.
+  const pixClient = createMercadoPagoClient({
+    env: {
+      MERCADOPAGO_PIX_ENABLED: "true",
+      MERCADOPAGO_ENVIRONMENT: "test",
+      MERCADOPAGO_TEST_ACCESS_TOKEN: "TEST-token-pix",
+    },
+    flagEnvName: "MERCADOPAGO_PIX_ENABLED",
+    fetchImpl: async () => ({
+      ok: false, status: 402, async json() { return failedOrder; },
+    }),
+  });
+  await assert.rejects(
+    () => pixClient.createPixOrder({
+      referenceId: "mp90-abc-1",
+      customerEmail: "maria.teste@example.com",
+      itemName: "Volume Brasileiro",
+      amountCents: 12350,
+    }),
+    (err) => err.status === 402
+  );
+});
+
+test("Cartão MP #143: rota registra recusa DECLINED e responde 200", async () => {
+  const options = cardServerOptions({
+    mercadopagoCardCreateFn: async (payload) => {
+      const order = cardRawOrder(payload.referenceId, "DECLINED");
+      order.transactions.payments[0].status_detail = "high_risk";
+      return order;
+    },
+  });
+  await withServer(options, async (baseUrl) => {
+    const created = await postCardOrder(baseUrl);
+    assert.equal(created.status, 200);
+    assert.equal(created.body.ok, true);
+    assert.equal(created.body.order.status, "DECLINED");
+    const stored = await options.mercadopagoCardStore.getByReference(
+      cardReferenceId(CARD_PAYLOAD.bookingEventId, 1)
+    );
+    assert.equal(stored.status, "DECLINED");
+    assert.equal(stored.orderId, CARD_ORDER_ID);
+  });
 });
 
 test("Cartão MP #143: rota repassa nome e device válido, ignora inválido sem persistir", async () => {
