@@ -4,6 +4,7 @@ const {
   MERCADOPAGO_ORDER_ID_PATTERN,
   createMercadoPagoClient,
   getMercadoPagoConfig,
+  normalizeMercadoPagoDeviceId,
   sanitizeMercadoPagoCardOrder,
   sanitizeMercadoPagoGooglePayOrder,
   sanitizeMercadoPagoPixOrder,
@@ -2076,6 +2077,9 @@ function createAppServer(options = {}) {
       const cardToken = String(data.cardToken || "").trim();
       const paymentMethodId = String(data.paymentMethodId || "").trim().toLowerCase();
       const paymentType = String(data.paymentType || "").trim().toLowerCase();
+      // Device ID do SDK (#143): opcional; inválido é ignorado,
+      // nunca falha o pagamento e nunca é logado/persistido.
+      const deviceId = normalizeMercadoPagoDeviceId(data.deviceId);
       if (!/^[A-Za-z0-9_-]{8,128}$/.test(bookingEventId)) {
         return sendJson(req, res, 400, { ok: false, error: "Agendamento não identificado. Sua reserva segue válida para pagamento no salão." });
       }
@@ -2173,6 +2177,7 @@ function createAppServer(options = {}) {
         const referenceId = mercadoPagoCardReferenceId(bookingEventId, attempt);
         const created = await mercadoPagoCardCreateFn({
           referenceId,
+          customerName: clientName,
           customerEmail: clientEmail,
           customerTaxId: clientTaxId,
           itemName: `${proc.name} - Atelier Cílios`,
@@ -2180,11 +2185,26 @@ function createAppServer(options = {}) {
           cardToken,
           paymentMethodId,
           paymentType,
+          deviceId,
         });
         const sanitized = sanitizeMercadoPagoCardOrder(created);
         if (!sanitized || !sanitized.orderId) {
           throw new Error("Resposta de cartão inválida do Mercado Pago.");
         }
+        // Log sanitizado (#143): só orderId e status (interno e
+        // bruto do MP) para diagnosticar revisão manual/alto
+        // risco. Nunca payer/e-mail/CPF/token/device.
+        const rawPayment = created && created.transactions
+          && Array.isArray(created.transactions.payments)
+          ? created.transactions.payments[0]
+          : null;
+        console.info("Order de cartão Mercado Pago criada:", JSON.stringify({
+          orderId: sanitized.orderId,
+          status: sanitized.status || "WAITING",
+          rawStatus: (rawPayment && rawPayment.status) || created.status || null,
+          rawStatusDetail: (rawPayment && rawPayment.status_detail)
+            || created.status_detail || null,
+        }));
         const record = {
           referenceId,
           environment: mercadoPagoCardConfig.environment || "test",

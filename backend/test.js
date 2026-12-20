@@ -3706,6 +3706,7 @@ test("Cartão MP: cliente monta payload Orders 1x com idempotency da tentativa",
   });
   await client.createCardOrder({
     referenceId: "mp100-abc-1",
+    customerName: "Maria Clara Silva",
     customerEmail: "maria.teste@example.com",
     customerTaxId: "529.982.247-25",
     itemName: "Volume Brasileiro",
@@ -3713,14 +3714,29 @@ test("Cartão MP: cliente monta payload Orders 1x com idempotency da tentativa",
     cardToken: "token-cartao-teste-123",
     paymentMethodId: "visa",
     paymentType: "credit_card",
+    deviceId: "device-session-teste_123",
   });
   assert.equal(seenHeaders["X-Idempotency-Key"], "mp100-abc-1");
+  // Enriquecimento #143: device ID vai no header recomendado.
+  assert.equal(seenHeaders["X-meli-session-id"], "device-session-teste_123");
   assert.equal(seenBody.total_amount, "123.50");
+  assert.equal(seenBody.capture_mode, "automatic");
+  assert.deepEqual(seenBody.items, [{
+    title: "Volume Brasileiro", unit_price: "123.50", quantity: 1,
+  }]);
+  assert.deepEqual(seenBody.payer, {
+    entity_type: "individual",
+    email: "maria.teste@example.com",
+    first_name: "Maria",
+    last_name: "Clara Silva",
+    identification: { type: "CPF", number: "52998224725" },
+  });
   assert.deepEqual(seenBody.transactions.payments[0].payment_method, {
     id: "visa", type: "credit_card", token: "token-cartao-teste-123", installments: 1,
   });
-  assert.deepEqual(seenBody.payer.identification, { type: "CPF", number: "52998224725" });
   assert.equal(mapMercadoPagoStatus("processing", "pending_review_manual"), "IN_ANALYSIS");
+  assert.equal(mapMercadoPagoStatus("in_review", "pending_review_manual"), "IN_ANALYSIS");
+  assert.equal(mapMercadoPagoStatus("in_review", "in_review"), "IN_ANALYSIS");
   assert.equal(mapMercadoPagoStatus("desconhecido", "novo"), "WAITING");
   const sanitized = sanitizeMercadoPagoCardOrder(cardRawOrder("mp100-abc-1"));
   assert.equal(JSON.stringify(sanitized).includes("token"), false);
@@ -3733,6 +3749,81 @@ test("Cartão MP: cliente monta payload Orders 1x com idempotency da tentativa",
     }).collection,
     "mercadopago_card_orders_production"
   );
+});
+
+test("Cartão MP #143: nome único sem sobrenome inventado e device inválido/ausente sem header", async () => {
+  const seen = [];
+  const client = createMercadoPagoClient({
+    env: {
+      MERCADOPAGO_CARD_ENABLED: "true",
+      MERCADOPAGO_ENVIRONMENT: "test",
+      MERCADOPAGO_TEST_ACCESS_TOKEN: "TEST-token-cartao",
+    },
+    flagEnvName: "MERCADOPAGO_CARD_ENABLED",
+    fetchImpl: async (url, options) => {
+      seen.push({ headers: options.headers, body: JSON.parse(options.body) });
+      return { ok: true, status: 201, async json() { return cardRawOrder("mp100-abc-1"); } };
+    },
+  });
+  const base = {
+    referenceId: "mp100-abc-1",
+    customerEmail: "maria.teste@example.com",
+    itemName: "Volume Brasileiro",
+    amountCents: 13000,
+    cardToken: "token-cartao-teste-123",
+    paymentMethodId: "visa",
+    paymentType: "credit_card",
+  };
+  // Nome único + device inválido: sem last_name, sem header.
+  await client.createCardOrder({ ...base, customerName: "Maria", deviceId: "inválido com espaços!" });
+  assert.equal(seen[0].body.payer.first_name, "Maria");
+  assert.equal("last_name" in seen[0].body.payer, false);
+  assert.equal("identification" in seen[0].body.payer, false);
+  assert.equal("X-meli-session-id" in seen[0].headers, false);
+  // Sem nome e sem device: payer mínimo, sem header, sem falhar.
+  await client.createCardOrder({ ...base });
+  assert.equal("first_name" in seen[1].body.payer, false);
+  assert.equal("X-meli-session-id" in seen[1].headers, false);
+  assert.equal(seen[1].body.capture_mode, "automatic");
+  assert.deepEqual(seen[1].body.items, [{
+    title: "Volume Brasileiro", unit_price: "130.00", quantity: 1,
+  }]);
+});
+
+test("Cartão MP #143: rota repassa nome e device válido, ignora inválido sem persistir", async () => {
+  const seenPayloads = [];
+  const options = cardServerOptions({
+    mercadopagoCardCreateFn: async (payload) => {
+      seenPayloads.push(payload);
+      return cardRawOrder(payload.referenceId, "IN_ANALYSIS");
+    },
+  });
+  await withServer(options, async (baseUrl) => {
+    const created = await postCardOrder(baseUrl, {
+      ...CARD_PAYLOAD, deviceId: "device-session-teste_123",
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.order.status, "IN_ANALYSIS");
+    assert.equal(seenPayloads[0].customerName, "Maria Silva");
+    assert.equal(seenPayloads[0].deviceId, "device-session-teste_123");
+    const stored = await options.mercadopagoCardStore.getByReference(seenPayloads[0].referenceId);
+    assert.equal(JSON.stringify(stored).includes("device-session"), false);
+    assert.equal(JSON.stringify(created.body).includes("device-session"), false);
+  });
+  // Device inválido não falha o pagamento: chega vazio ao cliente MP.
+  const options2 = cardServerOptions({
+    mercadopagoCardCreateFn: async (payload) => {
+      seenPayloads.push(payload);
+      return cardRawOrder(payload.referenceId, "PAID");
+    },
+  });
+  await withServer(options2, async (baseUrl) => {
+    const created = await postCardOrder(baseUrl, {
+      ...CARD_PAYLOAD, deviceId: "inválido com espaços!",
+    });
+    assert.equal(created.status, 201);
+    assert.equal(seenPayloads[1].deviceId, "");
+  });
 });
 
 test("Pix MP: store configurada por env inicializa sem injeção (regressão import)", async () => {

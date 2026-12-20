@@ -661,11 +661,13 @@ test("Cartão Mercado Pago: api envia só token e consulta status, sem redirect"
     cardToken: "token-cartao-teste-123",
     paymentMethodId: "visa",
     paymentType: "credit_card",
+    deviceId: "device-session-teste_123",
   });
   assert.equal(order.status, "PAID");
   assert.match(calls[0].url, /\/mercadopago\/card\/orders$/);
   const sent = JSON.parse(calls[0].options.body);
   assert.equal(sent.cardToken, "token-cartao-teste-123");
+  assert.equal(sent.deviceId, "device-session-teste_123");
   assert.equal("cardNumber" in sent, false);
   const status = await fetchCardOrderStatus(order.orderId);
   assert.equal(status.orderId, order.orderId);
@@ -686,6 +688,10 @@ test("Cartão Mercado Pago: Brick tokeniza no navegador, 1x, sem dado bruto", as
   assert.match(mainSource, /included: \["credit_card", "debit_card"\]/);
   assert.match(mainSource, /maxInstallments: 1/);
   assert.match(mainSource, /cardToken: formData\?\.token/);
+  // Device ID do SDK (#143): capturado no submit, sem persistir.
+  assert.match(mainSource, /window\.MP_DEVICE_SESSION_ID/);
+  assert.match(mainSource, /\.\.\.\(deviceId \? \{ deviceId \} : \{\}\)/);
+  assert.doesNotMatch(mainSource, /(localStorage|sessionStorage)\.setItem\([^)]*device/i);
   assert.match(mainSource, /mercadopago_card_advance/);
   // Cartão é preço cheio: desconto de 5% só no Pix.
   assert.match(indexSource, /id="cardSheetTitle">Pagar antecipado no cartão</);

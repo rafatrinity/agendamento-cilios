@@ -25,7 +25,17 @@ const MERCADOPAGO_BASE_URL = "https://api.mercadopago.com";
 // alfanuméricos maiúsculos. Padrão conservador para nunca ecoar
 // entrada arbitrária para a API.
 const MERCADOPAGO_ORDER_ID_PATTERN = /^ORD[A-Z0-9]{10,60}$/;
+// Device ID do SDK JS (window.MP_DEVICE_SESSION_ID, #143): padrão
+// conservador para nunca ecoar entrada arbitrária no header
+// X-meli-session-id. Inválido/ausente vira "" e o header é omitido
+// (device é opcional; nunca falha o pagamento nem entra em log).
+const MERCADOPAGO_DEVICE_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 const DEFAULT_TIMEOUT_MS = 8_000;
+
+function normalizeMercadoPagoDeviceId(value) {
+  const deviceId = typeof value === "string" ? value.trim() : "";
+  return MERCADOPAGO_DEVICE_ID_PATTERN.test(deviceId) ? deviceId : "";
+}
 
 function getMercadoPagoConfig(env = process.env, flagEnvName = "MERCADOPAGO_PIX_ENABLED") {
   const environment = String(env.MERCADOPAGO_ENVIRONMENT || "").trim().toLowerCase();
@@ -84,9 +94,10 @@ function mapMercadoPagoStatus(status, statusDetail) {
   if (d === "expired") return "EXPIRED";
   if (s === "canceled" || s === "cancelled") return "CANCELED";
   if (s === "failed" || s === "rejected") return "DECLINED";
-  // Cartão em análise (#100): processing/pending_review_manual ou
-  // in_process. Nunca vira PAID sem processed/accredited.
-  if (s === "processing" || s === "in_process"
+  // Cartão em análise (#100/#143): processing/in_process/in_review
+  // ou pending_review_manual. Nunca vira PAID sem
+  // processed/accredited.
+  if (s === "processing" || s === "in_process" || s === "in_review"
     || d === "pending_review_manual" || d === "pending_contingency"
     || d === "pending_challenge") return "IN_ANALYSIS";
   return "WAITING";
@@ -105,7 +116,7 @@ function createMercadoPagoClient(options = {}) {
     throw new Error("Mercado Pago não configurado para o ambiente informado.");
   }
 
-  async function request(path, { method = "GET", body, idempotencyKey } = {}) {
+  async function request(path, { method = "GET", body, idempotencyKey, extraHeaders } = {}) {
     const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
       ? AbortSignal.timeout(timeoutMs)
       : undefined;
@@ -116,6 +127,14 @@ function createMercadoPagoClient(options = {}) {
       "User-Agent": "agendamento-cilios-backend/1.0",
     };
     if (idempotencyKey) headers["X-Idempotency-Key"] = String(idempotencyKey);
+    // Headers extras só de chamadores internos validados (ex.:
+    // X-meli-session-id do cartão, #143); nunca sobrescrevem os
+    // headers de autenticação/conteúdo acima.
+    if (extraHeaders && typeof extraHeaders === "object") {
+      for (const [name, value] of Object.entries(extraHeaders)) {
+        if (value && !(name in headers)) headers[name] = String(value);
+      }
+    }
     const response = await fetchImpl(`${MERCADOPAGO_BASE_URL}${path}`, {
       method,
       headers,
@@ -243,8 +262,13 @@ function createMercadoPagoClient(options = {}) {
       });
     },
 
+    // Enriquecimento #143: payer com nome, items, capture_mode
+    // síncrono e device ID no header seguem as recomendações
+    // oficiais de aprovação da Orders API. Hipótese não provada
+    // (payload mínimo já aprovou antes); homologação é a prova.
     async createCardOrder({
       referenceId,
+      customerName,
       customerEmail,
       customerTaxId,
       itemName,
@@ -252,18 +276,29 @@ function createMercadoPagoClient(options = {}) {
       cardToken,
       paymentMethodId,
       paymentType,
+      deviceId,
     }) {
       const amount = amountString(amountCents);
-      const payer = { email: String(customerEmail) };
+      const payer = { entity_type: "individual", email: String(customerEmail) };
+      const nameParts = String(customerName || "").trim().split(/\s+/).filter(Boolean);
+      if (nameParts.length > 0) payer.first_name = nameParts[0];
+      // Nome único: sem sobrenome inventado.
+      if (nameParts.length > 1) payer.last_name = nameParts.slice(1).join(" ");
       const taxId = String(customerTaxId || "").replace(/\D/g, "");
       if (taxId) payer.identification = { type: "CPF", number: taxId };
       const body = {
         type: "online",
         processing_mode: "automatic",
+        capture_mode: "automatic",
         total_amount: amount,
         external_reference: String(referenceId),
         description: String(itemName),
         payer,
+        items: [{
+          title: String(itemName),
+          unit_price: amount,
+          quantity: 1,
+        }],
         transactions: {
           payments: [{
             amount,
@@ -276,10 +311,14 @@ function createMercadoPagoClient(options = {}) {
           }],
         },
       };
+      const validDeviceId = normalizeMercadoPagoDeviceId(deviceId);
       return request("/v1/orders", {
         method: "POST",
         body,
         idempotencyKey: String(referenceId),
+        extraHeaders: validDeviceId
+          ? { "X-meli-session-id": validDeviceId }
+          : undefined,
       });
     },
   };
@@ -414,6 +453,7 @@ module.exports = {
   createMercadoPagoClient,
   getMercadoPagoConfig,
   mapMercadoPagoStatus,
+  normalizeMercadoPagoDeviceId,
   sanitizeMercadoPagoCardOrder,
   // Google Pay devolve order de cartão: mesmo sanitize (token e
   // pagador nunca propagados).
