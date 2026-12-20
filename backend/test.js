@@ -4,6 +4,9 @@ const {
   PROCEDURES_CATALOG,
   createAppServer,
   createCalendarScheduleBlocks,
+  newWhatsAppTemplatesEnabled,
+  sendNewBookingWhatsAppTemplate,
+  sendProfessionalWhatsAppNotification,
   validateAndResolveBooking,
 } = require("./index");
 
@@ -1054,6 +1057,7 @@ test("Reconciliação: Pix WAITING vira PAID e dispara follow-up uma única vez"
     assert.deepEqual(first.body.reconcile.mercadoPagoPix, {
       checked: 1, updated: 1, paid: 1, expired: 0, errors: 0, skipped: 0,
       followUpRetried: 0,
+      unpaidFollowUpSent: 0,
     });
     assert.equal(first.body.reconcile.checked, 1);
     assert.equal(first.body.reconcile.paid, 1);
@@ -1157,6 +1161,7 @@ test("Reconciliação: erro isolado com alerta, órfão >48h expira após últim
     assert.deepEqual(result.body.reconcile.mercadoPagoPix, {
       checked: 4, updated: 3, paid: 1, expired: 2, errors: 1, skipped: 0,
       followUpRetried: 0,
+      unpaidFollowUpSent: 0,
     });
     assert.equal((await pixStore.getByReference("mp90-pago")).status, "PAID");
     assert.equal((await pixStore.getByReference("mp90-vencido")).status, "EXPIRED");
@@ -3946,4 +3951,313 @@ test("homologação (#98): prefixo só em homologação, produção intacta", ()
     homologationPrefix({ APP_ENVIRONMENT: " Homologacao " }),
     "[HOMOLOGAÇÃO] "
   );
+});
+
+// --- Issue #146: novos templates WhatsApp UTILITY ---
+test("issue #146 (a): flag off mantém template antigo na 1ª mensagem", async () => {
+  const savedFlag = process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+  delete process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+  try {
+    assert.equal(newWhatsAppTemplatesEnabled(), false);
+    await withMetaEnv(async () => {
+      const calls = [];
+      const fetchMock = async (url, options) => {
+        const target = String(url);
+        if (target.includes("/freeBusy")) return freeBusyResponse();
+        if (target.includes("/events")) {
+          return { ok: true, status: 200, async json() { return { id: "evt-a", htmlLink: "https://www.google.com/calendar/event?eid=123" }; } };
+        }
+        if (target.includes("graph.facebook.com")) {
+          calls.push(JSON.parse(options.body));
+          return { ok: true, status: 200, async json() { return {}; } };
+        }
+        throw new Error(`URL inesperada: ${url}`);
+      };
+      await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+        const res = await postBooking(baseUrl, validBookingPayload());
+        assert.equal(res.status, 201);
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0].template.name, "notificacao_profissional");
+      });
+    });
+  } finally {
+    if (savedFlag === undefined) delete process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+    else process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = savedFlag;
+  }
+});
+
+test("issue #146 (b): flag on 1ª mensagem usa novo_agendamento_atelier sem pagamento, com +Remoção e botão url suffix correto", async () => {
+  const savedFlag = process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+  process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = "true";
+  try {
+    assert.equal(newWhatsAppTemplatesEnabled(), true);
+    await withMetaEnv(async () => {
+      const whatsappCalls = [];
+      let createdEvent = null;
+      const fetchMock = async (url, options) => {
+        const target = String(url);
+        if (target.includes("/freeBusy")) return freeBusyResponse();
+        if (target.includes("/events")) {
+          createdEvent = JSON.parse(options.body);
+          return {
+            ok: true, status: 200,
+            async json() {
+              return {
+                id: "evt-b",
+                htmlLink: "https://www.google.com/calendar/event?eid=abc123xyz",
+              };
+            },
+          };
+        }
+        if (target.includes("graph.facebook.com")) {
+          whatsappCalls.push(JSON.parse(options.body));
+          return { ok: true, status: 200, async json() { return {}; } };
+        }
+        throw new Error(`URL inesperada: ${url}`);
+      };
+
+      await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+        const res = await postBooking(baseUrl, validBookingPayload({
+          procId: "volume-brasileiro",
+          intakeRemoval: "yes",
+          intakeNotes: "Apenas alinhamento",
+          paymentIntent: "mercadopago_pix_advance",
+        }));
+        assert.equal(res.status, 201);
+        assert.equal(whatsappCalls.length, 1);
+        const call = whatsappCalls[0];
+        assert.equal(call.template.name, "novo_agendamento_atelier");
+        assert.equal(call.template.components.length, 2);
+        const bodyParams = call.template.components[0].parameters.map((p) => p.text);
+        assert.equal(bodyParams[0], "Maria Silva");
+        assert.equal(bodyParams[1], "Volume Brasileiro + Remoção");
+        assert.equal(bodyParams[2], "11/12/2026");
+        assert.equal(bodyParams[3], "10:30");
+        assert.equal(bodyParams[4], "Apenas alinhamento");
+        assert.doesNotMatch(bodyParams[4], /pagamento|Pix|desconto|salão/i);
+        assert.equal(bodyParams[5], "5521999998888");
+        assert.equal(
+          bodyParams[6],
+          encodeURIComponent("Oi, Maria Silva! Aqui é a Amanda (Atelier Cílios). Posso confirmar seu agendamento?")
+        );
+
+        const button = call.template.components[1];
+        assert.equal(button.type, "button");
+        assert.equal(button.sub_type, "url");
+        assert.equal(button.index, "0");
+        assert.deepEqual(button.parameters, [{ type: "text", text: "event?eid=abc123xyz" }]);
+
+        assert.equal(createdEvent.summary, "Volume Brasileiro + Remoção - Maria Silva");
+      });
+    });
+  } finally {
+    if (savedFlag === undefined) delete process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+    else process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = savedFlag;
+  }
+});
+
+test("issue #146 (c): flag on pago usa pagamento_confirmado_atelier", async () => {
+  const savedFlag = process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+  process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = "true";
+  try {
+    await withMetaEnv(async () => {
+      const { calls, fetchImpl } = paidFollowUpFetchMock({
+        description: "Procedimento: Volume Brasileiro + Remoção\n"
+          + "Cliente: Maria Silva\n"
+          + '<a href="https://wa.me/5521999998888?text=teste">Chamar cliente no WhatsApp</a>\n'
+          + "Valor: R$ 130,00\n",
+      });
+      const options = pixServerOptions({ fetchImpl, paidFollowUpFn: undefined });
+      await withServer(options, async (baseUrl) => {
+        await postPixOrder(baseUrl);
+        const paid = await fetch(`${baseUrl}/mercadopago/pix/orders/${PIX_ORDER_ID}`);
+        assert.equal((await paid.json()).order.status, "PAID");
+
+        assert.equal(calls.whatsapp.length, 1);
+        const call = calls.whatsapp[0];
+        assert.equal(call.type, "template");
+        assert.equal(call.template.name, "pagamento_confirmado_atelier");
+        const params = call.template.components[0].parameters.map((p) => p.text);
+        assert.equal(params[0], "Maria Silva");
+        assert.equal(params[1], "Volume Brasileiro + Remoção");
+        assert.equal(params[2], "11/12/2026");
+        assert.equal(params[3], "10:00");
+        assert.equal(params[4], "Pix");
+        assert.equal(params[5], "R$ 123,50");
+        assert.equal(params[6], "5521999998888");
+        assert.equal(
+          params[7],
+          encodeURIComponent(
+            "Oi, Maria Silva! Seu pagamento foi confirmado e seu horário no Atelier Cílios está reservado 💖✨ Nos vemos em 11/12/2026 às 10:00!"
+          )
+        );
+      });
+    });
+  } finally {
+    if (savedFlag === undefined) delete process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+    else process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = savedFlag;
+  }
+});
+
+test("issue #146 (d): flag on pendente após 30min envia uma única vez (idempotente) e não envia se PAID", async () => {
+  const savedFlag = process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+  process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = "true";
+  try {
+    await withMetaEnv(async () => {
+      const pixStore = createMemoryPixStore();
+      const createdAt = new Date(FIXED_NOW - 40 * 60_000).toISOString();
+      const expiresAt = new Date(FIXED_NOW + 10 * 60_000).toISOString();
+      await pixStore.create({
+        referenceId: "mp90-pendente",
+        bookingEventId: "evento-pendente-30",
+        procId: "volume-brasileiro",
+        orderId: PIX_ORDER_ID,
+        status: "WAITING",
+        amountCents: 12350,
+        originalAmountCents: 13000,
+        paymentState: "awaiting_payment",
+        expiresAt,
+        createdAt,
+        updatedAt: createdAt,
+      });
+
+      const eventObj = {
+        id: "evento-pendente-30",
+        summary: "Volume Brasileiro - Maria Silva",
+        description: "Procedimento: Volume Brasileiro\nCliente: Maria Silva\nWhatsApp: 21999998888\nValor: R$ 130,00",
+        start: { dateTime: "2026-12-11T13:00:00.000Z", timeZone: "America/Sao_Paulo" },
+        end: { dateTime: "2026-12-11T15:00:00.000Z", timeZone: "America/Sao_Paulo" },
+      };
+
+      const whatsappCalls = [];
+      const calendarPatches = [];
+      const fetchMock = async (url, options = {}) => {
+        const target = String(url);
+        if (target.includes("graph.facebook.com")) {
+          whatsappCalls.push(JSON.parse(options.body));
+          return { ok: true, status: 200, async json() { return {}; } };
+        }
+        if (target.includes("/events/")) {
+          if ((options.method || "GET") === "PATCH") {
+            calendarPatches.push(JSON.parse(options.body));
+            return { ok: true, status: 200, async json() { return eventObj; } };
+          }
+          return { ok: true, status: 200, async json() { return eventObj; } };
+        }
+        throw new Error(`URL inesperada: ${url}`);
+      };
+
+      const options = pixServerOptions({
+        reconcileEnv: { PAYMENT_RECONCILE_SECRET: RECONCILE_SECRET },
+        pixStore,
+        fetchImpl: fetchMock,
+        paidFollowUpFn: async () => {},
+        mercadopagoPixGetFn: async (orderId) => pixRawOrder("mp90-pendente", "WAITING", orderId),
+      });
+
+      await withServer(options, async (baseUrl) => {
+        const first = await postReconcile(baseUrl, RECONCILE_SECRET);
+        assert.equal(first.status, 200);
+        assert.equal(first.body.reconcile.mercadoPagoPix.unpaidFollowUpSent, 1);
+        assert.equal(whatsappCalls.length, 1);
+        assert.equal(whatsappCalls[0].template.name, "pagamento_pendente_atelier");
+        const params = whatsappCalls[0].template.components[0].parameters.map((p) => p.text);
+        assert.equal(params[0], "Maria Silva");
+        assert.equal(params[1], "Volume Brasileiro");
+        assert.equal(params[2], "11/12/2026");
+        assert.equal(params[3], "10:00");
+        assert.equal(params[4], "5521999998888");
+        assert.equal(
+          params[5],
+          encodeURIComponent(
+            "Oi, Maria Silva! Seu horário de 11/12/2026 às 10:00 no Atelier Cílios continua reservado normalmente ✨ Caso prefira pagar antecipado no Pix, você garante 5% de desconto. Se quiser, me avisa que eu te envio o código 😊"
+          )
+        );
+
+        // Segunda reconciliação não envia de novo (idempotente)
+        const second = await postReconcile(baseUrl, RECONCILE_SECRET);
+        assert.equal(second.body.reconcile.mercadoPagoPix.unpaidFollowUpSent, 0);
+        assert.equal(whatsappCalls.length, 1);
+      });
+    });
+  } finally {
+    if (savedFlag === undefined) delete process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+    else process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = savedFlag;
+  }
+});
+
+test("issue #146 (e): description nova sem slug/sem frase final/com link HTML, e link muda ao pagar", async () => {
+  const savedFlag = process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+  process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = "true";
+  try {
+    await withMetaEnv(async () => {
+      let createdDesc = "";
+      const { calls, fetchImpl } = paidFollowUpFetchMock();
+      const customFetch = async (url, opts) => {
+        const target = String(url);
+        if (target.includes("/freeBusy")) return freeBusyResponse();
+        if (target.includes("/events") && (opts.method || "GET") === "POST") {
+          createdDesc = JSON.parse(opts.body).description;
+          return {
+            ok: true, status: 200,
+            async json() { return { id: "evt-desc-146", htmlLink: "https://www.google.com/calendar/event?eid=999" }; },
+          };
+        }
+        return fetchImpl(url, opts);
+      };
+
+      await withServer({ fetchImpl: customFetch }, async (baseUrl) => {
+        const res = await postBooking(baseUrl, validBookingPayload({
+          procId: "volume-brasileiro",
+          intakeRemoval: "yes",
+        }));
+        assert.equal(res.status, 201);
+        assert.match(createdDesc, /Procedimento: Volume Brasileiro \+ Remoção$/m);
+        assert.doesNotMatch(createdDesc, /\(volume-brasileiro\)/);
+        assert.doesNotMatch(createdDesc, /Uso: preparo do atendimento/);
+        assert.match(createdDesc, /<a href="https:\/\/wa\.me\/5521999998888\?text=.*?">Chamar cliente no WhatsApp<\/a>/);
+      });
+    });
+  } finally {
+    if (savedFlag === undefined) delete process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+    else process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = savedFlag;
+  }
+});
+
+test("issue #146 (f): webhook loga statuses failed sanitizado", async () => {
+  const loggedErrors = [];
+  const { createWhatsAppWebhookProcessor } = require("./whatsapp-webhook");
+  const processor = createWhatsAppWebhookProcessor({
+    env: WHATSAPP_WEBHOOK_ENV,
+    logger: {
+      log() {},
+      error(...args) { loggedErrors.push(args.join(" ")); },
+    },
+  });
+
+  const payload = {
+    object: "whatsapp_business_account",
+    entry: [{
+      id: "12345",
+      changes: [{
+        field: "messages",
+        value: {
+          messaging_product: "whatsapp",
+          statuses: [{
+            id: "wamid.HBgLMTE...",
+            status: "failed",
+            recipient_id: "5521999998888",
+            errors: [{ code: 131047, title: "Re-engagement message" }],
+          }],
+        },
+      }],
+    }],
+  };
+
+  await processor.processPayload(payload);
+  assert.equal(loggedErrors.length, 1);
+  assert.match(loggedErrors[0], /131047/);
+  assert.match(loggedErrors[0], /Re-engagement message/);
+  assert.doesNotMatch(loggedErrors[0], /5521999998888/);
+  assert.doesNotMatch(loggedErrors[0], /wamid\.HBgLMTE/);
 });
