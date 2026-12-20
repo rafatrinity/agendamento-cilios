@@ -370,8 +370,9 @@
   <!-- Modal de Agendamento — IDs e fluxos existentes preservados -->
   <div id="bookingModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
-      <div class="modal-header">
-        <div>
+      <div class="modal-header booking-modal-header">
+        <button id="reviewBackBtn" class="btn-link booking-review-back hidden" type="button" aria-label="Voltar para editar agendamento">←</button>
+        <div class="booking-modal-heading">
           <span class="modal-kicker">Agendar procedimento</span>
           <h3 id="modalTitle">Procedimento</h3>
         </div>
@@ -381,7 +382,7 @@
       </div>
 
       <div class="modal-body">
-        <div class="selected-summary">
+        <div id="selectedBookingSummary" class="selected-summary">
           <picture><source id="modalThumbWebp" type="image/webp" srcset="" /><img id="modalThumb" src="" alt="" width="74" height="57" /></picture>
           <div class="selected-info">
             <strong id="modalProcName"></strong>
@@ -391,10 +392,10 @@
         </div>
 
         <ol id="bookingStepProgress" class="booking-step-progress" aria-label="Etapas do agendamento">
-          <li data-booking-step="date" aria-current="step">Horário</li>
-          <li data-booking-step="care">Cuidados</li>
-          <li data-booking-step="contact">Dados</li>
-          <li data-booking-step="review">Pagamento</li>
+          <li data-booking-step="date" data-label="Horário" aria-current="step">Horário</li>
+          <li data-booking-step="care" data-label="Cuidados">Cuidados</li>
+          <li data-booking-step="contact" data-label="Dados">Dados</li>
+          <li data-booking-step="review" data-label="Pagamento">Pagamento</li>
         </ol>
 
         <div id="bookingDateStep" class="step-box">
@@ -544,13 +545,8 @@
 
           <!-- Etapa 4 (#118): Resumo escuro, escolha de pagamento e confirmação -->
           <section id="bookingReviewPanel" class="booking-review-panel hidden" aria-live="polite" aria-labelledby="bookingReviewTitle">
-            <div class="step-title booking-review-heading">
-              <button id="reviewBackBtn" class="btn-link booking-review-back hidden" type="button">← Voltar e editar</button>
-              <span class="step-num">4</span>
-              <div>
-                <strong id="bookingReviewTitle">Resumo e pagamento</strong>
-                <p>Confira os itens e escolha como deseja pagar antes de confirmar.</p>
-              </div>
+            <div class="booking-review-heading">
+              <span id="bookingReviewTitle" class="sr-only">Resumo e pagamento</span>
             </div>
 
             <div id="bookingReviewSummary" class="booking-review-summary booking-dark-summary"></div>
@@ -564,7 +560,7 @@
                     <span class="booking-payment-name">Pix antecipado</span>
                     <span class="payment-discount-badge">−5%</span>
                   </span>
-                  <span class="booking-payment-desc">5% de desconto no Pix antecipado</span>
+                  <span class="booking-payment-desc">QR Code na próxima tela</span>
                 </span>
                 <span id="payMethodPixPrice" class="booking-payment-price"></span>
               </label>
@@ -575,7 +571,7 @@
                   <span class="booking-payment-title-row">
                     <span class="booking-payment-name">Google Pay</span>
                   </span>
-                  <span class="booking-payment-desc">Pagamento rápido, valor cheio</span>
+                  <span class="booking-payment-desc">Pague com a carteira do Google</span>
                 </span>
                 <span id="payMethodGooglePayPrice" class="booking-payment-price"></span>
               </label>
@@ -586,7 +582,7 @@
                   <span class="booking-payment-title-row">
                     <span class="booking-payment-name">Pagar no estúdio</span>
                   </span>
-                  <span class="booking-payment-desc">Valor cheio no atendimento</span>
+                  <span class="booking-payment-desc">Pix, cartão ou dinheiro</span>
                 </span>
                 <span id="payMethodSalonPrice" class="booking-payment-price"></span>
               </label>
@@ -597,7 +593,7 @@
                   <span class="booking-payment-title-row">
                     <span class="booking-payment-name">Cartão</span>
                   </span>
-                  <span class="booking-payment-desc">Crédito ou débito, valor cheio</span>
+                  <span class="booking-payment-desc">Crédito ou débito, sem sair da página</span>
                 </span>
                 <span id="payMethodCardPrice" class="booking-payment-price"></span>
               </label>
@@ -609,19 +605,19 @@
             </div>
           </section>
 
-          <div id="bookingModalActions" class="modal-actions hidden">
-            <div id="bookingFooterTotal" class="booking-footer-total-row hidden" aria-live="polite">
-              <div class="booking-footer-total-copy">
-                <span id="bookingFooterTotalLabel">Total</span>
-                <span id="bookingFooterTotalHint"></span>
-              </div>
-              <strong id="bookingFooterTotalValue"></strong>
-            </div>
-            <div class="booking-footer-buttons">
-              <button id="confirmBookingBtn" class="btn btn-primary" type="submit">Revisar agendamento</button>
-            </div>
+          </form>
+      </div>
+      <div id="bookingModalActions" class="modal-actions hidden">
+        <div id="bookingFooterTotal" class="booking-footer-total-row hidden" aria-live="polite">
+          <div class="booking-footer-total-copy">
+            <span id="bookingFooterTotalLabel">Total</span>
+            <span id="bookingFooterTotalHint"></span>
           </div>
-        </form>
+          <strong id="bookingFooterTotalValue"></strong>
+        </div>
+        <div class="booking-footer-buttons">
+          <button id="confirmBookingBtn" class="btn btn-primary" type="submit" form="bookingForm">Revisar agendamento</button>
+        </div>
       </div>
     </div>
   </div>
