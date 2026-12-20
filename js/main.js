@@ -1939,7 +1939,7 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
     <p class="pix-reserved-banner pay-v1-reserved-banner">✓ Horário reservado para você</p>
     <div class="pay-v1-summary">
       <div class="pay-v1-summary-meta">
-        <span>Crédito ou débito (1x à vista)</span>
+        <span>Cartão de crédito · 1x à vista</span>
         <strong class="card-proc-name"></strong>
       </div>
       <div class="pay-v1-summary-price">
@@ -2100,13 +2100,29 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
         },
         customization: {
           paymentMethods: {
-            types: { included: ["credit_card", "debit_card"] },
+            types: { included: ["credit_card"] },
             maxInstallments: 1,
+          },
+          visual: {
+            style: {
+              theme: "flat",
+              customVariables: {
+                baseColor: "#A66252",
+                textPrimaryColor: "#1A1817",
+                textSecondaryColor: "#6F6764",
+                inputBackgroundColor: "#FFFFFF",
+                formBackgroundColor: "#FFFFFF",
+                outlinePrimaryColor: "#A66252",
+                outlineSecondaryColor: "#E9E5E2",
+                buttonTextColor: "#FFFFFF",
+                borderRadiusLarge: "14px",
+              },
+            },
           },
         },
         callbacks: {
           onReady: () => { setStatus(""); },
-          onSubmit: (formData, additionalData) => new Promise((resolve, reject) => {
+          onSubmit: (formData) => new Promise((resolve, reject) => {
             clearOutcomePanels();
             showPaymentProcessing(section, {
               title: "Processando pagamento",
@@ -2134,7 +2150,7 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
               clientTaxId: formData?.payer?.identification?.number || options.clientTaxId || "",
               cardToken: formData?.token || "",
               paymentMethodId: formData?.payment_method_id || "",
-              paymentType: additionalData?.paymentTypeId || "",
+              paymentType: "credit_card",
               ...(deviceId ? { deviceId } : {}),
             }).then((created) => {
               order = created;

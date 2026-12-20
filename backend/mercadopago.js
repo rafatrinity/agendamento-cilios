@@ -329,7 +329,6 @@ function createMercadoPagoClient(options = {}) {
       amountCents,
       cardToken,
       paymentMethodId,
-      paymentType,
       deviceId,
     }) {
       const amount = amountString(amountCents);
@@ -358,7 +357,7 @@ function createMercadoPagoClient(options = {}) {
             amount,
             payment_method: {
               id: String(paymentMethodId),
-              type: String(paymentType),
+              type: "credit_card",
               token: String(cardToken),
               installments: 1,
             },

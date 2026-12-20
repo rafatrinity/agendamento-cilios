@@ -685,8 +685,10 @@ test("Cartão Mercado Pago: Brick tokeniza no navegador, 1x, sem dado bruto", as
   assert.match(mainSource, /MERCADOPAGO_PUBLIC_KEY/);
   assert.match(mainSource, /sdk\.mercadopago\.com\/js\/v2/);
   assert.match(mainSource, /bricksBuilder\.create\("cardPayment", "cardBrickContainer"/);
-  assert.match(mainSource, /included: \["credit_card", "debit_card"\]/);
+  assert.match(mainSource, /included: \["credit_card"\]/);
   assert.match(mainSource, /maxInstallments: 1/);
+  assert.match(mainSource, /paymentType: "credit_card"/);
+  assert.match(mainSource, /baseColor: "#A66252"/);
   assert.match(mainSource, /cardToken: formData\?\.token/);
   // Device ID do SDK (#143): capturado no submit, sem persistir.
   assert.match(mainSource, /window\.MP_DEVICE_SESSION_ID/);
@@ -694,7 +696,7 @@ test("Cartão Mercado Pago: Brick tokeniza no navegador, 1x, sem dado bruto", as
   assert.doesNotMatch(mainSource, /(localStorage|sessionStorage)\.setItem\([^)]*device/i);
   assert.match(mainSource, /mercadopago_card_advance/);
   // Cartão é preço cheio: desconto de 5% só no Pix.
-  assert.match(indexSource, /id="cardSheetTitle">Pagar antecipado no cartão</);
+  assert.match(indexSource, /id="cardSheetTitle">Pagar com cartão</);
   assert.doesNotMatch(indexSource, /Cartão com 5% de desconto/);
   assert.doesNotMatch(mainSource, /Pagar no cartão com desconto|cartão confirmado com desconto/);
   assert.match(mainSource, /Confirmar com cartão · \$\{formatBRL\(effectivePrice\)\}/);

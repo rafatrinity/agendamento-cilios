@@ -2097,7 +2097,7 @@ function createAppServer(options = {}) {
       }
       if (!/^[A-Za-z0-9_-]{8,128}$/.test(cardToken)
         || !/^[a-z0-9_]{2,32}$/.test(paymentMethodId)
-        || !["credit_card", "debit_card"].includes(paymentType)) {
+        || paymentType !== "credit_card") {
         return sendJson(req, res, 400, { ok: false, error: "Dados do cartão incompletos. Confira e tente de novo." });
       }
       const inFlightKey = mercadoPagoCardReferenceId(bookingEventId, 0);
@@ -2184,7 +2184,7 @@ function createAppServer(options = {}) {
           amountCents,
           cardToken,
           paymentMethodId,
-          paymentType,
+          paymentType: "credit_card",
           deviceId,
         });
         const sanitized = sanitizeMercadoPagoCardOrder(created);
@@ -2217,7 +2217,7 @@ function createAppServer(options = {}) {
           discountPercent: 0,
           paymentState: fullPricePaymentState(sanitized.status || "WAITING"),
           brand: sanitized.brand || paymentMethodId,
-          paymentType: sanitized.paymentType || paymentType,
+          paymentType: "credit_card",
           lastFourDigits: sanitized.lastFourDigits || "",
           attempt,
           expiresAt,

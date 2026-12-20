@@ -3528,6 +3528,22 @@ async function postCardOrder(baseUrl, payload = CARD_PAYLOAD) {
   return { status: res.status, body: await res.json() };
 }
 
+test("Cartão MP #148: rejeita débito no backend sem chamar Mercado Pago", async () => {
+  let calls = 0;
+  const options = cardServerOptions({
+    mercadopagoCardCreateFn: async () => { calls += 1; },
+  });
+  await withServer(options, async (baseUrl) => {
+    const { status, body } = await postCardOrder(baseUrl, {
+      ...CARD_PAYLOAD,
+      paymentType: "debit_card",
+    });
+    assert.equal(status, 400);
+    assert.equal(body.ok, false);
+    assert.equal(calls, 0);
+  });
+});
+
 test("Cartão MP: flag desligada responde 403 e não cobra", async () => {
   let calls = 0;
   const options = cardServerOptions({
