@@ -118,13 +118,13 @@ test("HTML e CSS do catálogo V1: sem filtros antigos, abas acessíveis, barra f
 test("catálogo V1: card selecionável abre detalhes pelo CTA e preserva lista de espera", async () => {
   const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
 
-  assert.ok(mainJs.includes('role="${isAvailable ? "button" : "group"}"'));
+  assert.ok(mainJs.includes('role="button"'));
   assert.ok(mainJs.includes('aria-pressed="${String(isSelected)}"'));
   assert.doesNotMatch(mainJs, /details-trigger|select-trigger/);
   assert.ok(mainJs.includes('document.querySelector(`[data-proc-card="${CSS.escape(focusProcId)}"]`)?.focus();'));
   assert.ok(mainJs.includes('if (selected) openDetailsModal(selected.id);'));
   assert.ok(mainJs.includes('openBookingModal(event.currentTarget.dataset.procId);'));
-  assert.ok(mainJs.includes('openWaitlistSheet(waitlistButton.dataset.procId);'));
+  assert.ok(mainJs.includes("openWaitlistSheet(proc.id);"));
 });
 
 
@@ -169,4 +169,19 @@ test("issue #170: catálogo compacto usa miniaturas 3:4, duração no cabeçalho
   assert.ok(mainJs.includes('<div class="catalog-v1-meta-row">'));
   assert.ok(mainJs.includes('<strong class="catalog-v1-price">${formatBRL(proc.price)}</strong> <s class="catalog-v1-price-original"'));
   assert.ok(mainJs.includes('<span class="catalog-v1-discount">-${pct}%</span>'));
+});
+
+
+test("issue #175: badge curta, cards inteiros ativáveis e gesto de fechamento dos sheets", async () => {
+  const [mainJs, catalogCss] = await Promise.all([
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../css/catalog-v1.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(mainJs, /Indisponível<\/span>/);
+  assert.doesNotMatch(mainJs, /catalog-v1-waitlist-btn|waitlist-trigger/);
+  assert.match(mainJs, /role="button"/);
+  assert.match(mainJs, /openDetailsModal\(proc\.id\)/);
+  assert.match(mainJs, /bindBottomSheetSwipe\([\s\S]*?closeWaitlistSheet/);
+  assert.match(mainJs, /sheet\.style\.transform = "translate3d\(0, " \+ deltaY \+ "px, 0\)"/);
+  assert.match(catalogCss, /#waitlistSheetModal \{[\s\S]*?position: fixed;[\s\S]*?padding: 0;/);
 });
