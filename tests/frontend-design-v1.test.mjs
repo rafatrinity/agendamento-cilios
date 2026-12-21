@@ -208,3 +208,23 @@ test("issue #150: revisão/pagamento ocupa o modal sem cards aninhados ou rodap�
   );
   assert.doesNotMatch(reviewFunction, /Sensibilidade\/alergia|booking\.intake\.notes|CONFIG\.STUDIO_ADDRESS/);
 });
+
+
+test("issue #150 follow-up: progresso contextual, CTA de dados e título acessível", async () => {
+  const [bookingCss, mainJs, homolog, index] = await Promise.all([
+    readFile(new URL("../css/booking-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../homologacao.html", import.meta.url), "utf8"),
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(bookingCss, /#bookingModal #bookingModalActions:not\(\.is-review\) #confirmBookingBtn\s*\{[^}]*width:\s*100%/s);
+  assert.match(mainJs, /const label = activeStep === "review"[\s\S]*?item\.textContent = idx === activeIdx/);
+  assert.match(bookingCss, /\.sr-only\s*\{[\s\S]*?clip:\s*rect\(0,\s*0,\s*0,\s*0\)/);
+  assert.match(bookingCss, /#bookingModal \.booking-review-heading\s*\{\s*display:\s*block/);
+  assert.doesNotMatch(mainJs, /bookingReviewTotalValue/);
+
+  for (const html of [homolog, index]) {
+    assert.match(html, /id="bookingReviewTitle" class="sr-only"/);
+  }
+});
