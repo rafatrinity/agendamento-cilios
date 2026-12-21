@@ -645,9 +645,8 @@ test("issue #179: novo template preserva procId na descrição do Calendar", asy
       const res = await postBooking(baseUrl, validBookingPayload());
       assert.equal(res.status, 201);
     });
-    assert.match(
-      eventDescription,
-      /^Procedimento: Volume Brasileiro \\(volume-brasileiro\\)\nCliente: Maria Silva/m
+    assert.ok(
+      eventDescription.includes("Procedimento: Volume Brasileiro (volume-brasileiro)\nCliente: Maria Silva")
     );
   } finally {
     if (previousFlag === undefined) delete process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
