@@ -284,10 +284,6 @@ body:has(.catalog-bottom-bar.hidden) .catalog-v1 {
   font-weight: 600;
 }
 
-.catalog-v1-actions .catalog-v1-select-btn {
-  flex: 1 1 auto;
-}
-
 /* Barra inferior fixa: fica abaixo dos modais (z-index 60) e da consultoria (z-index 80). */
 .catalog-bottom-bar {
   z-index: 45;
