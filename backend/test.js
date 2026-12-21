@@ -620,6 +620,41 @@ test("falha ao criar evento não é apresentada como reserva confirmada", async 
   });
 });
 
+test("issue #179: novo template preserva procId na descrição do Calendar", async () => {
+  const previousFlag = process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+  process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = "true";
+  let eventDescription = "";
+  const fetchMock = async (url, options = {}) => {
+    const target = String(url);
+    if (target.includes("/freeBusy")) return freeBusyResponse();
+    if (target.includes("/events") && options.method === "POST") {
+      eventDescription = JSON.parse(options.body).description;
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return { id: "evt-template-proc-id", htmlLink: "https://example.com/event" };
+        },
+      };
+    }
+    throw new Error(`URL inesperada: ${url}`);
+  };
+
+  try {
+    await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+      const res = await postBooking(baseUrl, validBookingPayload());
+      assert.equal(res.status, 201);
+    });
+    assert.match(
+      eventDescription,
+      /^Procedimento: Volume Brasileiro \\(volume-brasileiro\\)\\nCliente: Maria Silva/m
+    );
+  } finally {
+    if (previousFlag === undefined) delete process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+    else process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = previousFlag;
+  }
+});
+
 test("notificação vai só à profissional com os 7 parâmetros do template", async () => {
   const envKeys = [
     "META_ACCESS_TOKEN", "META_PHONE_NUMBER_ID",
