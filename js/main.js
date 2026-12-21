@@ -267,13 +267,13 @@ function renderCatalog({ focusProcId = null } = {}) {
     const isRecommended = isAvailable && recommendedProcedureId === proc.id;
 
     return `
-      <article class="catalog-v1-card ${isSelected ? "is-selected" : ""} ${isAvailable ? "" : "is-unavailable"}" data-proc-card="${escapeHtml(proc.id)}" data-available="${String(isAvailable)}" tabindex="0" role="${isAvailable ? "button" : "group"}" ${isAvailable ? `aria-pressed="${String(isSelected)}"` : ""} aria-label="${escapeHtml(proc.name)}${isAvailable ? (isSelected ? ", selecionado" : ", selecionar procedimento") : ", indisponível no momento"}">
+      <article class="catalog-v1-card ${isSelected ? "is-selected" : ""} ${isAvailable ? "" : "is-unavailable"}" data-proc-card="${escapeHtml(proc.id)}" data-available="${String(isAvailable)}" tabindex="0" role="button" ${isAvailable ? `aria-pressed="${String(isSelected)}"` : ""} aria-label="${escapeHtml(proc.name)}${isAvailable ? (isSelected ? ", selecionado" : ", selecionar procedimento") : ", indisponível no momento"}">
         ${catalogMediaHtml(proc)}
         <div class="catalog-v1-content">
           <div class="catalog-v1-badges">
             ${isAvailable
               ? `<span class="catalog-v1-badge">${escapeHtml(proc.badge)}</span>`
-              : `<span class="catalog-v1-badge catalog-v1-badge--unavailable">Indisponível no momento</span>`}
+              : `<span class="catalog-v1-badge catalog-v1-badge--unavailable">Indisponível</span>`}
             ${isRecommended ? `<span class="catalog-v1-badge catalog-v1-badge--recommended">✦ Ideal para você</span>` : ""}
             <span class="catalog-v1-duration"><span aria-hidden="true">◷</span> ${escapeHtml(proc.durationLabel)}</span>
           </div>
@@ -284,11 +284,7 @@ function renderCatalog({ focusProcId = null } = {}) {
           <div class="catalog-v1-meta-row">
             ${isAvailable ? priceHtml(proc) : `<strong class="catalog-v1-price">${formatBRL(proc.price)}</strong>`}
           </div>
-          ${isAvailable ? "" : `
-            <div class="catalog-v1-actions">
-              <button class="btn catalog-v1-waitlist-btn waitlist-trigger" type="button" data-proc-id="${escapeHtml(proc.id)}">Me avisar</button>
-            </div>
-          `}
+
         </div>
       </article>
     `;
@@ -3395,15 +3391,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     catalogSelectedId = proc.id;
     renderCatalog({ focusProcId: proc.id });
+    openDetailsModal(proc.id);
   };
 
   document.getElementById("procedureGrid").addEventListener("click", (event) => {
-    const waitlistButton = event.target.closest(".waitlist-trigger");
-    if (waitlistButton) {
-      openWaitlistSheet(waitlistButton.dataset.procId);
-      return;
-    }
-
     const card = event.target.closest("[data-proc-card]");
     if (card) handleCatalogCardActivate(card);
   });
