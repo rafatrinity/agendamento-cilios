@@ -94,11 +94,14 @@ export function initTestimonialsCarousel(root = document.querySelector("[data-te
   const next = root.querySelector("[data-testimonial-next]");
   const toggle = root.querySelector("[data-testimonial-toggle]");
   const status = root.querySelector("[data-testimonial-status]");
-  if (!viewport || !track || !previous || !next || !toggle || !status) return;
+  const announcer = root.querySelector("[data-testimonial-announcer]");
+  const controls = root.querySelector("[data-testimonial-controls]");
+  if (!viewport || !track || !previous || !next || !toggle || !status || !controls) return;
 
   const slides = renderTestimonials(track);
   if (slides.length < 2) return;
   root.dataset.initialized = "true";
+  controls.hidden = false;
 
   let activeIndex = 0;
   let pointerDown = false;
@@ -111,6 +114,9 @@ export function initTestimonialsCarousel(root = document.querySelector("[data-te
 
   const updateStatus = () => {
     status.textContent = `${activeIndex + 1} / ${slides.length}`;
+  };
+  const announceManualNavigation = () => {
+    if (announcer) announcer.textContent = `Avaliação ${activeIndex + 1} de ${slides.length}`;
   };
   const updateToggle = () => {
     toggle.setAttribute("aria-pressed", String(autoplayEnabled));
@@ -127,6 +133,7 @@ export function initTestimonialsCarousel(root = document.querySelector("[data-te
       behavior: reducedMotion?.matches || wrapsAround ? "auto" : "smooth"
     });
     updateStatus();
+    if (userInitiated) announceManualNavigation();
   };
 
   const syncFromScroll = () => {
