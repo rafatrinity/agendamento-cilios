@@ -627,7 +627,7 @@ function closeActiveModal(expectedModalId = null) {
   if (!activeModalId || (expectedModalId && activeModalId !== expectedModalId)) return;
   document.getElementById(activeModalId)?.classList.add("hidden");
   activeModalId = null;
-  const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal", "pixSheetModal", "cardSheetModal", "googlePaySheetModal", "studioSuccessSheetModal", "paidSuccessModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
+  const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal", "pixSheetModal", "cardSheetModal", "googlePaySheetModal", "paidSuccessModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
   if (!anotherModalIsOpen) document.getElementById("consultFloatingWidget")?.classList.remove("is-modal-open");
   const target = modalReturnFocus;
   modalReturnFocus = null;
@@ -933,7 +933,6 @@ function goHomeFromSheet(sheetId) {
   if (sheetId === "pixSheetModal") closePixSheet();
   else if (sheetId === "cardSheetModal") closeCardSheet();
   else if (sheetId === "googlePaySheetModal") closeGooglePaySheet();
-  else if (sheetId === "studioSuccessSheetModal") closeStudioSuccessSheet();
   else closeActiveModal();
   const homeEl = document.getElementById("inicio");
   if (homeEl?.scrollIntoView) homeEl.scrollIntoView({ behavior: "smooth" });
@@ -1223,10 +1222,17 @@ function openPaidSuccessScreen(booking, {
   if (!modal || !content || !booking) return;
 
   const firstName = String(booking.clientName || "").trim().split(/\s+/)[0] || "";
-  const methodLabel = method === "pix" ? "Pix" : method === "card" ? "cartão" : "Google Pay";
+  const isStudio = method === "studio";
+  const fullPrice = amountFormatted || formatBRL(booking.proc?.price || 0);
+  const methodLabel = method === "pix" ? "Pix" : method === "card" ? "cartão" : method === "google_pay" ? "Google Pay" : "pagamento no estúdio";
+  const screen = modal.querySelector(".v1-paid-success-screen");
+  screen?.classList.toggle("v1-paid-success-screen--studio", isStudio);
+  const subtitle = isStudio
+    ? `Você paga no estúdio no dia do procedimento: ${fullPrice} (Pix, cartão ou dinheiro).`
+    : "Pagamento confirmado com sucesso.";
   content.innerHTML = `
     <h1 id="paidSuccessTitle" class="v1-paid-success-title">Horário reservado!</h1>
-    <p class="v1-paid-success-subtitle">Pagamento confirmado com sucesso.</p>
+    <p class="v1-paid-success-subtitle"></p>
     <p class="v1-paid-success-greeting"></p>
     <section class="v1-paid-success-summary" aria-label="Resumo do agendamento">
       <strong class="v1-paid-success-procedure"></strong>
@@ -1243,10 +1249,13 @@ function openPaidSuccessScreen(booking, {
       <a class="pay-v1-btn pay-v1-btn--secondary v1-paid-success-whatsapp" target="_blank" rel="noopener noreferrer"><svg class="v1-paid-success-whatsapp-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20.1 3.9A11.8 11.8 0 0 0 1.5 18.1L0 24l6-1.6A11.9 11.9 0 0 0 24 12a11.8 11.8 0 0 0-3.9-8.1ZM12 21.8a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.5.9.9-3.4-.2-.4A9.8 9.8 0 1 1 12 21.8Zm5.4-7.3c-.3-.2-1.7-.9-2-.9s-.5-.2-.7.2-.8.9-1 1.1-.4.2-.7.1a8 8 0 0 1-2.4-1.5 9 9 0 0 1-1.7-2.1c-.2-.3 0-.5.1-.7l.5-.6.3-.5c.1-.2 0-.4 0-.6l-.9-2.1c-.2-.5-.5-.4-.7-.4h-.6c-.2 0-.6.1-.9.4s-1.2 1.2-1.2 2.9 1.2 3.3 1.4 3.5a11 11 0 0 0 4.3 3.8c.6.3 1.1.5 1.5.6.6.2 1.2.2 1.7.1.5-.1 1.7-.7 1.9-1.4s.2-1.3.2-1.4-.2-.3-.5-.5Z"/></svg><span>Falar com a Amanda</span></a>
       <button class="pay-v1-btn pay-v1-btn--ghost v1-paid-success-home" type="button">Voltar ao início</button>
     </div>`;
+  content.querySelector(".v1-paid-success-subtitle").textContent = subtitle;
   content.querySelector(".v1-paid-success-greeting").textContent = firstName ? `Te esperamos, ${firstName}.` : "Te esperamos em breve.";
   content.querySelector(".v1-paid-success-procedure").textContent = booking.proc?.name || "Seu procedimento";
   content.querySelector(".v1-paid-success-date").textContent = `${booking.dayLabel || booking.dateIso || "Data a confirmar"} · ${formatPaidSuccessTimeRange(booking)}`;
-  content.querySelector(".v1-paid-success-amount").textContent = amountFormatted ? `${amountFormatted} · ${methodLabel}` : `Pagamento via ${methodLabel}`;
+  content.querySelector(".v1-paid-success-amount").textContent = isStudio
+    ? `${fullPrice} · valor integral a pagar no dia`
+    : amountFormatted ? `${amountFormatted} · ${methodLabel}` : `Pagamento via ${methodLabel}`;
   const calendar = content.querySelector(".v1-paid-success-calendar");
   if (gcalUrl) calendar.href = gcalUrl;
   else { calendar.removeAttribute("href"); calendar.setAttribute("aria-disabled", "true"); }
@@ -1265,25 +1274,14 @@ function openPaidSuccessScreen(booking, {
   showModal("paidSuccessModal");
 }
 
-function openStudioSuccessSheet(booking) {
-  const content = document.getElementById("studioSuccessSheetContent");
-  if (!content) return;
-  content.innerHTML = "";
-  const fullPrice = formatBRL(booking.proc.price);
-  showPaymentSuccess(content, {
-    title: "Agendamento confirmado",
-    amountFormatted: fullPrice,
-    procName: booking.proc.name,
-    note: `Valor cheio a pagar no dia (${fullPrice}). Seu horário está reservado e nada é cancelado automaticamente.`,
-    variant: "studio",
-    studioMethods: true,
-    sheetId: "studioSuccessSheetModal",
+function openStudioSuccessScreen(booking, closeSheetId = null) {
+  if (!booking?.proc) return;
+  openPaidSuccessScreen(booking, {
+    gcalUrl: buildGoogleCalendarLink(booking),
+    amountFormatted: formatBRL(booking.proc.price),
+    method: "studio",
+    closeSheetId,
   });
-  showModal("studioSuccessSheetModal");
-}
-
-function closeStudioSuccessSheet() {
-  closeActiveModal("studioSuccessSheetModal");
 }
 
 // Validação local é só UX (evita chamada desnecessária); o backend
@@ -1552,7 +1550,7 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
   };
 
   const confirmStudioAfterPix = async () => {
-    if (!order) return openStudioSuccessSheet(booking);
+    if (!order) return openStudioSuccessScreen(booking, "pixSheetModal");
     if (!order.orderId) {
       setStatus("Não foi possível confirmar o Pix anterior. Não pague novamente; fale com a Amanda.", true);
       return;
@@ -1569,7 +1567,7 @@ function setupPixPaymentSection(card, booking, apiResult, restoredOrder = null, 
         setStatus("Ainda não foi possível confirmar o Pix anterior. Não pague novamente; fale com a Amanda.", true);
         return;
       }
-      openStudioSuccessSheet(booking);
+      openStudioSuccessScreen(booking, "pixSheetModal");
     } catch {
       setStatus("Não foi possível confirmar o Pix anterior. Não pague novamente; fale com a Amanda.", true);
     }
@@ -2035,7 +2033,7 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
         void renderBrick();
       },
       onUsePix: () => openPixSheet(booking, apiResult, null, { ...options, autoGenerate: false }),
-      onPayAtStudio: () => openStudioSuccessSheet(booking),
+      onPayAtStudio: () => openStudioSuccessScreen(booking, "cardSheetModal"),
     });
   };
 
@@ -2514,7 +2512,7 @@ function setupGooglePayPaymentSection(content, booking, apiResult, options = {},
         void renderGooglePay();
       },
       onUsePix: () => openPixSheet(booking, apiResult, null, { ...options, autoGenerate: false }),
-      onPayAtStudio: () => openStudioSuccessSheet(booking),
+      onPayAtStudio: () => openStudioSuccessScreen(booking, "googlePaySheetModal"),
     });
   };
 
@@ -3247,7 +3245,7 @@ async function handleBookingSubmit(event, intent = "salon") {
       clientTaxId: pixCredentials?.clientTaxId || "",
     });
   } else {
-    openStudioSuccessSheet(booking);
+    openStudioSuccessScreen(booking);
   }
 
 }
@@ -3633,10 +3631,6 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("googlePaySheetModal")?.addEventListener("click", (event) => {
     if (event.target.id === "googlePaySheetModal") closeGooglePaySheet();
   });
-  document.getElementById("closeStudioSuccessSheetBtn")?.addEventListener("click", closeStudioSuccessSheet);
-  document.getElementById("studioSuccessSheetModal")?.addEventListener("click", (event) => {
-    if (event.target.id === "studioSuccessSheetModal") closeStudioSuccessSheet();
-  });
   document.getElementById("closeCardSheetBtn")?.addEventListener("click", closeCardSheet);
   document.getElementById("cardSheetModal")?.addEventListener("click", (event) => {
     if (event.target.id === "cardSheetModal") closeCardSheet();
@@ -3660,7 +3654,6 @@ document.addEventListener("DOMContentLoaded", () => {
       if (activeModalId === "pixSheetModal") closePixSheet();
       else if (activeModalId === "cardSheetModal") closeCardSheet();
       else if (activeModalId === "googlePaySheetModal") closeGooglePaySheet();
-      else if (activeModalId === "studioSuccessSheetModal") closeStudioSuccessSheet();
       else if (activeModalId === "paidSuccessModal") closeActiveModal("paidSuccessModal");
       else closeActiveModal();
       return;

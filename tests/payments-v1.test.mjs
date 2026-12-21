@@ -22,12 +22,8 @@ test("index.html carrega css/payments-v1.css e preserva IDs dos sheets", () => {
     "googlePaySheetTitle",
     "googlePaySheetContent",
     "closeGooglePaySheetBtn",
-    "studioSuccessSheetModal",
-    "studioSuccessSheetTitle",
     "paidSuccessModal",
     "paidSuccessContent",
-    "studioSuccessSheetContent",
-    "closeStudioSuccessSheetBtn",
   ]) {
     assert.ok(html.includes(`id="${id}"`), `ID ausente: ${id}`);
   }
@@ -103,9 +99,11 @@ test("Todos os desfechos existem com saídas claras, sem Meus agendamentos e sem
   assert.match(js, /Falar com a Amanda/);
   assert.match(js, /Voltar ao início/);
 
-  assert.match(js, /function openStudioSuccessSheet\(/);
-  assert.match(js, /Pagamento no dia: Pix, cartão ou dinheiro/);
-  assert.match(js, /pay-v1-success--studio/);
+  assert.match(js, /function openStudioSuccessScreen\(/);
+  assert.match(js, /method: "studio"/);
+  assert.match(js, /Você paga no estúdio no dia do procedimento/);
+  assert.match(js, /Pix, cartão ou dinheiro/);
+  assert.match(js, /v1-paid-success-screen--studio/);
 
   const successBlock = js.match(/function showPaymentSuccess[\s\S]*?\n\}/);
   assert.ok(successBlock, "showPaymentSuccess não encontrado");
@@ -125,7 +123,8 @@ test("css/payments-v1.css implementa padding dinâmico, backwards, foco 3px, alv
 
 test("Escape e closeActiveModal reconhecem todos os sheets e a tela final paga", () => {
   assert.ok(js.includes('else if (activeModalId === "paidSuccessModal") closeActiveModal("paidSuccessModal");'));
-  assert.match(js, /"googlePaySheetModal",\s*"studioSuccessSheetModal",\s*"paidSuccessModal"/);
+  assert.match(js, /"googlePaySheetModal",\s*"paidSuccessModal"/);
+  assert.doesNotMatch(js, /studioSuccessSheetModal|openStudioSuccessSheet/);
 });
 
 test("Sheet Pix pede e-mail, não CPF", () => {
@@ -154,6 +153,10 @@ test("tela final paga dedicada preserva os estados pendentes e oferece agenda/Wh
   assert.doesNotMatch(js, /♧|⌖/);
   assert.match(css, /\.v1-paid-success-actions \.v1-paid-success-calendar:hover/);
   assert.match(css, /\.v1-paid-success-actions \.v1-paid-success-calendar:active/);
+  assert.match(css, /\.v1-paid-success-screen--studio \.v1-success-halo/);
+  assert.match(css, /linear-gradient\(145deg,#D9A13B 0%,#C9973F 100%\)/);
+  assert.match(css, /@keyframes v1StudioSuccessHaloPulse/);
+  assert.match(css, /@keyframes v1StudioSuccessCircleShimmer/);
   assert.match(css, /\.v1-paid-success-whatsapp \{ color: #231F1E; \}/);
   assert.match(css, /\.v1-paid-success-whatsapp-icon \{[^}]*color: #287A50;/);
   assert.doesNotMatch(js.match(/function openPaidSuccessScreen\([\s\S]*?\n\}/)?.[0] || "", /24h|24 horas|sem custo até/i);

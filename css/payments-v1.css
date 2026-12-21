@@ -6,8 +6,7 @@
 
 #pixSheetModal,
 #cardSheetModal,
-#googlePaySheetModal,
-#studioSuccessSheetModal {
+#googlePaySheetModal {
   align-items: flex-end;
   justify-content: center;
   padding: 0 0 max(0px, 100lvh - 100dvh);
@@ -18,8 +17,7 @@
 
 #pixSheetModal .pix-sheet-card,
 #cardSheetModal .pix-sheet-card,
-#googlePaySheetModal .pix-sheet-card,
-#studioSuccessSheetModal .pix-sheet-card {
+#googlePaySheetModal .pix-sheet-card {
   width: min(100%, 560px);
   max-width: 560px;
   max-height: min(92dvh, 920px);
@@ -37,16 +35,14 @@
 
 #pixSheetModal .pix-sheet-card.is-dragging,
 #cardSheetModal .pix-sheet-card.is-dragging,
-#googlePaySheetModal .pix-sheet-card.is-dragging,
-#studioSuccessSheetModal .pix-sheet-card.is-dragging {
+#googlePaySheetModal .pix-sheet-card.is-dragging {
   animation: none;
   transition: none;
 }
 
 #pixSheetModal .modal-header,
 #cardSheetModal .modal-header,
-#googlePaySheetModal .modal-header,
-#studioSuccessSheetModal .modal-header {
+#googlePaySheetModal .modal-header {
   flex: 0 0 auto;
   padding: 16px 24px 14px;
   border-bottom: 1px solid rgba(35, 31, 30, .08);
@@ -54,8 +50,7 @@
 
 #pixSheetModal .modal-header h3,
 #cardSheetModal .modal-header h3,
-#googlePaySheetModal .modal-header h3,
-#studioSuccessSheetModal .modal-header h3 {
+#googlePaySheetModal .modal-header h3 {
   font-family: var(--v1-font-display, "Cormorant Garamond", Georgia, serif);
   font-size: 1.55rem;
   font-weight: 600;
@@ -65,8 +60,7 @@
 
 #pixSheetModal .icon-close,
 #cardSheetModal .icon-close,
-#googlePaySheetModal .icon-close,
-#studioSuccessSheetModal .icon-close {
+#googlePaySheetModal .icon-close {
   min-width: 44px;
   min-height: 44px;
   display: inline-flex;
@@ -77,8 +71,7 @@
 
 #pixSheetModal .pix-sheet-body,
 #cardSheetModal .pix-sheet-body,
-#googlePaySheetModal .pix-sheet-body,
-#studioSuccessSheetModal .pix-sheet-body {
+#googlePaySheetModal .pix-sheet-body {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -97,8 +90,7 @@
 /* Foco visível de 3px e alvos de toque mínimos de 44px */
 #pixSheetModal :focus-visible,
 #cardSheetModal :focus-visible,
-#googlePaySheetModal :focus-visible,
-#studioSuccessSheetModal :focus-visible {
+#googlePaySheetModal :focus-visible {
   outline: 3px solid var(--v1-terracotta-dark, #8C4F40);
   outline-offset: 3px;
   box-shadow: 0 0 0 5px rgba(217, 164, 65, .24);
@@ -717,15 +709,13 @@
 @media (max-width: 560px) {
   #pixSheetModal .modal-header,
   #cardSheetModal .modal-header,
-  #googlePaySheetModal .modal-header,
-  #studioSuccessSheetModal .modal-header {
+  #googlePaySheetModal .modal-header {
     padding: 14px 20px 12px;
   }
 
   #pixSheetModal .pix-sheet-body,
   #cardSheetModal .pix-sheet-body,
-  #googlePaySheetModal .pix-sheet-body,
-  #studioSuccessSheetModal .pix-sheet-body {
+  #googlePaySheetModal .pix-sheet-body {
     padding: 18px 20px max(22px, env(safe-area-inset-bottom));
   }
 }
@@ -733,8 +723,7 @@
 @media (prefers-reduced-motion: reduce) {
   #pixSheetModal .pix-sheet-card,
   #cardSheetModal .pix-sheet-card,
-  #googlePaySheetModal .pix-sheet-card,
-  #studioSuccessSheetModal .pix-sheet-card {
+  #googlePaySheetModal .pix-sheet-card {
     animation: payReducedFade 120ms ease-out both !important;
   }
 
@@ -791,6 +780,25 @@
 .v1-sparkle--br { bottom:18px;right:24px;width:16px;height:16px;fill:#C9973F;animation-delay:1.7s; }
 @keyframes v1SuccessHaloPulse { 0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(46,125,91,.22);background:rgba(46,125,91,.11)} 50%{transform:scale(1.07);box-shadow:0 0 28px 8px rgba(52,142,103,.24);background:rgba(46,125,91,.18)} }
 @keyframes v1SuccessCircleShimmer { 0%,100%{filter:brightness(1);box-shadow:0 10px 26px rgba(46,125,91,.26)} 50%{filter:brightness(1.08);box-shadow:0 12px 34px rgba(52,142,103,.42)} }
+/* Variante dourada exclusiva da reserva paga no estúdio. O padrão verde
+   permanece intacto para Pix, cartão e Google Pay. */
+.v1-paid-success-screen--studio .v1-success-halo {
+  background: rgba(201,151,63,.16);
+  animation-name: v1StudioSuccessHaloPulse;
+}
+.v1-paid-success-screen--studio .v1-success-circle {
+  background: linear-gradient(145deg,#D9A13B 0%,#C9973F 100%);
+  box-shadow: 0 10px 28px rgba(201,151,63,.28);
+  animation-name: v1StudioSuccessCircleShimmer;
+}
+@keyframes v1StudioSuccessHaloPulse {
+  0%,100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(201,151,63,.18); background: rgba(201,151,63,.13); }
+  50% { transform: scale(1.07); box-shadow: 0 0 28px 8px rgba(217,161,59,.28); background: rgba(201,151,63,.22); }
+}
+@keyframes v1StudioSuccessCircleShimmer {
+  0%,100% { filter: brightness(1); box-shadow: 0 10px 26px rgba(201,151,63,.25); }
+  50% { filter: brightness(1.08); box-shadow: 0 12px 34px rgba(217,161,59,.42); }
+}
 @keyframes v1StarTwinkle { 0%,100%{opacity:.22;transform:scale(.72) rotate(0)} 45%{opacity:1;transform:scale(1.22) rotate(12deg);filter:drop-shadow(0 0 6px rgba(201,151,63,.65))} 70%{opacity:.45;transform:scale(.9) rotate(4deg)} }
 .v1-paid-success-content { width: 100%; display: grid; justify-items: center; gap: 10px; }
 .v1-paid-success-title { margin: 0; font: 700 2.25rem/1.05 var(--v1-font-display,"Cormorant Garamond",Georgia,serif); color: var(--v1-ink,#231F1E); }
