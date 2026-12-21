@@ -126,3 +126,18 @@ test("catálogo V1: card selecionável abre detalhes pelo CTA e preserva lista d
   assert.ok(mainJs.includes('openBookingModal(event.currentTarget.dataset.procId);'));
   assert.ok(mainJs.includes('openWaitlistSheet(waitlistButton.dataset.procId);'));
 });
+
+
+test("issue #170: catálogo compacto usa miniaturas 3:4, duração no cabeçalho e preço em ordem", async () => {
+  const [catalogCss, mainJs] = await Promise.all([
+    readFile(new URL("../css/catalog-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+  ]);
+  assert.match(catalogCss, /aspect-ratio:\s*3\s*\/\s*4/);
+  assert.match(catalogCss, /-webkit-line-clamp:\s*2/);
+  assert.match(catalogCss, /catalog-v1-tabs[\\s\\S]*box-shadow:/);
+  assert.match(catalogCss, /catalog-v1-card\.is-selected[\\s\\S]*box-shadow:/);
+  assert.match(mainJs, /catalog-v1-duration[\\s\\S]{0,160}proc\.durationLabel/);
+  assert.match(mainJs, /catalog-v1-meta-row[\\s\\S]{0,220}priceHtml\(proc\)/);
+  assert.match(mainJs, /catalog-v1-price-group[^\\n]*catalog-v1-price[^\\n]*catalog-v1-price-original[^\\n]*catalog-v1-discount/);
+});
