@@ -609,6 +609,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
   const scrollContainer = scrollArea || sheet;
   const interactiveTargetSelector = "input, button, select, textarea, a[href], [contenteditable='true'], [role='button'], [role='link']";
   let startY = null;
+  let startOnHandle = false;
   let lastY = 0;
   let lastMoveAt = 0;
   let lastMoveY = 0;
@@ -630,6 +631,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
       transitionEndHandler = null;
     }
     startY = null;
+    startOnHandle = false;
     recentDownwardVelocity = 0;
     sheet.classList.remove("is-dragging", "is-closing");
     sheet.style.removeProperty("transition");
@@ -643,6 +645,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
     if (!onHandle && target?.closest(interactiveTargetSelector)) return;
     if (!onHandle && scrollContainer.scrollTop > 0) return;
     clearTimers();
+    startOnHandle = onHandle;
     startY = lastY = event.touches[0].clientY;
     lastMoveAt = performance.now();
     lastMoveY = startY;
@@ -650,7 +653,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
   }, { passive: true });
   sheet.addEventListener("touchmove", (event) => {
     if (startY === null || event.touches.length !== 1) return;
-    if (scrollContainer.scrollTop > 0) {
+    if (scrollContainer.scrollTop > 0 && !startOnHandle) {
       reset();
       return;
     }
