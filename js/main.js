@@ -577,14 +577,6 @@ export async function renderSlots() {
   updateScheduleStickyBar();
 }
 
-function updateFilterButtons(filter) {
-  document.querySelectorAll(".filter-btn").forEach((button) => {
-    const isActive = button.dataset.filter === filter;
-    button.classList.toggle("active", isActive);
-    button.setAttribute("aria-selected", String(isActive));
-  });
-}
-
 function chooseRecommendation(procId) {
   const proc = PROCEDURES.find((item) => item.id === procId && item.category !== "manutencao");
   if (!proc || proc.available === false) return;
