@@ -167,3 +167,64 @@ test("escala tipográfica global de 85% e home sem font-size fixo em px", async 
   assert.equal((home.match(/font-size\s*:/g) || []).length, 31);
   assert.equal((home.match(/font-size\s*:[^;]*\drem\s*;/gi) || []).length, 28);
 });
+
+
+test("issue #150: revisão/pagamento ocupa o modal sem cards aninhados ou rodapé no scroll", async () => {
+  const [bookingCss, stylesCss, mainJs, homolog, index] = await Promise.all([
+    readFile(new URL("../css/booking-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../styles.css", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../homologacao.html", import.meta.url), "utf8"),
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+  ]);
+
+  for (const html of [homolog, index]) {
+    assert.match(html, /<button id="reviewBackBtn"[^>]*>←<\/button>/);
+    assert.match(html, /id="bookingModalActions" class="modal-actions hidden"/);
+    assert.match(html, /form="bookingForm"/);
+    assert.match(html, /PASSO 4 DE 4|data-label="Pagamento"/);
+    assert.match(html, /QR Code na próxima tela/);
+    assert.match(html, /Pague com a carteira do Google/);
+    assert.match(html, /Pix, cartão ou dinheiro/);
+    assert.match(html, /Crédito ou débito, sem sair da página/);
+    const bookingFormStart = html.indexOf('<form id="bookingForm"');
+    const bookingFormEnd = html.indexOf("</form>", bookingFormStart);
+    assert.ok(bookingFormStart >= 0 && bookingFormEnd < html.indexOf('id="bookingModalActions"'));
+  }
+
+  assert.match(bookingCss, /height:\s*100dvh/);
+  assert.match(bookingCss, /background:\s*#FAF7F4/);
+  assert.match(bookingCss, /#bookingModal #bookingForm\.step-box,[\s\S]*?padding:\s*0;[\s\S]*?border:\s*0;/);
+  assert.match(bookingCss, /#bookingModal #bookingModalActions\.is-review[\s\S]*?display:\s*flex/);
+  assert.match(bookingCss, /background:\s*#1E7E52/);
+  assert.match(bookingCss, /min-height:\s*68px/);
+  assert.doesNotMatch(stylesCss, /#bookingModal \.modal-actions\.is-review\s*\{[^}]*grid-template-columns/s);
+  assert.match(mainJs, /confirmBtn\.textContent = "Confirmar"/);
+  assert.match(mainJs, /booking\.dayLabel\} · \$\{booking\.time\}–\$\{endTime\}/);
+  assert.match(mainJs, /if \(booking\.proc\.removalAddonPrice > 0\)/);
+  const reviewFunction = mainJs.slice(
+    mainJs.indexOf("function renderBookingReview"),
+    mainJs.indexOf("function validateContactField")
+  );
+  assert.doesNotMatch(reviewFunction, /Sensibilidade\/alergia|booking\.intake\.notes|CONFIG\.STUDIO_ADDRESS/);
+});
+
+
+test("issue #150 follow-up: progresso contextual, CTA de dados e título acessível", async () => {
+  const [bookingCss, mainJs, homolog, index] = await Promise.all([
+    readFile(new URL("../css/booking-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../homologacao.html", import.meta.url), "utf8"),
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(bookingCss, /#bookingModal #bookingModalActions:not\(\.is-review\) #confirmBookingBtn\s*\{[^}]*width:\s*100%/s);
+  assert.match(mainJs, /const label = activeStep === "review"[\s\S]*?item\.textContent = idx === activeIdx/);
+  assert.match(bookingCss, /\.sr-only\s*\{[\s\S]*?clip:\s*rect\(0,\s*0,\s*0,\s*0\)/);
+  assert.match(bookingCss, /#bookingModal \.booking-review-heading\s*\{\s*display:\s*contents/);
+  assert.doesNotMatch(mainJs, /bookingReviewTotalValue/);
+
+  for (const html of [homolog, index]) {
+    assert.match(html, /id="bookingReviewTitle" class="sr-only"/);
+  }
+});

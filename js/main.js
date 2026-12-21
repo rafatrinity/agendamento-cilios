@@ -836,6 +836,12 @@ function syncBookingStepProgress() {
     const idx = order.indexOf(item.dataset.bookingStep);
     item.classList.toggle("is-active", idx === activeIdx);
     item.classList.toggle("is-done", idx < activeIdx);
+    const label = activeStep === "review"
+      ? "CONFIRMAR"
+      : (item.dataset.label || item.textContent).toUpperCase();
+    item.textContent = idx === activeIdx
+      ? `PASSO ${idx + 1} DE ${order.length} · ${label}`
+      : item.dataset.label || item.textContent;
     if (idx === activeIdx) item.setAttribute("aria-current", "step");
     else item.removeAttribute("aria-current");
   });
@@ -2891,20 +2897,9 @@ function updateBookingPaymentUI() {
     footerValue.textContent = formatBRL(totalAmount);
   }
 
-  const reviewTotal = document.getElementById("bookingReviewTotalValue");
-  if (reviewTotal && proc) {
-    reviewTotal.textContent = formatBRL(totalAmount);
-  }
-
   const confirmBtn = document.getElementById("confirmBookingBtn");
   if (confirmBtn && bookingReviewStage) {
-    const ctaLabels = {
-      pix: `Confirmar com Pix · ${formatBRL(totalAmount)}`,
-      card: `Confirmar no cartão · ${formatBRL(totalAmount)}`,
-      google_pay: `Confirmar com Google Pay · ${formatBRL(totalAmount)}`,
-      salon: `Confirmar no estúdio · ${formatBRL(totalAmount)}`,
-    };
-    confirmBtn.textContent = ctaLabels[selectedPaymentMethod] || "Confirmar agendamento";
+    confirmBtn.textContent = "Confirmar";
     confirmBtn.classList.remove("btn-secondary");
     confirmBtn.classList.add("btn-primary");
   }
@@ -2988,14 +2983,19 @@ function setBookingReviewStage(isReview) {
   document.getElementById("bookingContactStepTitle")?.classList.toggle("hidden", !showContact);
   document.getElementById("bookingContactFields")?.classList.toggle("hidden", !showContact);
   document.getElementById("bookingReviewPanel")?.classList.toggle("hidden", !isReview);
+  document.getElementById("bookingModal")?.classList.toggle("is-review", isReview);
+  document.getElementById("selectedBookingSummary")?.classList.toggle("hidden", isReview);
   document.getElementById("reviewBackBtn")?.classList.toggle("hidden", !isReview);
   document.getElementById("bookingDateBackBtn")?.classList.toggle("hidden", !showContact);
   document.getElementById("bookingModalActions")?.classList.toggle("hidden", !showContact && !isReview);
   document.getElementById("bookingModalActions")?.classList.toggle("is-review", isReview);
   document.getElementById("scheduleStickyBar")?.classList.toggle("hidden", !showDate);
+  const modalTitle = document.getElementById("modalTitle");
+  if (modalTitle && isReview) modalTitle.textContent = "Quase lá";
+  else if (modalTitle && state.selectedProc) modalTitle.textContent = state.selectedProc.name;
   const confirm = document.getElementById("confirmBookingBtn");
   if (confirm) {
-    confirm.textContent = isReview ? "Confirmar agendamento" : "Revisar agendamento";
+    confirm.textContent = isReview ? "Confirmar" : "Revisar agendamento";
     confirm.disabled = state.availabilityStatus !== "ready" || !state.selectedTime;
   }
   renderPixOffer(state.selectedProc);
@@ -3005,45 +3005,43 @@ function setBookingReviewStage(isReview) {
 
 function renderBookingReview(booking) {
   lastReviewBooking = booking;
-  const sensitivityLabels = { no: "Não", yes: "Sim" };
   const basePrice = booking.proc.basePrice ?? booking.proc.price;
   const endTime = formatTimeFromMinutes(
     Number(booking.time.slice(0, 2)) * 60 + Number(booking.time.slice(3, 5)) + booking.proc.durationMin
   );
-  const rows = [
-    { label: booking.proc.name, value: formatBRL(basePrice) },
-    ...(booking.proc.removalAddonPrice > 0
-      ? [{ label: "Remoção (adicional)", value: `+ ${formatBRL(booking.proc.removalAddonPrice)}`, cls: "is-addon" }]
-      : []),
-    { label: "Data", value: booking.dayLabel },
-    { label: "Horário", value: `${booking.time}–${endTime}` },
-    { label: "Duração total", value: booking.proc.durationLabel },
-    { label: "Sensibilidade/alergia", value: sensitivityLabels[booking.intake.sensitivity] || "Não informado" },
-  ];
-  if (booking.intake.notes) {
-    rows.push({ label: "Observações", value: booking.intake.notes });
-  }
-  rows.push({ label: "Endereço", value: CONFIG.STUDIO_ADDRESS });
-  rows.push({
-    label: "Total",
-    value: formatBRL(getPaymentMethodAmount(booking.proc.price, selectedPaymentMethod)),
-    cls: "is-total",
-    valueId: "bookingReviewTotalValue",
-  });
   const summary = document.getElementById("bookingReviewSummary");
   if (!summary) return;
   summary.textContent = "";
-  rows.forEach(({ label, value, cls, valueId }) => {
-    const row = document.createElement("div");
-    row.className = cls ? `booking-review-item ${cls}` : "booking-review-item";
-    const name = document.createElement("span");
-    name.textContent = label;
-    const detail = document.createElement("strong");
-    if (valueId) detail.id = valueId;
-    detail.textContent = value;
-    row.append(name, detail);
-    summary.appendChild(row);
-  });
+
+  const mainRow = document.createElement("div");
+  mainRow.className = "booking-review-main";
+
+  const details = document.createElement("div");
+  details.className = "booking-review-details";
+  const procedure = document.createElement("strong");
+  procedure.className = "booking-review-procedure";
+  procedure.textContent = booking.proc.name;
+  const schedule = document.createElement("span");
+  schedule.className = "booking-review-schedule";
+  schedule.textContent = `${booking.dayLabel} · ${booking.time}–${endTime}`;
+  details.append(procedure, schedule);
+
+  const price = document.createElement("strong");
+  price.className = "booking-review-base-price";
+  price.textContent = formatBRL(basePrice);
+  mainRow.append(details, price);
+  summary.appendChild(mainRow);
+
+  if (booking.proc.removalAddonPrice > 0) {
+    const addonRow = document.createElement("div");
+    addonRow.className = "booking-review-item is-addon";
+    const addonLabel = document.createElement("span");
+    addonLabel.textContent = "Remoção";
+    const addonPrice = document.createElement("strong");
+    addonPrice.textContent = `+ ${formatBRL(booking.proc.removalAddonPrice)}`;
+    addonRow.append(addonLabel, addonPrice);
+    summary.appendChild(addonRow);
+  }
 }
 function validateContactField(fieldName) {
   const nameInput = document.getElementById("clientName");
