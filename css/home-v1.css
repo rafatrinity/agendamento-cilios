@@ -857,6 +857,14 @@ body:has(#consultPanel:not(.hidden)) .home-mobile-bar {
     letter-spacing: .12em;
   }
 
+  .hero-v1-eyebrow::before {
+    content: "—";
+    width: auto;
+    height: auto;
+    background: none;
+    font-size: .8rem;
+  }
+
   .hero-v1-title {
     font-size: clamp(2.15rem, 9.4vw, 3.25rem);
     line-height: .94;
@@ -865,8 +873,8 @@ body:has(#consultPanel:not(.hidden)) .home-mobile-bar {
 
   .hero-v1-subtitle {
     max-width: 58ch;
-    font-size: .78rem;
-    line-height: 1.35;
+    font-size: .69rem;
+    line-height: 1.28;
   }
 
   .hero-v1-visual {
@@ -971,7 +979,7 @@ body:has(#consultPanel:not(.hidden)) .home-mobile-bar {
 
   .hero-v1-inner { gap: 10px; }
   .hero-v1-title { font-size: clamp(2.05rem, 9.1vw, 2.55rem); }
-  .hero-v1-subtitle { font-size: .74rem; }
+  .hero-v1-subtitle { font-size: .67rem; line-height: 1.25; }
   .hero-v1-visual { width: calc(100% + 6px); margin-inline: -3px; }
   .hero-proof-card { padding: 10px 14px 9px; }
   .hero-proof-headline { font-size: .72rem; }
