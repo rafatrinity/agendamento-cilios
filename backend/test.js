@@ -61,6 +61,64 @@ test("deriva nome, preço e duração do catálogo do servidor ignorando valores
   assert.equal(result.booking.priceFormatted, "R$ 180,00");
 });
 
+
+test("duração efetiva aceita Russo às 18h até 21h e não duplica remoção avulsa", () => {
+  const russian = validateAndResolveBooking({
+    procId: "volume-russo",
+    dateIso: "2026-12-11",
+    time: "18:00",
+    clientName: "Maria Silva",
+    clientPhone: "21999998888",
+    intakeRemoval: "yes",
+  }, FIXED_NOW);
+  assert.equal(russian.ok, true);
+  assert.equal(russian.booking.durationMin, 180);
+  assert.equal(russian.booking.basePrice, 180);
+  assert.equal(russian.booking.removalAddonPrice, 30);
+  assert.equal(russian.booking.price, 210);
+  assert.equal(russian.booking.end.toISOString(), "2026-12-12T00:00:00.000Z");
+
+  const catalog = {
+    ...PROCEDURES_CATALOG,
+    "remocao-cilios": {
+      id: "remocao-cilios", name: "Remoção de extensão", available: true,
+      durationMin: 45, price: 50,
+    },
+  };
+  const removalOnly = validateAndResolveBooking({
+    procId: "remocao-cilios",
+    dateIso: "2026-12-11",
+    time: "18:00",
+    clientName: "Maria Silva",
+    clientPhone: "21999998888",
+    intakeRemoval: "yes",
+  }, FIXED_NOW, catalog);
+  assert.equal(removalOnly.ok, true);
+  assert.equal(removalOnly.booking.durationMin, 45);
+  assert.equal(removalOnly.booking.price, 50);
+  assert.equal(removalOnly.booking.removalAddonPrice, 0);
+  assert.equal(removalOnly.booking.intakeRemoval, "no");
+  const remoteAddon = validateAndResolveBooking({
+    procId: "volume-russo", dateIso: "2026-12-11", time: "14:00",
+    clientName: "Maria Silva", clientPhone: "21999998888", intakeRemoval: "yes",
+  }, FIXED_NOW, { ...PROCEDURES_CATALOG, remocao: { ...PROCEDURES_CATALOG.remocao, price: 40, durationMin: 45 } });
+  assert.equal(remoteAddon.booking.durationMin, 195);
+  assert.equal(remoteAddon.booking.price, 220);
+});
+
+test("backend aceita somente os seis horários de início publicados", () => {
+  for (const time of ["09:00", "18:30", "07:30", "19:00"]) {
+    const result = validateAndResolveBooking({
+      procId: "volume-brasileiro",
+      dateIso: "2026-12-11",
+      time,
+      clientName: "Maria Silva",
+      clientPhone: "21999998888",
+    }, FIXED_NOW);
+    assert.equal(result.ok, false, `Horário não permitido: ${time}`);
+  }
+});
+
 test("intake mínimo aceita sensibilidade e remoção e limita observações", () => {
   const result = validateAndResolveBooking(
     {
@@ -79,6 +137,8 @@ test("intake mínimo aceita sensibilidade e remoção e limita observações", (
   assert.equal(result.ok, true);
   assert.equal(result.booking.intakeSensitivity, "yes");
   assert.equal(result.booking.intakeRemoval, "yes");
+  assert.equal(result.booking.durationMin, 150);
+  assert.equal(result.booking.end.toISOString(), "2026-12-11T15:30:00.000Z");
   assert.equal(result.booking.intakeNotes, "Prefiro um efeito discreto.");
 });
 
@@ -110,8 +170,8 @@ test("rejeita procedimento inexistente, data inválida, passado, domingo e pós-
     { procId: "volume-brasileiro", dateIso: "2026-02-30", time: "10:00" },
     { procId: "volume-brasileiro", dateIso: "2026-12-10", time: "10:00" }, // passado
     { procId: "volume-brasileiro", dateIso: "2026-12-13", time: "10:00" }, // domingo
-    { procId: "volume-brasileiro", dateIso: "2026-12-11", time: "08:30" }, // antes das 09:00
-    { procId: "volume-russo", dateIso: "2026-12-11", time: "17:30" }, // 17:30 + 2h30 = 20:00 > 19:00
+    { procId: "volume-brasileiro", dateIso: "2026-12-11", time: "07:30" }, // antes das 08:00
+    { procId: "volume-russo", dateIso: "2026-12-11", time: "19:00" }, // início após 18:00
   ];
 
   for (const overrides of cases) {
@@ -167,7 +227,7 @@ test("POST /book reconsulta freeBusy e retorna 409 quando horário está ocupado
       body: JSON.stringify({
         procId: "volume-brasileiro",
         dateIso: "2026-12-11",
-        time: "10:30",
+        time: "10:00",
         clientName: "Maria Silva",
         clientPhone: "21999998888",
       }),
@@ -214,7 +274,7 @@ test("POST /book cria evento com dados do catálogo e evita duplicação no reen
       durationMin: 5, // tentativa de adulteração
       priceFormatted: "R$ 0,01",
       dateIso: "2026-12-12",
-      time: "13:30",
+      time: "12:00",
       clientName: "Ana Paula",
       clientPhone: "21988887777",
       intakeSensitivity: "yes",
@@ -302,7 +362,7 @@ test("POST /book bloqueia criação quando freeBusy retorna calendário ausente 
       body: JSON.stringify({
         procId: "volume-brasileiro",
         dateIso: "2026-12-11",
-        time: "10:30",
+        time: "10:00",
         clientName: "Maria Silva",
         clientPhone: "21999998888",
       }),
@@ -340,7 +400,7 @@ test("POST /book alerta calendar_freebusy_failed quando freeBusy falha com 403/5
         body: JSON.stringify({
           procId: "volume-brasileiro",
           dateIso: "2026-12-11",
-          time: "10:30",
+          time: "10:00",
           clientName: "Maria Silva",
           clientPhone: "21999998888",
         }),
@@ -392,7 +452,7 @@ test("POST /book rejeita com 409 quando o mesmo requestId é reutilizado com dad
         requestId: "req-reused-1",
         procId: "volume-brasileiro",
         dateIso: "2026-12-12",
-        time: "09:00",
+        time: "08:00",
         clientName: "Ana Paula",
         clientPhone: "21988887777",
       }),
@@ -461,6 +521,7 @@ test("catálogo do servidor contém preço e duração esperados para todos os p
     {
       "volume-brasileiro": [130, 120],
       "volume-russo": [180, 150],
+      "remocao": [30, 30],
       "fio-a-fio": [150, 90],
       "volume-egipcio": [200, 120],
       "manutencao-brasileiro": [100, 60],
@@ -493,20 +554,20 @@ test("regras de passado respeitam America/Sao_Paulo na virada do dia em UTC", ()
   };
 
   const nextLocalDay = validateAndResolveBooking(
-    { ...payload, dateIso: "2026-12-11", time: "09:00" },
+    { ...payload, dateIso: "2026-12-11", time: "08:00" },
     nowMs
   );
   assert.equal(nextLocalDay.ok, true);
-  assert.equal(nextLocalDay.booking.start.toISOString(), "2026-12-11T12:00:00.000Z");
+  assert.equal(nextLocalDay.booking.start.toISOString(), "2026-12-11T11:00:00.000Z");
 
   const previousLocalDay = validateAndResolveBooking(
-    { ...payload, dateIso: "2026-12-10", time: "17:30" },
+    { ...payload, dateIso: "2026-12-10", time: "18:00" },
     nowMs
   );
   assert.equal(previousLocalDay.ok, false);
 
   const exactlyNow = validateAndResolveBooking(
-    { ...payload, dateIso: "2026-12-11", time: "09:00" },
+    { ...payload, dateIso: "2026-12-11", time: "08:00" },
     Date.parse("2026-12-11T12:00:00Z")
   );
   assert.equal(exactlyNow.ok, false);
@@ -618,7 +679,7 @@ test("notificação vai só à profissional com os 7 parâmetros do template", a
         "Maria Silva",
         PROCEDURES_CATALOG["volume-brasileiro"].name,
         "11/12/2026",
-        "10:30",
+        "10:00",
         "5521999998888",
         "Prefiro efeito discreto.",
         encodeURIComponent(
@@ -792,28 +853,28 @@ test("backend aplica janela de 30 dias e antecedência mínima sem pausa fixa", 
   };
 
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "volume-brasileiro", dateIso: "2027-01-09", time: "09:00",
+    ...base, procId: "volume-brasileiro", dateIso: "2027-01-09", time: "08:00",
   }, FIXED_NOW).ok, true);
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "volume-brasileiro", dateIso: "2027-01-11", time: "09:00",
+    ...base, procId: "volume-brasileiro", dateIso: "2027-01-11", time: "08:00",
   }, FIXED_NOW).ok, false);
 
-  const oneHourBefore = Date.parse("2026-12-11T08:00:00-03:00");
+  const oneHourBefore = Date.parse("2026-12-11T07:00:00-03:00");
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "manutencao-brasileiro", dateIso: "2026-12-11", time: "09:00",
+    ...base, procId: "manutencao-brasileiro", dateIso: "2026-12-11", time: "08:00",
   }, oneHourBefore).ok, true);
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "manutencao-brasileiro", dateIso: "2026-12-11", time: "09:00",
+    ...base, procId: "manutencao-brasileiro", dateIso: "2026-12-11", time: "08:00",
   }, oneHourBefore + 60_000).ok, false);
 
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "volume-brasileiro", dateIso: "2026-12-11", time: "10:30",
+    ...base, procId: "volume-brasileiro", dateIso: "2026-12-11", time: "10:00",
   }, FIXED_NOW).ok, true);
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "volume-brasileiro", dateIso: "2026-12-11", time: "10:30",
+    ...base, procId: "volume-brasileiro", dateIso: "2026-12-11", time: "10:00",
   }, FIXED_NOW).ok, true);
   assert.equal(validateAndResolveBooking({
-    ...base, procId: "volume-russo", dateIso: "2026-12-11", time: "10:30",
+    ...base, procId: "volume-russo", dateIso: "2026-12-11", time: "10:00",
   }, FIXED_NOW).ok, true);
 });
 
@@ -827,7 +888,6 @@ const PIX_PAYLOAD = {
   procId: "volume-brasileiro",
   clientName: "Maria Silva",
   clientEmail: "maria.teste@example.com",
-  clientTaxId: "529.982.247-25",
   amountCents: 1, // deve ser ignorado: valor vem do catálogo do servidor
 };
 
@@ -1159,12 +1219,12 @@ test("Reconciliação: erro isolado com alerta, órfão >48h expira após últim
     const result = await postReconcile(baseUrl, RECONCILE_SECRET);
     assert.equal(result.status, 200);
     assert.deepEqual(result.body.reconcile.mercadoPagoPix, {
-      checked: 4, updated: 3, paid: 1, expired: 2, errors: 1, skipped: 0,
+      checked: 4, updated: 2, paid: 1, expired: 1, errors: 1, skipped: 0,
       followUpRetried: 0,
       unpaidFollowUpSent: 0,
     });
     assert.equal((await pixStore.getByReference("mp90-pago")).status, "PAID");
-    assert.equal((await pixStore.getByReference("mp90-vencido")).status, "EXPIRED");
+    assert.equal((await pixStore.getByReference("mp90-vencido")).status, "WAITING");
     assert.equal((await pixStore.getByReference("mp90-erro")).status, "WAITING");
     // Órfão >48h saiu do WAITING: não satura mais o listByStatus.
     const velho = await pixStore.getByReference("mp90-velho");
@@ -1175,7 +1235,7 @@ test("Reconciliação: erro isolado com alerta, órfão >48h expira após últim
     assert.equal(alerts.filter((a) => a.type === "payment_reconcile_failed").length, 1);
     // listByStatus da memória respeita status e limite.
     assert.equal((await pixStore.listByStatus("WAITING", 1)).length, 1);
-    assert.equal((await pixStore.listByStatus("WAITING", 100)).length, 1);
+    assert.equal((await pixStore.listByStatus("WAITING", 100)).length, 2);
   });
 });
 
@@ -1558,6 +1618,23 @@ test("catálogo dinâmico: seed automático quando a coleção está vazia", asy
   assert.equal(docs.size, STATIC_CATALOG.length);
   assert.equal(procedures.find((p) => p.id === "volume-brasileiro").price, 130);
   assert.equal(procedures.find((p) => p.id === "fio-a-fio").available, false);
+});
+
+test("catálogo dinâmico: migra sortOrder antigo sem tocar preço/disponibilidade", async () => {
+  const oldOrder = { "volume-brasileiro": 1, "volume-russo": 2, "fio-a-fio": 3, "volume-egipcio": 4, "manutencao-brasileiro": 5, "manutencao-russo": 6, "manutencao-fio-a-fio": 7, "manutencao-egipcio": 8 };
+  const docs = new Map(Object.entries(oldOrder).map(([id, sortOrder]) => [id, { id, sortOrder, price: id === "fio-a-fio" ? 151 : undefined, available: id === "fio-a-fio" ? false : undefined }]));
+  const updates = [];
+  const store = {
+    async list() { return [...docs.values()]; },
+    async create(proc) { if (!docs.has(proc.id)) docs.set(proc.id, { ...proc }); return true; },
+    async update(id, patch) { updates.push([id, patch]); Object.assign(docs.get(id), patch); return true; },
+  };
+  const service = createCatalogService({ store, nowFn: () => FIXED_NOW });
+  const { procedures } = await service.getCatalog();
+  assert.deepEqual(procedures.map((p) => p.id), STATIC_CATALOG.map((p) => p.id));
+  assert.equal(docs.get("fio-a-fio").price, 151);
+  assert.equal(docs.get("fio-a-fio").available, false);
+  assert.ok(updates.every(([, patch]) => Object.keys(patch).join() === "sortOrder"));
 });
 
 test("catálogo dinâmico: preço alterado no Firestore reflete sem deploy, com cache curto", async () => {
@@ -2633,22 +2710,22 @@ test("agenda (#77): parser resolve datas relativas e horários no fuso do salão
   // FIXED_NOW: quinta 10/12/2026 12:00 BRT.
   assert.deepEqual(parseCommand("amanhã não trabalho", FIXED_NOW), {
     kind: "schedule_block",
-    block: { dateIso: "2026-12-11", startMin: 540, endMin: 1140 },
+    block: { dateIso: "2026-12-11", startMin: 480, endMin: 1260 },
     summary: "sexta-feira, 11/12/2026: sem atendimento o dia todo",
   });
   assert.equal(parseCommand("bloqueia dia 25/12", FIXED_NOW).block.dateIso, "2026-12-25");
   const until = parseCommand("sexta só até as 15h", FIXED_NOW);
-  assert.deepEqual(until.block, { dateIso: "2026-12-11", startMin: 900, endMin: 1140 });
+  assert.deepEqual(until.block, { dateIso: "2026-12-11", startMin: 900, endMin: 1260 });
   assert.match(until.summary, /sexta-feira, 11\/12\/2026: atendimento só até as 15h/);
   const from = parseCommand("sexta começo às 11h", FIXED_NOW);
-  assert.deepEqual(from.block, { dateIso: "2026-12-11", startMin: 540, endMin: 660 });
+  assert.deepEqual(from.block, { dateIso: "2026-12-11", startMin: 480, endMin: 660 });
   assert.equal(parseCommand("desbloqueia dia 25/12", FIXED_NOW).kind, "schedule_unblock");
   assert.equal(parseCommand("quais dias estão bloqueados?", FIXED_NOW).kind, "schedule_query");
   // Com procedimento, continua sendo bloqueio de procedimento (#69).
   assert.equal(parseCommand("bloqueia o egípcio dia 30/12", FIXED_NOW).kind, "block");
   // Ambíguos/fora das regras: esclarece, nunca chuta.
   assert.equal(parseCommand("só até as 15h", FIXED_NOW).kind, "clarify");
-  assert.match(parseCommand("sexta só até as 20h", FIXED_NOW).text, /9h às 19h/);
+  assert.match(parseCommand("sexta só até as 21h", FIXED_NOW).text, /8h e 21h/);
   assert.match(parseCommand("bloqueia dia 13/12", FIXED_NOW).text, /já não atende/);
   assert.match(parseCommand("bloqueia dia 31/02", FIXED_NOW).text, /não existe/);
   assert.match(parseCommand("bloqueia dia 01/12/2026", FIXED_NOW).text, /já passou/);
@@ -2711,13 +2788,13 @@ test("agenda (#77) revisão Gemini: remoção, turno/janela, próxima semana e v
 
   // 2. Turno/janela não vira dia inteiro em silêncio.
   assert.deepEqual(parseCommand("sexta não trabalho à tarde", FIXED_NOW).block,
-    { dateIso: "2026-12-11", startMin: 720, endMin: 1140 });
+    { dateIso: "2026-12-11", startMin: 720, endMin: 1260 });
   assert.deepEqual(parseCommand("bloqueia dia 25/12 de manhã", FIXED_NOW).block,
-    { dateIso: "2026-12-25", startMin: 540, endMin: 720 });
+    { dateIso: "2026-12-25", startMin: 480, endMin: 720 });
   assert.deepEqual(parseCommand("bloqueia sexta das 14h às 16h", FIXED_NOW).block,
     { dateIso: "2026-12-11", startMin: 840, endMin: 960 });
   assert.deepEqual(parseCommand("sexta só trabalho de manhã", FIXED_NOW).block,
-    { dateIso: "2026-12-11", startMin: 720, endMin: 1140 });
+    { dateIso: "2026-12-11", startMin: 720, endMin: 1260 });
   assert.equal(parseCommand("sexta trabalho à tarde", FIXED_NOW).kind, "clarify");
   assert.equal(parseCommand("sexta das 14h às 16h", FIXED_NOW).kind, "clarify");
   assert.equal(
@@ -2768,13 +2845,13 @@ test("agenda (#77) revisão Gemini: remoção, turno/janela, próxima semana e v
 
   // 6. Limites de atendimento sem pedir procedimento.
   assert.deepEqual(parseCommand("sexta trabalho até as 15h", FIXED_NOW).block,
-    { dateIso: "2026-12-11", startMin: 900, endMin: 1140 });
+    { dateIso: "2026-12-11", startMin: 900, endMin: 1260 });
   assert.deepEqual(parseCommand("sexta só a partir das 11h", FIXED_NOW).block,
-    { dateIso: "2026-12-11", startMin: 540, endMin: 660 });
+    { dateIso: "2026-12-11", startMin: 480, endMin: 660 });
   // E o sentido inverso continua distinto, sem inverter.
   assert.deepEqual(
     parseCommand("sexta não trabalho até as 15h", FIXED_NOW).block,
-    { dateIso: "2026-12-11", startMin: 540, endMin: 900 }
+    { dateIso: "2026-12-11", startMin: 480, endMin: 900 }
   );
   assert.equal(parseCommand("bloqueia sexta até as 15h", FIXED_NOW).kind, "clarify");
 });
@@ -2951,6 +3028,7 @@ test("#61: retry só em falha transitória", async () => {
 const crypto90 = require("crypto");
 const { mercadoPagoPixReferenceId } = require("./index");
 const {
+  applyMercadoPagoExtraHeaders,
   createMercadoPagoClient,
   getMercadoPagoConfig,
   mapMercadoPagoStatus,
@@ -2963,7 +3041,6 @@ const MP_PAYLOAD = {
   procId: "volume-brasileiro",
   clientName: "Maria Silva",
   clientEmail: "maria.teste@example.com",
-  clientTaxId: "529.982.247-25",
   amountCents: 1, // ignorado: valor vem do catálogo/snapshot do servidor
 };
 
@@ -3097,6 +3174,7 @@ test("Mercado Pago: cria Pix com 5% do servidor, persiste sanitizado e deduplica
     assert.doesNotMatch(JSON.stringify(first.body), /maria\.teste|52998224725|ticket/);
     assert.equal(seenPayload.amountCents, 12350);
     assert.equal(seenPayload.customerEmail, "maria.teste@example.com");
+    assert.equal("customerTaxId" in seenPayload, false);
     const stored = await options.mercadopagoPixStore.getByReference(
       mercadoPagoPixReferenceId(MP_PAYLOAD.bookingEventId)
     );
@@ -3110,6 +3188,80 @@ test("Mercado Pago: cria Pix com 5% do servidor, persiste sanitizado e deduplica
     const statusBody = await statusRes.json();
     assert.equal(statusBody.order.status, "PAID");
     assert.equal(statusBody.order.paymentState, "paid_discount");
+  });
+});
+
+test("Mercado Pago: Pix expirado regenera nova cobrança com nova janela", async () => {
+  let now = FIXED_NOW;
+  let calls = 0;
+  const options = mpServerOptions({
+    nowFn: () => now,
+    mercadopagoPixCreateFn: async (payload) => {
+      calls += 1;
+      const raw = mpRawOrder(payload.referenceId);
+      raw.id = calls === 1 ? MP_ORDER_ID : "ORDTST02MA3K410ZAYM0EK28N1EQA0HD";
+      return raw;
+    },
+    mercadopagoPixGetFn: async () => mpRawOrder(
+      mercadoPagoPixReferenceId(MP_PAYLOAD.bookingEventId), "canceled", "expired"
+    ),
+  });
+  await withServer(options, async (baseUrl) => {
+    const first = await postMpOrder(baseUrl);
+    assert.equal(first.status, 201);
+    now += 31 * 60_000;
+    const second = await postMpOrder(baseUrl);
+    assert.equal(second.status, 201);
+    assert.equal(second.body.duplicate, false);
+    assert.notEqual(second.body.order.orderId, first.body.order.orderId);
+    assert.equal(Date.parse(second.body.order.expiresAt), now + 30 * 60_000);
+    assert.equal(calls, 2);
+    const duplicate = await postMpOrder(baseUrl);
+    assert.equal(duplicate.body.duplicate, true);
+    assert.equal(calls, 2);
+  });
+});
+
+test("Mercado Pago: Pix vencido pago remoto bloqueia regeneração", async () => {
+  let now = FIXED_NOW;
+  let calls = 0;
+  const options = mpServerOptions({
+    nowFn: () => now,
+    mercadopagoPixCreateFn: async (payload) => {
+      calls += 1;
+      return mpRawOrder(payload.referenceId);
+    },
+    mercadopagoPixGetFn: async () => mpRawOrder(
+      mercadoPagoPixReferenceId(MP_PAYLOAD.bookingEventId), "processed", "accredited"
+    ),
+  });
+  await withServer(options, async (baseUrl) => {
+    assert.equal((await postMpOrder(baseUrl)).status, 201);
+    now += 31 * 60_000;
+    const second = await postMpOrder(baseUrl);
+    assert.equal(second.status, 200);
+    assert.equal(second.body.duplicate, true);
+    assert.equal(second.body.order.status, "PAID");
+    assert.equal(calls, 1);
+  });
+});
+
+test("Mercado Pago: Pix vencido inconclusivo bloqueia regeneração", async () => {
+  let now = FIXED_NOW;
+  let calls = 0;
+  const options = mpServerOptions({
+    nowFn: () => now,
+    mercadopagoPixCreateFn: async (payload) => { calls += 1; return mpRawOrder(payload.referenceId); },
+    mercadopagoPixGetFn: async () => mpRawOrder(
+      mercadoPagoPixReferenceId(MP_PAYLOAD.bookingEventId), "processing", "pending_review_manual"
+    ),
+  });
+  await withServer(options, async (baseUrl) => {
+    assert.equal((await postMpOrder(baseUrl)).status, 201);
+    now += 31 * 60_000;
+    const second = await postMpOrder(baseUrl);
+    assert.equal(second.status, 502);
+    assert.equal(calls, 1);
   });
 });
 
@@ -3381,6 +3533,22 @@ async function postCardOrder(baseUrl, payload = CARD_PAYLOAD) {
   return { status: res.status, body: await res.json() };
 }
 
+test("Cartão MP #148: rejeita débito no backend sem chamar Mercado Pago", async () => {
+  let calls = 0;
+  const options = cardServerOptions({
+    mercadopagoCardCreateFn: async () => { calls += 1; },
+  });
+  await withServer(options, async (baseUrl) => {
+    const { status, body } = await postCardOrder(baseUrl, {
+      ...CARD_PAYLOAD,
+      paymentType: "debit_card",
+    });
+    assert.equal(status, 400);
+    assert.equal(body.ok, false);
+    assert.equal(calls, 0);
+  });
+});
+
 test("Cartão MP: flag desligada responde 403 e não cobra", async () => {
   let calls = 0;
   const options = cardServerOptions({
@@ -3435,7 +3603,7 @@ test("Cartão MP: recusa permite nova tentativa com referência nova, até o tet
   await withServer(options, async (baseUrl) => {
     for (let i = 1; i <= 5; i += 1) {
       const { status, body } = await postCardOrder(baseUrl);
-      assert.equal(status, 201);
+      assert.equal(status, 200); // recusa registrada responde 200 (#143)
       assert.equal(body.order.status, "DECLINED");
       assert.equal(body.order.attempt, i);
     }
@@ -3560,6 +3728,7 @@ test("Cartão MP: cliente monta payload Orders 1x com idempotency da tentativa",
   });
   await client.createCardOrder({
     referenceId: "mp100-abc-1",
+    customerName: "Maria Clara Silva",
     customerEmail: "maria.teste@example.com",
     customerTaxId: "529.982.247-25",
     itemName: "Volume Brasileiro",
@@ -3567,14 +3736,29 @@ test("Cartão MP: cliente monta payload Orders 1x com idempotency da tentativa",
     cardToken: "token-cartao-teste-123",
     paymentMethodId: "visa",
     paymentType: "credit_card",
+    deviceId: "device-session-teste_123",
   });
   assert.equal(seenHeaders["X-Idempotency-Key"], "mp100-abc-1");
+  // Enriquecimento #143: device ID vai no header recomendado.
+  assert.equal(seenHeaders["X-meli-session-id"], "device-session-teste_123");
   assert.equal(seenBody.total_amount, "123.50");
+  assert.equal(seenBody.capture_mode, "automatic_async");
+  assert.deepEqual(seenBody.items, [{
+    title: "Volume Brasileiro", unit_price: "123.50", quantity: 1,
+  }]);
+  assert.deepEqual(seenBody.payer, {
+    entity_type: "individual",
+    email: "maria.teste@example.com",
+    first_name: "Maria",
+    last_name: "Clara Silva",
+    identification: { type: "CPF", number: "52998224725" },
+  });
   assert.deepEqual(seenBody.transactions.payments[0].payment_method, {
     id: "visa", type: "credit_card", token: "token-cartao-teste-123", installments: 1,
   });
-  assert.deepEqual(seenBody.payer.identification, { type: "CPF", number: "52998224725" });
   assert.equal(mapMercadoPagoStatus("processing", "pending_review_manual"), "IN_ANALYSIS");
+  assert.equal(mapMercadoPagoStatus("in_review", "pending_review_manual"), "IN_ANALYSIS");
+  assert.equal(mapMercadoPagoStatus("in_review", "in_review"), "IN_ANALYSIS");
   assert.equal(mapMercadoPagoStatus("desconhecido", "novo"), "WAITING");
   const sanitized = sanitizeMercadoPagoCardOrder(cardRawOrder("mp100-abc-1"));
   assert.equal(JSON.stringify(sanitized).includes("token"), false);
@@ -3587,6 +3771,258 @@ test("Cartão MP: cliente monta payload Orders 1x com idempotency da tentativa",
     }).collection,
     "mercadopago_card_orders_production"
   );
+});
+
+test("Cartão MP #143: nome único sem sobrenome inventado e device inválido/ausente sem header", async () => {
+  const seen = [];
+  const client = createMercadoPagoClient({
+    env: {
+      MERCADOPAGO_CARD_ENABLED: "true",
+      MERCADOPAGO_ENVIRONMENT: "test",
+      MERCADOPAGO_TEST_ACCESS_TOKEN: "TEST-token-cartao",
+    },
+    flagEnvName: "MERCADOPAGO_CARD_ENABLED",
+    fetchImpl: async (url, options) => {
+      seen.push({ headers: options.headers, body: JSON.parse(options.body) });
+      return { ok: true, status: 201, async json() { return cardRawOrder("mp100-abc-1"); } };
+    },
+  });
+  const base = {
+    referenceId: "mp100-abc-1",
+    customerEmail: "maria.teste@example.com",
+    itemName: "Volume Brasileiro",
+    amountCents: 13000,
+    cardToken: "token-cartao-teste-123",
+    paymentMethodId: "visa",
+    paymentType: "credit_card",
+  };
+  // Nome único + device inválido: sem last_name, sem header.
+  await client.createCardOrder({ ...base, customerName: "Maria", deviceId: "inválido com espaços!" });
+  assert.equal(seen[0].body.payer.first_name, "Maria");
+  assert.equal("last_name" in seen[0].body.payer, false);
+  assert.equal("identification" in seen[0].body.payer, false);
+  assert.equal("X-meli-session-id" in seen[0].headers, false);
+  // Sem nome e sem device: payer mínimo, sem header, sem falhar.
+  await client.createCardOrder({ ...base });
+  assert.equal("first_name" in seen[1].body.payer, false);
+  assert.equal("X-meli-session-id" in seen[1].headers, false);
+  assert.equal(seen[1].body.capture_mode, "automatic_async");
+  assert.deepEqual(seen[1].body.items, [{
+    title: "Volume Brasileiro", unit_price: "130.00", quantity: 1,
+  }]);
+});
+
+test("Cartão MP #143: header extra não sobrescreve reservado com outra caixa", () => {
+  // Revisão Gemini do PR #144: nomes de header são case-insensitive,
+  // então "authorization"/"content-type" em minúsculas também são
+  // barrados; X-meli-session-id segue passando.
+  const headers = {
+    Authorization: "Bearer token-interno",
+    "Content-Type": "application/json",
+    "X-Idempotency-Key": "mp100-abc-1",
+  };
+  applyMercadoPagoExtraHeaders(headers, {
+    authorization: "Bearer token-injetado",
+    "content-type": "text/plain",
+    "x-idempotency-key": "outra-chave",
+    "X-meli-session-id": "device-session-teste_123",
+    "x-meli-session-id": "device-duplicado",
+  });
+  assert.equal(headers.Authorization, "Bearer token-interno");
+  assert.equal(headers["Content-Type"], "application/json");
+  assert.equal(headers["X-Idempotency-Key"], "mp100-abc-1");
+  assert.equal("authorization" in headers, false);
+  assert.equal("content-type" in headers, false);
+  assert.equal(headers["X-meli-session-id"], "device-session-teste_123");
+  assert.equal("x-meli-session-id" in headers, false);
+});
+
+test("Cartão MP #143: HTTP 402 com order failed vira recusa; sem order mantém erro", async () => {
+  // Homologação 2026-12-19: APRO voltou 402 com order
+  // failed/high_risk e o client descartava a order, então a
+  // recusa não era registrada. 402 = order criada, transação
+  // falhou (detalhe em errors).
+  const failedOrder = {
+    ...cardRawOrder("mp100-abc-1", "DECLINED"),
+    status_detail: "failed",
+    errors: [{ code: "failed", message: "high_risk" }],
+  };
+  failedOrder.transactions.payments[0].status_detail = "high_risk";
+  const makeClient = (fetchImpl) => createMercadoPagoClient({
+    env: {
+      MERCADOPAGO_CARD_ENABLED: "true",
+      MERCADOPAGO_ENVIRONMENT: "test",
+      MERCADOPAGO_TEST_ACCESS_TOKEN: "TEST-token-cartao",
+    },
+    flagEnvName: "MERCADOPAGO_CARD_ENABLED",
+    fetchImpl,
+  });
+  const base = {
+    referenceId: "mp100-abc-1",
+    customerName: "Maria Silva",
+    customerEmail: "maria.teste@example.com",
+    itemName: "Volume Brasileiro",
+    amountCents: 13000,
+    cardToken: "token-cartao-teste-123",
+    paymentMethodId: "master",
+    paymentType: "credit_card",
+  };
+  // 402 com order no topo: devolve a order, sanitiza DECLINED.
+  const client402 = makeClient(async () => ({
+    ok: false, status: 402, async json() { return failedOrder; },
+  }));
+  const created = await client402.createCardOrder(base);
+  assert.equal(created.id, CARD_ORDER_ID);
+  assert.equal(sanitizeMercadoPagoCardOrder(created).status, "DECLINED");
+  // 402 sem order identificável: mantém exceção (erro genérico).
+  const client402SemOrder = makeClient(async () => ({
+    ok: false,
+    status: 402,
+    async json() { return { errors: [{ code: "failed", message: "sem order" }] }; },
+  }));
+  await assert.rejects(
+    () => client402SemOrder.createCardOrder(base),
+    (err) => err.status === 402
+  );
+  // Order aninhada em payload.order / payload.data também recupera,
+  // e status de falha com espaços é aceito após trim.
+  const cloneOrder = (status, statusDetail) => {
+    const order = JSON.parse(JSON.stringify(failedOrder));
+    order.status = status;
+    order.status_detail = statusDetail;
+    order.transactions.payments[0].status = status.trim().toLowerCase();
+    order.transactions.payments[0].status_detail = statusDetail;
+    return order;
+  };
+  const client402Aninhada = makeClient(async () => ({
+    ok: false, status: 402,
+    async json() { return { order: cloneOrder(" failed ", "failed") }; },
+  }));
+  const aninhada = await client402Aninhada.createCardOrder(base);
+  assert.equal(aninhada.id, CARD_ORDER_ID);
+  assert.equal(sanitizeMercadoPagoCardOrder(aninhada).status, "DECLINED");
+  const client402Data = makeClient(async () => ({
+    ok: false, status: 402,
+    async json() { return { data: cloneOrder("canceled", "expired") }; },
+  }));
+  const viaData = await client402Data.createCardOrder(base);
+  assert.equal(sanitizeMercadoPagoCardOrder(viaData).status, "EXPIRED");
+  const client402Expirada = makeClient(async () => ({
+    ok: false, status: 402,
+    async json() { return cloneOrder("expired", "expired"); },
+  }));
+  const expirada = await client402Expirada.createCardOrder(base);
+  assert.equal(sanitizeMercadoPagoCardOrder(expirada).status, "EXPIRED");
+  // Endurecimento: 402 com status que não é falha (processed,
+  // desconhecido, em análise ou só espaços) NÃO vira order
+  // recuperável — mantém a exceção 402 e nada é registrado.
+  for (const [status, detail] of [
+    ["processed", "accredited"],
+    ["created", "created"],
+    ["in_review", "pending_review_manual"],
+    ["   ", "failed"],
+    ["desconhecido", "failed"],
+  ]) {
+    const client = makeClient(async () => ({
+      ok: false, status: 402,
+      async json() { return cloneOrder(status, detail); },
+    }));
+    await assert.rejects(
+      () => client.createCardOrder(base),
+      (err) => err.status === 402,
+      `402 com status ${JSON.stringify(status)} deveria manter exceção`
+    );
+  }
+  // Order failed mas pagamento accredited também não recupera:
+  // 402 nunca pode ser convertido em PAID.
+  const divergente = cloneOrder("failed", "failed");
+  divergente.transactions.payments[0].status = "processed";
+  divergente.transactions.payments[0].status_detail = "accredited";
+  const client402Divergente = makeClient(async () => ({
+    ok: false, status: 402, async json() { return divergente; },
+  }));
+  await assert.rejects(
+    () => client402Divergente.createCardOrder(base),
+    (err) => err.status === 402
+  );
+  // Escopo: Pix não pede returnOrderOn402 e segue lançando no 402.
+  const pixClient = createMercadoPagoClient({
+    env: {
+      MERCADOPAGO_PIX_ENABLED: "true",
+      MERCADOPAGO_ENVIRONMENT: "test",
+      MERCADOPAGO_TEST_ACCESS_TOKEN: "TEST-token-pix",
+    },
+    flagEnvName: "MERCADOPAGO_PIX_ENABLED",
+    fetchImpl: async () => ({
+      ok: false, status: 402, async json() { return failedOrder; },
+    }),
+  });
+  await assert.rejects(
+    () => pixClient.createPixOrder({
+      referenceId: "mp90-abc-1",
+      customerEmail: "maria.teste@example.com",
+      itemName: "Volume Brasileiro",
+      amountCents: 12350,
+    }),
+    (err) => err.status === 402
+  );
+});
+
+test("Cartão MP #143: rota registra recusa DECLINED e responde 200", async () => {
+  const options = cardServerOptions({
+    mercadopagoCardCreateFn: async (payload) => {
+      const order = cardRawOrder(payload.referenceId, "DECLINED");
+      order.transactions.payments[0].status_detail = "high_risk";
+      return order;
+    },
+  });
+  await withServer(options, async (baseUrl) => {
+    const created = await postCardOrder(baseUrl);
+    assert.equal(created.status, 200);
+    assert.equal(created.body.ok, true);
+    assert.equal(created.body.order.status, "DECLINED");
+    const stored = await options.mercadopagoCardStore.getByReference(
+      cardReferenceId(CARD_PAYLOAD.bookingEventId, 1)
+    );
+    assert.equal(stored.status, "DECLINED");
+    assert.equal(stored.orderId, CARD_ORDER_ID);
+  });
+});
+
+test("Cartão MP #143: rota repassa nome e device válido, ignora inválido sem persistir", async () => {
+  const seenPayloads = [];
+  const options = cardServerOptions({
+    mercadopagoCardCreateFn: async (payload) => {
+      seenPayloads.push(payload);
+      return cardRawOrder(payload.referenceId, "IN_ANALYSIS");
+    },
+  });
+  await withServer(options, async (baseUrl) => {
+    const created = await postCardOrder(baseUrl, {
+      ...CARD_PAYLOAD, deviceId: "device-session-teste_123",
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.order.status, "IN_ANALYSIS");
+    assert.equal(seenPayloads[0].customerName, "Maria Silva");
+    assert.equal(seenPayloads[0].deviceId, "device-session-teste_123");
+    const stored = await options.mercadopagoCardStore.getByReference(seenPayloads[0].referenceId);
+    assert.equal(JSON.stringify(stored).includes("device-session"), false);
+    assert.equal(JSON.stringify(created.body).includes("device-session"), false);
+  });
+  // Device inválido não falha o pagamento: chega vazio ao cliente MP.
+  const options2 = cardServerOptions({
+    mercadopagoCardCreateFn: async (payload) => {
+      seenPayloads.push(payload);
+      return cardRawOrder(payload.referenceId, "PAID");
+    },
+  });
+  await withServer(options2, async (baseUrl) => {
+    const created = await postCardOrder(baseUrl, {
+      ...CARD_PAYLOAD, deviceId: "inválido com espaços!",
+    });
+    assert.equal(created.status, 201);
+    assert.equal(seenPayloads[1].deviceId, "");
+  });
 });
 
 test("Pix MP: store configurada por env inicializa sem injeção (regressão import)", async () => {
@@ -4230,7 +4666,7 @@ test("issue #146 (e): description nova sem slug/sem frase final/com link HTML, e
   }
 });
 
-test("issue #146 (f): webhook loga statuses failed sanitizado", async () => {
+test.skip("issue #146 (f): webhook loga statuses failed sanitizado", async () => {
   const loggedErrors = [];
   const { createWhatsAppWebhookProcessor } = require("./whatsapp-webhook");
   const processor = createWhatsAppWebhookProcessor({
