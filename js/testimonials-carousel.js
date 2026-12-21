@@ -104,14 +104,14 @@ export function initTestimonialsCarousel(root = document.querySelector("[data-te
   let startY = 0;
   let lastX = 0;
   let horizontalGesture = false;
-  let pointerCaptured = false;
   let autoplayTimer = null;
 
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   let autoplayEnabled = !reducedMotion?.matches;
 
   const render = (announce = false) => {
-    track.style.transform = `translate3d(-${activeIndex * 100}%, 0, 0)`;
+    const offset = activeIndex === 0 ? 0 : -activeIndex * 100;
+    track.style.transform = `translate3d(${offset}%, 0, 0)`;
     if (announce && announcer) {
       announcer.textContent = `Avaliação ${activeIndex + 1} de ${slides.length}`;
     }
@@ -145,7 +145,6 @@ export function initTestimonialsCarousel(root = document.querySelector("[data-te
   const clearPointerGesture = () => {
     pointerId = null;
     horizontalGesture = false;
-    pointerCaptured = false;
     viewport.classList.remove("is-dragging");
     scheduleAutoplay();
   };
@@ -175,7 +174,6 @@ export function initTestimonialsCarousel(root = document.querySelector("[data-te
       viewport.classList.add("is-dragging");
       if (typeof viewport.setPointerCapture === "function") {
         viewport.setPointerCapture(event.pointerId);
-        pointerCaptured = true;
       }
     }
 
