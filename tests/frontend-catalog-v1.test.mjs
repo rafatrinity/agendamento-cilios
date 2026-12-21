@@ -163,7 +163,8 @@ test("issue #170: catálogo compacto usa miniaturas 3:4, duração no cabeçalho
       /white-space:\s*nowrap/.test(durationRule[1]) &&
       !/margin-left:\s*auto/.test(durationRule[1]),
     "duração deve ficar junto ao badge e não quebrar"
-  );  assert.ok(catalogCss.includes("-webkit-line-clamp: 2"));
+  );
+  assert.ok(catalogCss.includes("-webkit-line-clamp: 2"));
   assert.ok(mainJs.includes('class="catalog-v1-duration"><span aria-hidden="true">◷</span> ${escapeHtml(proc.durationLabel)}'));
   assert.ok(mainJs.includes('<div class="catalog-v1-meta-row">'));
   assert.ok(mainJs.includes('<strong class="catalog-v1-price">${formatBRL(proc.price)}</strong> <s class="catalog-v1-price-original"'));
