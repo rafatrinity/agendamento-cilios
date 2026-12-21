@@ -657,6 +657,10 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
   }, { passive: false });
   const finish = () => {
     if (startY === null) return;
+    if (!sheet.classList.contains("is-dragging")) {
+      reset();
+      return;
+    }
     const deltaY = Math.max(0, lastY - startY);
     const velocity = performance.now() - lastMoveAt <= 100 ? recentDownwardVelocity : 0;
     const shouldClose = deltaY > sheet.getBoundingClientRect().height * 0.22 || (deltaY > 35 && velocity > 0.55);
