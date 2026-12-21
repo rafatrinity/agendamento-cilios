@@ -918,7 +918,7 @@ body:has(#consultPanel:not(.hidden)) .home-mobile-bar {
   }
 
   .hero-next-slot-copy { flex: 0 1 auto; }
-  .hero-next-slot-label { font-size: .59rem; }
+  .hero-next-slot-label { font: 500 .59rem/1.2 var(--sans); }
   .hero-next-slot-value { font: 700 .76rem/1.2 var(--sans); }
 
   .hero-proof-card {
@@ -942,7 +942,6 @@ body:has(#consultPanel:not(.hidden)) .home-mobile-bar {
     -webkit-line-clamp: 3;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-family: var(--sans);
     font: italic 500 .76rem/1.32 var(--sans);
     color: #FFFFFF;
     margin: 0 0 7px;
