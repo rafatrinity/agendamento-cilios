@@ -527,3 +527,14 @@ body:has(#waitlistSheetModal:not(.hidden)) .home-mobile-bar {
 @media (max-width: 520px) {
   .catalog-v1-badge--unavailable { max-width: none; flex: 0 0 auto; overflow: visible; text-overflow: clip; font-size: .62rem; letter-spacing: .02em; padding-inline: 7px; }
 }
+
+@keyframes issue175SheetRise {
+  from { transform: translate3d(0, 100%, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+#waitlistSheetModal .waitlist-sheet-card {
+  animation: issue175SheetRise 360ms cubic-bezier(.22, 1, .36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  #waitlistSheetModal .waitlist-sheet-card { animation-duration: 120ms; }
+}
