@@ -3181,7 +3181,7 @@ img {
   }
 
   #procedureDetailsModal {
-    padding: 0 0 max(0px, 100lvh - 100dvh);
+    padding: 0;
   }
 
   #procedureDetailsModal .details-modal-card {
