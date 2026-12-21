@@ -126,7 +126,7 @@ test("detalhes V1: três destaques de fallback, Pix configurável e gesto no scr
   assert.match(mainJs, /fallbackHighlights\.filter\(Boolean\)\.slice\(0, 3\)/);
   assert.match(mainJs, /Math\.max\(0, Math\.min\(100, configuredDiscount\)\)/);
   assert.match(mainJs, /#procedureDetailsModal \.details-v1-sheet/);
-  assert.match(mainJs, /const detailsBody = detailsCard;/);
+  assert.match(mainJs, /const scrollArea = sheet\.querySelector\("\.modal-body"\) \|\| sheet;/);
 });
 
 test("reabrir detalhes sempre retorna o bottom sheet ao topo", async () => {
