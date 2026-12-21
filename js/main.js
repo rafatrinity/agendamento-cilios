@@ -1232,7 +1232,7 @@ function openPaidSuccessScreen(booking, {
     : "Pagamento confirmado com sucesso.";
   content.innerHTML = `
     <h1 id="paidSuccessTitle" class="v1-paid-success-title">Horário reservado!</h1>
-    <p class="v1-paid-success-subtitle">${subtitle}</p>
+    <p class="v1-paid-success-subtitle"></p>
     <p class="v1-paid-success-greeting"></p>
     <section class="v1-paid-success-summary" aria-label="Resumo do agendamento">
       <strong class="v1-paid-success-procedure"></strong>
@@ -1249,6 +1249,7 @@ function openPaidSuccessScreen(booking, {
       <a class="pay-v1-btn pay-v1-btn--secondary v1-paid-success-whatsapp" target="_blank" rel="noopener noreferrer"><svg class="v1-paid-success-whatsapp-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20.1 3.9A11.8 11.8 0 0 0 1.5 18.1L0 24l6-1.6A11.9 11.9 0 0 0 24 12a11.8 11.8 0 0 0-3.9-8.1ZM12 21.8a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.5.9.9-3.4-.2-.4A9.8 9.8 0 1 1 12 21.8Zm5.4-7.3c-.3-.2-1.7-.9-2-.9s-.5-.2-.7.2-.8.9-1 1.1-.4.2-.7.1a8 8 0 0 1-2.4-1.5 9 9 0 0 1-1.7-2.1c-.2-.3 0-.5.1-.7l.5-.6.3-.5c.1-.2 0-.4 0-.6l-.9-2.1c-.2-.5-.5-.4-.7-.4h-.6c-.2 0-.6.1-.9.4s-1.2 1.2-1.2 2.9 1.2 3.3 1.4 3.5a11 11 0 0 0 4.3 3.8c.6.3 1.1.5 1.5.6.6.2 1.2.2 1.7.1.5-.1 1.7-.7 1.9-1.4s.2-1.3.2-1.4-.2-.3-.5-.5Z"/></svg><span>Falar com a Amanda</span></a>
       <button class="pay-v1-btn pay-v1-btn--ghost v1-paid-success-home" type="button">Voltar ao início</button>
     </div>`;
+  content.querySelector(".v1-paid-success-subtitle").textContent = subtitle;
   content.querySelector(".v1-paid-success-greeting").textContent = firstName ? `Te esperamos, ${firstName}.` : "Te esperamos em breve.";
   content.querySelector(".v1-paid-success-procedure").textContent = booking.proc?.name || "Seu procedimento";
   content.querySelector(".v1-paid-success-date").textContent = `${booking.dayLabel || booking.dateIso || "Data a confirmar"} · ${formatPaidSuccessTimeRange(booking)}`;
