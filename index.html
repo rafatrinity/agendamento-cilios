@@ -169,7 +169,7 @@
           </a>
         </div>
 
-        <div class="hero-proof-card" aria-label="Feedback real de cliente do Atelier Cílios">
+        <section class="hero-proof-card" aria-label="Avaliações reais de clientes do Atelier Cílios">
           <div class="hero-proof-stars" aria-label="Cinco estrelas">
             <span aria-hidden="true">★</span>
             <span aria-hidden="true">★</span>
@@ -177,9 +177,26 @@
             <span aria-hidden="true">★</span>
             <span aria-hidden="true">★</span>
           </div>
-          <p class="hero-proof-headline">“Foi um prazeeeer te conhecer e conhecer seu trabalho ❤️ fez exatamente como eu qria to apaixonada. Trabalho impecável”</p>
+          <div class="hero-testimonial-carousel" data-testimonial-carousel role="region" aria-roledescription="carrossel" aria-label="13 avaliações de clientes">
+            <div class="hero-testimonial-viewport" data-testimonial-viewport role="group" tabindex="0" aria-label="Depoimentos. Deslize para ver a próxima avaliação.">
+              <div class="hero-testimonial-track" data-testimonial-track></div>
+            </div>
+            <div class="hero-testimonial-controls">
+              <button class="hero-testimonial-control" type="button" data-testimonial-prev aria-label="Ver avaliação anterior">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6"/></svg>
+              </button>
+              <span class="hero-testimonial-status" data-testimonial-status aria-live="off">1 / 13</span>
+              <button class="hero-testimonial-control" type="button" data-testimonial-toggle aria-label="Reprodução automática" aria-pressed="true">
+                <svg class="hero-testimonial-icon hero-testimonial-icon--pause" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5v14M16 5v14"/></svg>
+                <svg class="hero-testimonial-icon hero-testimonial-icon--play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 5 11 7-11 7z"/></svg>
+              </button>
+              <button class="hero-testimonial-control" type="button" data-testimonial-next aria-label="Ver próxima avaliação">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
+            </div>
+          </div>
           <a class="hero-proof-instagram" href="https://www.instagram.com/stories/highlights/18087718447864535/" target="_blank" rel="noopener noreferrer">VER AVALIAÇÕES REAIS NO INSTAGRAM ↗</a>
-        </div>
+        </section>
       </div>
     </section>
 
@@ -781,5 +798,6 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script type="module" src="js/main.js"></script>
   <script type="module" src="js/home-v1.js"></script>
+  <script type="module" src="js/testimonials-carousel.js"></script>
 </body>
 </html>
