@@ -113,7 +113,7 @@ export function initTestimonialsCarousel(root = document.querySelector("[data-te
     // Evita -0% no primeiro slide, mantendo o estado inicial determinístico.
     const offset = activeIndex === 0 ? 0 : -activeIndex * 100;
     track.style.transform = `translate3d(${offset}%, 0, 0)`;
-    if (announce && announcer) {
+    if (announce === true && announcer) {
       announcer.textContent = `Avaliação ${activeIndex + 1} de ${slides.length}`;
     }
   };
@@ -173,7 +173,11 @@ export function initTestimonialsCarousel(root = document.querySelector("[data-te
       stopAutoplay();
       viewport.classList.add("is-dragging");
       if (typeof viewport.setPointerCapture === "function") {
-        viewport.setPointerCapture(event.pointerId);
+        try {
+          viewport.setPointerCapture(event.pointerId);
+        } catch (error) {
+          if (error?.name !== "NotFoundError") throw error;
+        }
       }
     }
 
@@ -219,10 +223,18 @@ export function initTestimonialsCarousel(root = document.querySelector("[data-te
     else stopAutoplay();
   });
 
-  window.addEventListener("resize", render, { passive: true });
+  window.addEventListener("resize", () => render(), { passive: true });
 
   render();
   scheduleAutoplay();
 }
 
-if(typeof document!=="undefined"){const init=()=>initTestimonialsCarousel();if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();}
+if (typeof document !== "undefined") {
+  const init = () => initTestimonialsCarousel();
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init, { once: true });
+  } else {
+    init();
+  }
+}
