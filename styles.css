@@ -4515,3 +4515,16 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 #procedureDetailsModal .details-v1-sheet.is-dragging,
 #waitlistSheetModal .waitlist-sheet-card.is-dragging { will-change: transform; }
 #waitlistSheetModal .waitlist-sheet-card { margin-bottom: 0; }
+
+
+/* Issue #175 — redução de movimento também prevalece sobre os overrides mobile. */
+@media (prefers-reduced-motion: reduce) {
+  #procedureDetailsModal.details-v1-backdrop,
+  #procedureDetailsModal .details-v1-hero-img,
+  #procedureDetailsModal .details-v1-sheet,
+  #waitlistSheetModal,
+  #waitlistSheetModal .waitlist-sheet-card {
+    animation: none !important;
+    transition: none !important;
+  }
+}
