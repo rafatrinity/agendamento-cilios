@@ -4513,7 +4513,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 
 /* Issue #175 — viewport dinâmico e área segura dos painéis móveis. */
 #procedureDetailsModal .details-v1-shell { height: 100dvh; min-height: 100dvh; }
-#procedureDetailsModal .details-v1-sheet { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+#procedureDetailsModal .details-v1-sheet { padding-bottom: 0; }
 #procedureDetailsModal .details-v1-sheet.is-dragging,
 #waitlistSheetModal .waitlist-sheet-card.is-dragging { will-change: transform; }
 #waitlistSheetModal .waitlist-sheet-card { margin-bottom: 0; }
