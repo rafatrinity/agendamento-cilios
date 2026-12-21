@@ -820,7 +820,21 @@
 }
 
 #bookingModal .booking-review-heading {
-  display: none;
+  display: block;
+}
+
+/* Texto disponível a tecnologias assistivas sem alterar o layout visual. */
+#bookingModal .sr-only,
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 #bookingModal .booking-step-progress {
@@ -1033,6 +1047,11 @@
 #bookingModal .booking-footer-buttons {
   flex: 0 0 auto;
   width: auto;
+}
+
+#bookingModal #bookingModalActions:not(.is-review) .booking-footer-buttons,
+#bookingModal #bookingModalActions:not(.is-review) #confirmBookingBtn {
+  width: 100%;
 }
 
 #bookingModal #bookingModalActions #confirmBookingBtn {
