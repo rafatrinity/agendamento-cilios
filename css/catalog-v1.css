@@ -533,6 +533,13 @@ body:has(#waitlistSheetModal:not(.hidden)) .home-mobile-bar {
   .catalog-v1-badge--unavailable { max-width: none; flex: 0 0 auto; overflow: visible; text-overflow: clip; font-size: .62rem; letter-spacing: .02em; padding-inline: 7px; }
 }
 
+/* Em aparelhos estreitos, permita quebra antes de qualquer badge ultrapassar o card. */
+@media (max-width: 360px) {
+  .catalog-v1-badges { flex-wrap: wrap; }
+  .catalog-v1-badge--unavailable { max-width: 100%; min-width: 0; }
+  .catalog-v1-duration { flex: 0 0 auto; }
+}
+
 @keyframes issue175SheetRise {
   from { transform: translate3d(0, 100%, 0); }
   to { transform: translate3d(0, 0, 0); }
