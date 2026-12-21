@@ -106,3 +106,129 @@ test("renderização DOM substitui fallback com todos os slides usando textConte
   assert.equal(slides[12].dataset.testimonialIndex, "12");
   assert.equal(slides[0].attributes["aria-label"], "1 de 13");
 });
+
+test("interações do carrossel atualizam posição, anúncio, autoplay e resize", async () => {
+  const { initTestimonialsCarousel } = await import("../js/testimonials-carousel.js");
+  class FakeElement {
+    constructor(tagName, ownerDocument) {
+      this.tagName = tagName;
+      this.ownerDocument = ownerDocument;
+      this.children = [];
+      this.dataset = {};
+      this.attributes = {};
+      this.listeners = {};
+      this.className = "";
+      this.classList = { toggle() {} };
+      this.hidden = false;
+      this.clientWidth = 320;
+      this.scrollLeft = 0;
+      this.textContent = "";
+    }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    append(...children) { this.children.push(...children); }
+    replaceChildren(...children) { this.children = children; }
+    addEventListener(name, callback) {
+      (this.listeners[name] ||= []).push(callback);
+    }
+    dispatch(name) {
+      for (const callback of this.listeners[name] || []) callback({ type: name });
+    }
+    querySelector(selector) { return this.parts?.[selector] || null; }
+    scrollTo({ left }) {
+      this.scrollLeft = left;
+      this.dispatch("scroll");
+    }
+    getClientRects() { return [1]; }
+    contains() { return false; }
+  }
+  const timers = new Map();
+  let nextTimerId = 1;
+  const fakeWindow = {
+    listeners: {},
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    setInterval(callback) {
+      const id = nextTimerId++;
+      timers.set(id, callback);
+      return id;
+    },
+    clearInterval(id) { timers.delete(id); },
+    addEventListener(name, callback) {
+      (this.listeners[name] ||= []).push(callback);
+    },
+    dispatch(name) {
+      for (const callback of this.listeners[name] || []) callback({ type: name });
+    }
+  };
+  const fakeDocument = {
+    hidden: false,
+    activeElement: null,
+    createElement(tagName) { return new FakeElement(tagName, fakeDocument); },
+    addEventListener() {}
+  };
+  const previousGlobals = { window: globalThis.window, document: globalThis.document };
+  const hadWindow = Object.hasOwn(globalThis, "window");
+  const hadDocument = Object.hasOwn(globalThis, "document");
+  globalThis.window = fakeWindow;
+  globalThis.document = fakeDocument;
+
+  try {
+    const root = new FakeElement("section", fakeDocument);
+    const viewport = new FakeElement("div", fakeDocument);
+    const track = new FakeElement("div", fakeDocument);
+    const previous = new FakeElement("button", fakeDocument);
+    const next = new FakeElement("button", fakeDocument);
+    const toggle = new FakeElement("button", fakeDocument);
+    const status = new FakeElement("span", fakeDocument);
+    const announcer = new FakeElement("span", fakeDocument);
+    const controls = new FakeElement("div", fakeDocument);
+    controls.hidden = true;
+    root.parts = {
+      "[data-testimonial-viewport]": viewport,
+      "[data-testimonial-track]": track,
+      "[data-testimonial-prev]": previous,
+      "[data-testimonial-next]": next,
+      "[data-testimonial-toggle]": toggle,
+      "[data-testimonial-status]": status,
+      "[data-testimonial-announcer]": announcer,
+      "[data-testimonial-controls]": controls
+    };
+
+    initTestimonialsCarousel(root);
+    assert.equal(controls.hidden, false);
+    assert.equal(timers.size, 1, "autoplay inicia quando motion reduzido não está ativo");
+
+    toggle.dispatch("click");
+    assert.equal(toggle.attributes["aria-pressed"], "false");
+    assert.equal(timers.size, 0, "pausar remove o timer");
+
+    toggle.dispatch("click");
+    assert.equal(toggle.attributes["aria-pressed"], "true");
+    assert.equal(timers.size, 1, "retomar recria o timer");
+
+    next.dispatch("click");
+    assert.equal(status.textContent, "2 / 13");
+    assert.equal(announcer.textContent, "Avaliação 2 de 13");
+    previous.dispatch("click");
+    assert.equal(status.textContent, "1 / 13");
+    assert.equal(announcer.textContent, "Avaliação 1 de 13");
+
+    viewport.scrollLeft = viewport.clientWidth * 2;
+    viewport.dispatch("scroll");
+    assert.equal(status.textContent, "3 / 13", "scroll manual sincroniza o indicador");
+
+    viewport.clientWidth = 400;
+    fakeWindow.dispatch("resize");
+    assert.equal(viewport.scrollLeft, 800, "resize preserva o slide ativo");
+
+    toggle.dispatch("click");
+    toggle.dispatch("click");
+    const autoplay = [...timers.values()][0];
+    autoplay();
+    assert.equal(status.textContent, "4 / 13", "timer avança para o próximo slide");
+  } finally {
+    if (hadWindow) globalThis.window = previousGlobals.window;
+    else delete globalThis.window;
+    if (hadDocument) globalThis.document = previousGlobals.document;
+    else delete globalThis.document;
+  }
+});
