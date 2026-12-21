@@ -614,13 +614,13 @@ function bindBottomSheetSwipe(sheet, onClose) {
     if (!onHandle && scrollArea.scrollTop > 0) return;
     startY = lastY = event.touches[0].clientY;
     startedAt = performance.now();
-    sheet.style.animation = "none";
   }, { passive: true });
   sheet.addEventListener("touchmove", (event) => {
     if (startY === null || event.touches.length !== 1) return;
     const deltaY = Math.max(0, event.touches[0].clientY - startY);
     lastY = event.touches[0].clientY;
     if (!deltaY) return;
+    sheet.style.animation = "none";
     sheet.classList.add("is-dragging");
     sheet.style.transform = "translate3d(0, " + deltaY + "px, 0)";
     if (event.cancelable) event.preventDefault();
