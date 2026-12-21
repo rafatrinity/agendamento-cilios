@@ -110,6 +110,7 @@ export function initTestimonialsCarousel(root = document.querySelector("[data-te
   let autoplayEnabled = !reducedMotion?.matches;
 
   const render = (announce = false) => {
+    // Evita -0% no primeiro slide, mantendo o estado inicial determinístico.
     const offset = activeIndex === 0 ? 0 : -activeIndex * 100;
     track.style.transform = `translate3d(${offset}%, 0, 0)`;
     if (announce && announcer) {
