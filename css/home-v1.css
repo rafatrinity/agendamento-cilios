@@ -1043,3 +1043,19 @@ body:has(#consultPanel:not(.hidden)) .home-mobile-bar {
   outline-offset: 3px;
   border-radius: 2px;
 }
+
+
+/* Issue #177 — contenção do carrossel e swipe sem controles visuais. */
+html, body { max-width:100%; overflow-x:clip; }
+.hero-v1-inner,.hero-v1-copy,.hero-v1-visual,.hero-proof-card,.hero-testimonial-carousel,.hero-testimonial-viewport,.hero-testimonial-track,.hero-testimonial-slide {
+ box-sizing:border-box; min-width:0; max-width:100%;
+}
+.hero-v1-inner { grid-template-columns:minmax(0,1fr); }
+.hero-proof-card { width:100%; overflow:hidden; }
+.hero-testimonial-carousel { width:100%; overflow:hidden; }
+.hero-testimonial-viewport { width:100%; overflow:hidden; touch-action:pan-y; user-select:none; -webkit-user-select:none; cursor:grab; }
+.hero-testimonial-viewport.is-dragging { cursor:grabbing; }
+.hero-testimonial-track { display:flex; width:100%; will-change:transform; transition:transform 320ms ease; }
+.hero-testimonial-slide { flex:0 0 100%; width:100%; min-width:0; }
+.hero-testimonial-controls,.hero-testimonial-control,.hero-testimonial-status { display:none !important; }
+@media (prefers-reduced-motion:reduce) { .hero-testimonial-track { transition:none; } }

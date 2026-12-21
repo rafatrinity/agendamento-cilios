@@ -87,133 +87,26 @@ export function renderTestimonials(track, testimonials = TESTIMONIALS) {
 }
 
 export function initTestimonialsCarousel(root = document.querySelector("[data-testimonial-carousel]")) {
-  if (!root || root.dataset.initialized === "true") return;
-  const viewport = root.querySelector("[data-testimonial-viewport]");
-  const track = root.querySelector("[data-testimonial-track]");
-  const previous = root.querySelector("[data-testimonial-prev]");
-  const next = root.querySelector("[data-testimonial-next]");
-  const toggle = root.querySelector("[data-testimonial-toggle]");
-  const status = root.querySelector("[data-testimonial-status]");
-  const announcer = root.querySelector("[data-testimonial-announcer]");
-  const controls = root.querySelector("[data-testimonial-controls]");
-  if (!viewport || !track || !previous || !next || !toggle || !status || !controls) return;
-
-  const slides = renderTestimonials(track);
-  if (slides.length < 2) return;
-  root.dataset.initialized = "true";
-  controls.hidden = false;
-
-  let activeIndex = 0;
-  let pointerDown = false;
-  let hovered = false;
-  let focused = false;
-  let pauseUntil = 0;
-  let autoplayTimer = null;
-  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-  let autoplayEnabled = !reducedMotion?.matches;
-
-  const updateStatus = () => {
-    status.textContent = `${activeIndex + 1} / ${slides.length}`;
-  };
-  const announceManualNavigation = () => {
-    if (announcer) announcer.textContent = `Avaliação ${activeIndex + 1} de ${slides.length}`;
-  };
-  const updateToggle = () => {
-    toggle.setAttribute("aria-pressed", String(autoplayEnabled));
-    toggle.setAttribute("aria-label", "Reprodução automática");
-    toggle.classList.toggle("is-paused", !autoplayEnabled);
-  };
-
-  const goTo = (requestedIndex, userInitiated = false) => {
-    const wrapsAround = requestedIndex < 0 || requestedIndex >= slides.length;
-    activeIndex = wrapTestimonialIndex(0, requestedIndex, slides.length);
-    if (userInitiated) pauseUntil = Date.now() + 9000;
-    viewport.scrollTo({
-      left: activeIndex * viewport.clientWidth,
-      behavior: reducedMotion?.matches || wrapsAround ? "auto" : "smooth"
-    });
-    updateStatus();
-    if (userInitiated) announceManualNavigation();
-  };
-
-  const syncFromScroll = () => {
-    if (viewport.clientWidth <= 0) return;
-    const nextIndex = Math.round(viewport.scrollLeft / viewport.clientWidth);
-    activeIndex = Math.min(slides.length - 1, Math.max(0, nextIndex));
-    updateStatus();
-  };
-
-  const isPaused = () => document.hidden || root.getClientRects().length === 0 || hovered || focused || pointerDown || Date.now() < pauseUntil;
-  const startAutoplay = () => {
-    if (autoplayTimer || !autoplayEnabled) return;
-    autoplayTimer = window.setInterval(() => {
-      if (!isPaused()) goTo(activeIndex + 1);
-    }, 6000);
-  };
-  const stopAutoplay = () => {
-    if (autoplayTimer) window.clearInterval(autoplayTimer);
-    autoplayTimer = null;
-  };
-
-  previous.addEventListener("click", () => goTo(activeIndex - 1, true));
-  next.addEventListener("click", () => goTo(activeIndex + 1, true));
-  toggle.addEventListener("click", () => {
-    autoplayEnabled = !autoplayEnabled;
-    updateToggle();
-    if (autoplayEnabled) {
-      pauseUntil = 0;
-      focused = false;
-      startAutoplay();
-    } else {
-      stopAutoplay();
-    }
-  });
-  viewport.addEventListener("scroll", syncFromScroll, { passive: true });
-  viewport.addEventListener("wheel", () => { pauseUntil = Date.now() + 9000; }, { passive: true });
-  viewport.addEventListener("pointerdown", () => {
-    pointerDown = true;
-    pauseUntil = Date.now() + 9000;
-  });
-  window.addEventListener("pointerup", () => {
-    if (!pointerDown) return;
-    pointerDown = false;
-    pauseUntil = Date.now() + 9000;
-  });
-  window.addEventListener("pointercancel", () => { pointerDown = false; });
-  root.addEventListener("mouseenter", () => { hovered = true; });
-  root.addEventListener("mouseleave", () => { hovered = false; });
-  root.addEventListener("focusin", () => { focused = true; });
-  root.addEventListener("focusout", () => {
-    window.setTimeout(() => {
-      focused = root.contains(document.activeElement);
-      if (!focused) pauseUntil = Date.now() + 9000;
-    }, 0);
-  });
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) pauseUntil = Date.now() + 1000;
-  });
-  window.addEventListener("resize", () => {
-    viewport.scrollTo({ left: activeIndex * viewport.clientWidth, behavior: "auto" });
-  }, { passive: true });
-
-  reducedMotion?.addEventListener?.("change", (event) => {
-    if (event.matches) {
-      autoplayEnabled = false;
-      stopAutoplay();
-    }
-    updateToggle();
-  });
-
-  updateStatus();
-  updateToggle();
-  if (autoplayEnabled) startAutoplay();
+ if (!root || root.dataset.initialized === "true") return;
+ const viewport=root.querySelector("[data-testimonial-viewport]"), track=root.querySelector("[data-testimonial-track]"), announcer=root.querySelector("[data-testimonial-announcer]");
+ if(!viewport||!track) return;
+ const slides=renderTestimonials(track); if(slides.length<2) return;
+ root.dataset.initialized="true";
+ let activeIndex=0,pointerId=null,startX=0,startY=0,lastX=0,horizontalGesture=false,autoplayTimer=null;
+ const reducedMotion=window.matchMedia?.("(prefers-reduced-motion: reduce)");
+ let autoplayEnabled=!reducedMotion?.matches;
+ const render=(announce=false)=>{track.style.transform=`translate3d(-${activeIndex*100}%,0,0)`;if(announce&&announcer)announcer.textContent=`Avaliação ${activeIndex+1} de ${slides.length}`;};
+ const stopAutoplay=()=>{if(autoplayTimer!==null)window.clearTimeout(autoplayTimer);autoplayTimer=null;};
+ const scheduleAutoplay=()=>{stopAutoplay();if(!autoplayEnabled||document.hidden)return;autoplayTimer=window.setTimeout(()=>{autoplayTimer=null;if(root.getClientRects().length>0&&!document.hidden&&pointerId===null){activeIndex=wrapTestimonialIndex(activeIndex,1,slides.length);render();}scheduleAutoplay();},4500);};
+ const goTo=delta=>{activeIndex=wrapTestimonialIndex(activeIndex,delta,slides.length);render(true);scheduleAutoplay();};
+ viewport.addEventListener("pointerdown",event=>{if(event.isPrimary===false||(event.pointerType==="mouse"&&event.button!==0))return;pointerId=event.pointerId;startX=lastX=event.clientX;startY=event.clientY;horizontalGesture=false;viewport.classList.add("is-dragging");viewport.setPointerCapture?.(event.pointerId);stopAutoplay();});
+ viewport.addEventListener("pointermove",event=>{if(pointerId!==event.pointerId)return;const dx=event.clientX-startX,dy=event.clientY-startY;if(!horizontalGesture&&Math.abs(dx)>8&&Math.abs(dx)>Math.abs(dy))horizontalGesture=true;if(!horizontalGesture)return;event.preventDefault();lastX=event.clientX;},{passive:false});
+ const finish=event=>{if(pointerId!==event.pointerId)return;const distance=lastX-startX,move=horizontalGesture&&Math.abs(distance)>=40;pointerId=null;horizontalGesture=false;viewport.classList.remove("is-dragging");if(move)goTo(distance<0?1:-1);else scheduleAutoplay();};
+ viewport.addEventListener("pointerup",finish);
+ viewport.addEventListener("pointercancel",event=>{if(pointerId!==event.pointerId)return;pointerId=null;horizontalGesture=false;viewport.classList.remove("is-dragging");scheduleAutoplay();});
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)stopAutoplay();else scheduleAutoplay();});
+ reducedMotion?.addEventListener?.("change",event=>{autoplayEnabled=!event.matches;if(autoplayEnabled)scheduleAutoplay();else stopAutoplay();});
+ window.addEventListener("resize",()=>render(),{passive:true});
+ render();scheduleAutoplay();
 }
-
-if (typeof document !== "undefined") {
-  const init = () => initTestimonialsCarousel();
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init, { once: true });
-  } else {
-    init();
-  }
-}
+if(typeof document!=="undefined"){const init=()=>initTestimonialsCarousel();if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();}
