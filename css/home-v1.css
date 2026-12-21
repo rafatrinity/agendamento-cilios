@@ -383,22 +383,6 @@ body {
   font-weight: 700;
 }
 
-.hero-proof-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #E3C07B;
-}
-
-.hero-proof-sep {
-  opacity: 0.55;
-}
-
 /* Barra inferior fixa mobile com preço dinâmico e CTA ~56px */
 .home-mobile-bar {
   position: fixed;
@@ -776,23 +760,6 @@ body {
   }
 }
 
-@media (max-width: 360px) {
-  .topbar-inner,
-  .hero-v1-inner,
-  .home-mobile-bar {
-    padding-inline: 18px;
-  }
-
-  .hero-next-slot-card {
-    right: 0;
-    bottom: 0;
-  }
-
-  .home-mobile-bar-cta {
-    padding-inline: 18px;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .hero-proof-stars span {
     animation: none;
@@ -950,11 +917,10 @@ body:has(#consultPanel:not(.hidden)) .home-mobile-bar {
   .hero-proof-instagram {
     display: inline-flex;
     align-items: center;
-    min-height: 20px;
+    min-height: 32px;
     color: #E3C07B;
-    font: 700 .57rem/1.2 var(--sans);
+    font: 700 .625rem/1.2 var(--sans);
     letter-spacing: .09em;
-    line-height: 1.2;
     text-decoration: underline;
     text-underline-offset: 3px;
   }
@@ -976,7 +942,7 @@ body:has(#consultPanel:not(.hidden)) .home-mobile-bar {
   .hero-v1-visual { width: calc(100% + 6px); margin-inline: -3px; }
   .hero-proof-card { padding: 10px 14px 9px; }
   .hero-proof-headline { font: italic 500 .72rem/1.32 var(--sans); }
-  .hero-proof-instagram { font: 700 .53rem/1.2 var(--sans); }
+  .hero-proof-instagram { font-size: .6rem; }
 }
 
 /* O link externo permanece acessível e o cartão respeita a área segura. */
