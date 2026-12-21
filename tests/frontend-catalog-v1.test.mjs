@@ -252,7 +252,7 @@ function createBottomSheetHarness({ reducedMotion = false, scrollTop = 0, target
     performance: { now: () => now },
   };
   const source = globalThis.__bottomSheetSource;
-  vm.runInNewContext(`const bottomSheetSwipeResetters = new WeakMap();\\n${source}`, context);
+  vm.runInNewContext(`const bottomSheetSwipeResetters = new WeakMap();\n${source}`, context);
   const closed = [];
   const scrollArea = { scrollTop };
   const reset = context.bindBottomSheetSwipe(sheet, () => closed.push(true), scrollArea);
@@ -331,7 +331,7 @@ test("issue #175: bindBottomSheetSwipe executa corretamente os gestos e suas gua
     handleOnScrolledSheet.start();
     handleOnScrolledSheet.move(260);
     handleOnScrolledSheet.end();
-    assert.equal(handleOnScrolledSheet.closed.length, 0, "handle deve permitir swipe mesmo com scroll interno");
+    assert.equal(handleOnScrolledSheet.sheet.classList.contains("is-closing"), true, "handle deve permitir swipe mesmo com scroll interno");
 
     const externallyClosed = createBottomSheetHarness();
     externallyClosed.start();
