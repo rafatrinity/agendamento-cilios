@@ -263,9 +263,9 @@ body:has(.catalog-bottom-bar.hidden) .catalog-v1 {
 
 .catalog-v1-duration {
   color: rgba(35, 31, 30, 0.76);
-  margin-left: auto;
   font-size: 0.76rem;
   font-weight: 600;
+  flex-shrink: 0;
   white-space: nowrap;
 }
 
@@ -505,11 +505,11 @@ body:has(#waitlistSheetModal:not(.hidden)) .home-mobile-bar {
 @media (max-width: 520px) {
   .catalog-v1-toolbar { margin-bottom: 10px; }
   .catalog-v1-tabs { padding: 3px; }
-  .catalog-v1-tab { min-height: 44px; padding: 7px 12px; font-size: 0.88rem; }
+  .catalog-v1-tab { min-height: 38px; padding: 7px 12px; font-size: 0.88rem; }
   .catalog-v1-grid { gap: 9px; }
   .catalog-v1-card { min-height: 0; }
   .catalog-v1-badges { flex-wrap: nowrap; }
   .catalog-v1-badge { max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .catalog-v1-duration { font-size: 0.72rem; }
+  .catalog-v1-duration { font-size: 0.72rem; flex-shrink: 0; white-space: nowrap; }
   .catalog-v1-price-group { gap: 5px; }
 }
