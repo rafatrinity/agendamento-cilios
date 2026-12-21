@@ -2996,6 +2996,8 @@ function setBookingReviewStage(isReview) {
 function renderBookingReview(booking) {
   lastReviewBooking = booking;
   const basePrice = booking.proc.basePrice ?? booking.proc.price;
+  const removalPrice = Number(booking.proc.removalAddonPrice) || 0;
+  const totalPrice = booking.proc.price ?? (basePrice + removalPrice);
   const endTime = formatTimeFromMinutes(
     Number(booking.time.slice(0, 2)) * 60 + Number(booking.time.slice(3, 5)) + booking.proc.durationMin
   );
@@ -3016,21 +3018,41 @@ function renderBookingReview(booking) {
   schedule.textContent = `${booking.dayLabel} · ${booking.time}–${endTime}`;
   details.append(procedure, schedule);
 
+  const priceGroup = document.createElement("div");
+  priceGroup.className = "booking-review-price";
+  const calendar = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  calendar.setAttribute("class", "booking-review-calendar");
+  calendar.setAttribute("viewBox", "0 0 24 24");
+  calendar.setAttribute("fill", "none");
+  calendar.setAttribute("stroke", "currentColor");
+  calendar.setAttribute("stroke-width", "1.7");
+  calendar.setAttribute("stroke-linecap", "round");
+  calendar.setAttribute("stroke-linejoin", "round");
+  calendar.setAttribute("aria-hidden", "true");
+  const calendarPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  calendarPath.setAttribute("d", "M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z");
+  calendar.appendChild(calendarPath);
+
   const price = document.createElement("strong");
   price.className = "booking-review-base-price";
   price.textContent = formatBRL(basePrice);
-  mainRow.append(details, price);
+  priceGroup.append(calendar, price);
+  mainRow.append(details, priceGroup);
   summary.appendChild(mainRow);
 
-  if (booking.proc.removalAddonPrice > 0) {
-    const addonRow = document.createElement("div");
-    addonRow.className = "booking-review-item is-addon";
-    const addonLabel = document.createElement("span");
-    addonLabel.textContent = "Remoção";
-    const addonPrice = document.createElement("strong");
-    addonPrice.textContent = `+ ${formatBRL(booking.proc.removalAddonPrice)}`;
-    addonRow.append(addonLabel, addonPrice);
-    summary.appendChild(addonRow);
+  if (removalPrice > 0) {
+    const totalRow = document.createElement("div");
+    totalRow.className = "booking-review-total-row";
+
+    const addonCopy = document.createElement("span");
+    addonCopy.className = "booking-review-addon-copy";
+    addonCopy.textContent = `Remoção + ${formatBRL(removalPrice)}`;
+
+    const total = document.createElement("strong");
+    total.className = "booking-review-total";
+    total.textContent = formatBRL(totalPrice);
+    totalRow.append(addonCopy, total);
+    summary.appendChild(totalRow);
   }
 }
 function validateContactField(fieldName) {
