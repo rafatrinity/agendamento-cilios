@@ -820,7 +820,7 @@
 }
 
 #bookingModal .booking-review-heading {
-  display: block;
+  display: contents;
 }
 
 /* Texto disponível a tecnologias assistivas sem alterar o layout visual. */
