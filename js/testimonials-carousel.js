@@ -87,26 +87,145 @@ export function renderTestimonials(track, testimonials = TESTIMONIALS) {
 }
 
 export function initTestimonialsCarousel(root = document.querySelector("[data-testimonial-carousel]")) {
- if (!root || root.dataset.initialized === "true") return;
- const viewport=root.querySelector("[data-testimonial-viewport]"), track=root.querySelector("[data-testimonial-track]"), announcer=root.querySelector("[data-testimonial-announcer]");
- if(!viewport||!track) return;
- const slides=renderTestimonials(track); if(slides.length<2) return;
- root.dataset.initialized="true";
- let activeIndex=0,pointerId=null,startX=0,startY=0,lastX=0,horizontalGesture=false,autoplayTimer=null;
- const reducedMotion=window.matchMedia?.("(prefers-reduced-motion: reduce)");
- let autoplayEnabled=!reducedMotion?.matches;
- const render=(announce=false)=>{track.style.transform=`translate3d(-${activeIndex*100}%,0,0)`;if(announce&&announcer)announcer.textContent=`Avaliação ${activeIndex+1} de ${slides.length}`;};
- const stopAutoplay=()=>{if(autoplayTimer!==null)window.clearTimeout(autoplayTimer);autoplayTimer=null;};
- const scheduleAutoplay=()=>{stopAutoplay();if(!autoplayEnabled||document.hidden)return;autoplayTimer=window.setTimeout(()=>{autoplayTimer=null;if(root.getClientRects().length>0&&!document.hidden&&pointerId===null){activeIndex=wrapTestimonialIndex(activeIndex,1,slides.length);render();}scheduleAutoplay();},4500);};
- const goTo=delta=>{activeIndex=wrapTestimonialIndex(activeIndex,delta,slides.length);render(true);scheduleAutoplay();};
- viewport.addEventListener("pointerdown",event=>{if(event.isPrimary===false||(event.pointerType==="mouse"&&event.button!==0))return;pointerId=event.pointerId;startX=lastX=event.clientX;startY=event.clientY;horizontalGesture=false;viewport.classList.add("is-dragging");viewport.setPointerCapture?.(event.pointerId);stopAutoplay();});
- viewport.addEventListener("pointermove",event=>{if(pointerId!==event.pointerId)return;const dx=event.clientX-startX,dy=event.clientY-startY;if(!horizontalGesture&&Math.abs(dx)>8&&Math.abs(dx)>Math.abs(dy))horizontalGesture=true;if(!horizontalGesture)return;event.preventDefault();lastX=event.clientX;},{passive:false});
- const finish=event=>{if(pointerId!==event.pointerId)return;const distance=lastX-startX,move=horizontalGesture&&Math.abs(distance)>=40;pointerId=null;horizontalGesture=false;viewport.classList.remove("is-dragging");if(move)goTo(distance<0?1:-1);else scheduleAutoplay();};
- viewport.addEventListener("pointerup",finish);
- viewport.addEventListener("pointercancel",event=>{if(pointerId!==event.pointerId)return;pointerId=null;horizontalGesture=false;viewport.classList.remove("is-dragging");scheduleAutoplay();});
- document.addEventListener("visibilitychange",()=>{if(document.hidden)stopAutoplay();else scheduleAutoplay();});
- reducedMotion?.addEventListener?.("change",event=>{autoplayEnabled=!event.matches;if(autoplayEnabled)scheduleAutoplay();else stopAutoplay();});
- window.addEventListener("resize",()=>render(),{passive:true});
- render();scheduleAutoplay();
+  if (!root || root.dataset.initialized === "true") return;
+
+  const viewport = root.querySelector("[data-testimonial-viewport]");
+  const track = root.querySelector("[data-testimonial-track]");
+  const announcer = root.querySelector("[data-testimonial-announcer]");
+  if (!viewport || !track) return;
+
+  const slides = renderTestimonials(track);
+  if (slides.length < 2) return;
+
+  root.dataset.initialized = "true";
+  let activeIndex = 0;
+  let pointerId = null;
+  let startX = 0;
+  let startY = 0;
+  let lastX = 0;
+  let horizontalGesture = false;
+  let pointerCaptured = false;
+  let autoplayTimer = null;
+
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  let autoplayEnabled = !reducedMotion?.matches;
+
+  const render = (announce = false) => {
+    track.style.transform = `translate3d(-${activeIndex * 100}%, 0, 0)`;
+    if (announce && announcer) {
+      announcer.textContent = `Avaliação ${activeIndex + 1} de ${slides.length}`;
+    }
+  };
+
+  const stopAutoplay = () => {
+    if (autoplayTimer !== null) window.clearTimeout(autoplayTimer);
+    autoplayTimer = null;
+  };
+
+  const scheduleAutoplay = () => {
+    stopAutoplay();
+    if (!autoplayEnabled || document.hidden) return;
+
+    autoplayTimer = window.setTimeout(() => {
+      autoplayTimer = null;
+      if (root.getClientRects().length > 0 && !document.hidden && pointerId === null) {
+        activeIndex = wrapTestimonialIndex(activeIndex, 1, slides.length);
+        render();
+      }
+      scheduleAutoplay();
+    }, 4500);
+  };
+
+  const goTo = (delta) => {
+    activeIndex = wrapTestimonialIndex(activeIndex, delta, slides.length);
+    render(true);
+    scheduleAutoplay();
+  };
+
+  const clearPointerGesture = () => {
+    pointerId = null;
+    horizontalGesture = false;
+    pointerCaptured = false;
+    viewport.classList.remove("is-dragging");
+    scheduleAutoplay();
+  };
+
+  viewport.addEventListener("pointerdown", (event) => {
+    if (pointerId !== null || event.isPrimary === false ||
+        (event.pointerType === "mouse" && event.button !== 0)) return;
+
+    pointerId = event.pointerId;
+    startX = lastX = event.clientX;
+    startY = event.clientY;
+    horizontalGesture = false;
+    pointerCaptured = false;
+  });
+
+  viewport.addEventListener("pointermove", (event) => {
+    if (pointerId !== event.pointerId) return;
+
+    const deltaX = event.clientX - startX;
+    const deltaY = event.clientY - startY;
+
+    if (!horizontalGesture &&
+        Math.abs(deltaX) > 8 &&
+        Math.abs(deltaX) > Math.abs(deltaY)) {
+      horizontalGesture = true;
+      stopAutoplay();
+      viewport.classList.add("is-dragging");
+      if (typeof viewport.setPointerCapture === "function") {
+        viewport.setPointerCapture(event.pointerId);
+        pointerCaptured = true;
+      }
+    }
+
+    if (!horizontalGesture) return;
+
+    event.preventDefault();
+    lastX = event.clientX;
+  }, { passive: false });
+
+  const finishGesture = (event) => {
+    if (pointerId !== event.pointerId) return;
+
+    const distance = lastX - startX;
+    const shouldNavigate = horizontalGesture && Math.abs(distance) >= 40;
+
+    // Limpa o estado antes de qualquer evento lostpointercapture subsequente.
+    pointerId = null;
+    horizontalGesture = false;
+    pointerCaptured = false;
+    viewport.classList.remove("is-dragging");
+
+    if (shouldNavigate) goTo(distance < 0 ? 1 : -1);
+    else scheduleAutoplay();
+  };
+
+  viewport.addEventListener("pointerup", finishGesture);
+  viewport.addEventListener("pointercancel", (event) => {
+    if (pointerId !== event.pointerId) return;
+    clearPointerGesture();
+  });
+  viewport.addEventListener("lostpointercapture", (event) => {
+    if (pointerId !== event.pointerId) return;
+    clearPointerGesture();
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopAutoplay();
+    else scheduleAutoplay();
+  });
+
+  reducedMotion?.addEventListener?.("change", (event) => {
+    autoplayEnabled = !event.matches;
+    if (autoplayEnabled) scheduleAutoplay();
+    else stopAutoplay();
+  });
+
+  window.addEventListener("resize", render, { passive: true });
+
+  render();
+  scheduleAutoplay();
 }
+
 if(typeof document!=="undefined"){const init=()=>initTestimonialsCarousel();if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();}
