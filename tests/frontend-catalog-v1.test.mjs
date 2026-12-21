@@ -188,7 +188,7 @@ test("issue #175: badge curta, cards inteiros ativáveis e gesto de fechamento d
   assert.match(mainJs, /recentDownwardVelocity/);
   assert.ok(mainJs.includes('sheet.style.transform = `translate3d(0, ${deltaY}px, 0)`'));
   assert.match(catalogCss, /#waitlistSheetModal \{[\s\S]*?position: fixed;[\s\S]*?padding: 0;/);
-  assert.match(catalogCss, /@media \\(max-width: 360px\\)[\\s\\S]*?\\.catalog-v1-badges \\{ flex-wrap: wrap; \\}[\\s\\S]*?\\.catalog-v1-badge--unavailable \\{ max-width: 100%;/);
+  assert.match(catalogCss, /@media \(max-width: 360px\)[\s\S]*?\.catalog-v1-badges \{ flex-wrap: wrap; \}[\s\S]*?\.catalog-v1-badge--unavailable \{ max-width: 100%;/);
 });
 
 
@@ -301,6 +301,7 @@ test("issue #175: bindBottomSheetSwipe executa corretamente os gestos e suas gua
     const underThreshold = createBottomSheetHarness();
     underThreshold.start();
     underThreshold.move(150);
+    underThreshold.advance(101);
     underThreshold.end();
     assert.equal(underThreshold.closed.length, 0);
     assert.equal(underThreshold.styleValues.transform, "translate3d(0, 0, 0)");
