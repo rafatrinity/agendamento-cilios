@@ -70,3 +70,39 @@ test("homologacao.html é exatamente regenerável a partir de index.html", async
   const homologacao = await readFile(new URL("../homologacao.html", import.meta.url), "utf8");
   assert.equal(homologacao, buildHomologationHtml(html));
 });
+
+test("fallback HTML mantém a primeira avaliação visível e oculta controles até a inicialização", async () => {
+  const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  assert.match(html, /data-testimonial-track>[\s\S]*?Foi um prazeeeer te conhecer[\s\S]*?<\/div>/);
+  assert.match(html, /data-testimonial-controls hidden/);
+  assert.match(html, /data-testimonial-announcer aria-live="polite" aria-atomic="true"/);
+  assert.ok(html.indexOf("data-testimonial-toggle") < html.indexOf("data-testimonial-prev"));
+  assert.ok(html.indexOf("data-testimonial-prev") < html.indexOf("data-testimonial-next"));
+});
+
+test("renderização DOM substitui fallback com todos os slides usando textContent", async () => {
+  const { renderTestimonials } = await import("../js/testimonials-carousel.js");
+  class FakeElement {
+    constructor(tagName, ownerDocument) {
+      this.tagName = tagName;
+      this.ownerDocument = ownerDocument;
+      this.children = [];
+      this.dataset = {};
+      this.attributes = {};
+      this.className = "";
+      this.textContent = "";
+    }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    append(...children) { this.children.push(...children); }
+    replaceChildren(...children) { this.children = children; }
+  }
+  const doc = { createElement(tagName) { return new FakeElement(tagName, doc); } };
+  const track = new FakeElement("div", doc);
+  const slides = renderTestimonials(track);
+  assert.equal(slides.length, 13);
+  assert.equal(track.children.length, 13);
+  assert.equal(slides[0].children[0].textContent, `“${TESTIMONIALS[0].text}”`);
+  assert.equal(slides[0].children[1].textContent, TESTIMONIALS[0].date);
+  assert.equal(slides[12].dataset.testimonialIndex, "12");
+  assert.equal(slides[0].attributes["aria-label"], "1 de 13");
+});
