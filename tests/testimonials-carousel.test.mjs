@@ -135,6 +135,11 @@ test("autoplay usa 4500ms e reinicia após swipe", () => {
   assert.ok(h.clearedTimers.includes(firstTimer));
   assert.equal(h.latestTimerDelay(), 4500);
   assert.equal(h.track.style.transform, "translate3d(-100%, 0, 0)");
+
+  const autoplayTimer = h.latestTimerId();
+  h.runTimer(autoplayTimer);
+  assert.equal(h.track.style.transform, "translate3d(-200%, 0, 0)");
+  assert.equal(h.latestTimerDelay(), 4500);
   h.restore();
 });
 
@@ -224,6 +229,12 @@ function createCarouselHarness({ reducedMotion = false } = {}) {
     latestTimerId: () => [...timers.keys()].at(-1),
     latestTimerDelay: () => [...timers.values()].at(-1)?.delay,
     timerCount: () => timers.size,
+    runTimer(id) {
+      const timer = timers.get(id);
+      assert.ok(timer, `timer ${id} deve existir`);
+      timers.delete(id);
+      timer.callback();
+    },
     restore() {
       if (oldWindow === undefined) delete globalThis.window;
       else globalThis.window = oldWindow;
