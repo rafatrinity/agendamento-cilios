@@ -904,7 +904,7 @@ test('revisão Gemini #116: contraste, especificidade, sheet e gesto', async () 
   const main = await readFile(new URL('../js/main.js', import.meta.url), 'utf8');
   assert.match(css, /\.date-chip\.active \{[\s\S]*?color: var\(--text\);/);
   assert.match(css, /#slotGrid \.slot-btn\.active \{[\s\S]*?background: var\(--v1-terracotta-dark/);
-  assert.match(css, /#procedureDetailsModal \\{[\\s\\S]*?padding: 0;/);
+  assert.match(css, /#procedureDetailsModal \{[\s\S]*?padding: 0;/);
   assert.match(css, /scheduleSheetRise 280ms[^;]*backwards;/);
   assert.match(main, /event\.touches\.length !== 1/);
   assert.match(main, /scrollArea\.scrollTop/);
