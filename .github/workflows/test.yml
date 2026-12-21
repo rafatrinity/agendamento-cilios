@@ -34,5 +34,5 @@ jobs:
         working-directory: backend
         run: npm test
 
-      - name: Testes de disponibilidade do frontend
-        run: node --test tests/frontend-availability.test.mjs
+      - name: Testes do frontend
+        run: node --test tests/*.test.mjs

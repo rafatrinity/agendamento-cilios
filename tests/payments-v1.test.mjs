@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
+const js = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+const css = await readFile(new URL("../css/payments-v1.css", import.meta.url), "utf8");
+const dataJs = await readFile(new URL("../js/data.js", import.meta.url), "utf8");
+
+test("index.html carrega css/payments-v1.css e preserva IDs dos sheets", () => {
+  assert.match(html, /<link rel="stylesheet" href="css\/payments-v1\.css" \/>/);
+  for (const id of [
+    "pixSheetModal",
+    "pixSheetTitle",
+    "pixSheetContent",
+    "closePixSheetBtn",
+    "cardSheetModal",
+    "cardSheetTitle",
+    "cardSheetContent",
+    "closeCardSheetBtn",
+    "googlePaySheetModal",
+    "googlePaySheetTitle",
+    "googlePaySheetContent",
+    "closeGooglePaySheetBtn",
+    "paidSuccessModal",
+    "paidSuccessContent",
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `ID ausente: ${id}`);
+  }
+});
+
+test("Google Pay segue desligado em produção e sem G colorido na opção", () => {
+  assert.match(dataJs, /MERCADOPAGO_GOOGLE_PAY_ENABLED:\s*false/);
+  assert.match(html, /id="paymentOptionGooglePay"/);
+  assert.match(html, /name="bookingPaymentMethod" value="google_pay"/);
+  assert.doesNotMatch(html, /id="payGooglePayBtn"/);
+  const googlePayOptionStart = html.indexOf('<label id="paymentOptionGooglePay"');
+  const googlePayOptionEnd = html.indexOf("</label>", googlePayOptionStart);
+  const googlePayOption = googlePayOptionStart >= 0 && googlePayOptionEnd >= 0
+    ? html.slice(googlePayOptionStart, googlePayOptionEnd + "</label>".length)
+    : "";
+  assert.ok(googlePayOption, "opção Google Pay ausente");
+  assert.doesNotMatch(googlePayOption, /google-icon|#EA4335|#4285F4|#FBBC05|#34A853/i);
+});
+
+test("Cartão usa apenas o Brick oficial do Mercado Pago e cobra valor cheio 1x", () => {
+  assert.match(js, /bricksBuilder\.create\("cardPayment",\s*"cardBrickContainer"/);
+  assert.match(js, /maxInstallments:\s*1/);
+  assert.doesNotMatch(js, /name="cardNumber"|id="cardNumber"|id="cardCvv"|placeholder="0000 0000 0000 0000"/i);
+  assert.match(js, /Valor cheio, à vista \(1x\)\. O desconto de \$\{CONFIG\.PIX_DISCOUNT_PERCENT\}% vale só no Pix\./);
+  assert.match(js, /tokenizados no seu navegador pelo Brick oficial do Mercado Pago/);
+});
+
+test("Pix mantém janela de 30 min, contagem, QR, copia-e-cola e desconto de 5% só no Pix", () => {
+  assert.match(dataJs, /PIX_DISCOUNT_PERCENT:\s*5/);
+  assert.match(dataJs, /PIX_PAYMENT_WINDOW_MINUTES:\s*30/);
+  assert.match(js, /function discountedAmountCents\(price\)/);
+  assert.match(js, /pix-qr-image/);
+  assert.match(js, /pix-copy-text/);
+  assert.match(js, /pix-countdown/);
+  assert.match(js, /Prazo do Pix expirado/);
+  assert.match(js, /Gerar novo Pix/);
+});
+
+test("E-mail e CPF ficam só em memória (nunca persistidos em sessionStorage ou localStorage)", () => {
+  const savePixBlock = js.match(/function savePixSession[\s\S]*?\n\}/);
+  assert.ok(savePixBlock, "savePixSession não encontrado");
+  assert.doesNotMatch(savePixBlock[0], /clientEmail|clientTaxId|cpf/i);
+
+  const saveCardBlock = js.match(/function saveCardSession[\s\S]*?\n\}/);
+  assert.ok(saveCardBlock, "saveCardSession não encontrado");
+  assert.doesNotMatch(saveCardBlock[0], /clientEmail|clientTaxId|cpf/i);
+
+  const saveGpBlock = js.match(/function saveGooglePaySession[\s\S]*?\n\}/);
+  assert.ok(saveGpBlock, "saveGooglePaySession não encontrado");
+  assert.doesNotMatch(saveGpBlock[0], /clientEmail|clientTaxId|cpf/i);
+});
+
+test("Todos os desfechos existem com saídas claras, sem Meus agendamentos e sem política 24h inventada", () => {
+  assert.match(js, /function showPaymentProcessing\(/);
+  assert.match(js, /Enviado/);
+  assert.match(js, /Confirmando com o banco/);
+  assert.match(js, /Reservado/);
+  assert.match(js, /Não feche esta tela/);
+
+  assert.match(js, /function showPaymentAwaiting\(/);
+  assert.match(js, /Não pague de novo — avisaremos no WhatsApp/);
+
+  assert.match(js, /function showPaymentExpired\(/);
+
+  assert.match(js, /function showPaymentDeclined\(/);
+  assert.match(js, /Nenhuma cobrança foi feita e seu horário continua reservado/);
+  assert.match(js, /Tentar outro cartão/);
+  assert.match(js, /Pagar com Pix \(−5%\)/);
+
+  assert.match(js, /function showPaymentSuccess\(/);
+  assert.match(js, /title:\s*"Pagamento confirmado"/);
+  assert.match(js, /Chegue 10 minutinhos antes/);
+  assert.match(js, /Falar com a Amanda/);
+  assert.match(js, /Voltar ao início/);
+
+  assert.match(js, /function openStudioSuccessScreen\(/);
+  assert.match(js, /method: "studio"/);
+  assert.match(js, /Você paga no estúdio no dia do procedimento/);
+  assert.match(js, /Pix, cartão ou dinheiro/);
+  assert.match(js, /v1-paid-success-screen--studio/);
+
+  const successBlock = js.match(/function showPaymentSuccess[\s\S]*?\n\}/);
+  assert.ok(successBlock, "showPaymentSuccess não encontrado");
+  assert.doesNotMatch(successBlock[0], /Meus agendamentos/i);
+  assert.doesNotMatch(successBlock[0], /24h|24 horas|sem custo até/i);
+});
+
+test("css/payments-v1.css implementa padding dinâmico, backwards, foco 3px, alvo 44px e reduced motion", () => {
+  assert.match(css, /padding:\s*0 0 max\(0px, 100lvh - 100dvh\);/);
+  assert.match(css, /animation-fill-mode:\s*backwards;/);
+  assert.match(css, /:focus-visible\s*\{[^}]*outline:\s*3px solid/s);
+  assert.match(css, /min-height:\s*44px;/);
+  assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)/);
+  assert.match(css, /payReducedFade 120ms ease-out both !important/);
+  assert.match(css, /stroke-dashoffset:\s*0\s*!important/);
+});
+
+test("Escape e closeActiveModal reconhecem todos os sheets e a tela final paga", () => {
+  assert.ok(js.includes('else if (activeModalId === "paidSuccessModal") closeActiveModal("paidSuccessModal");'));
+  assert.match(js, /"googlePaySheetModal",\s*"paidSuccessModal"/);
+  assert.doesNotMatch(js, /studioSuccessSheetModal|openStudioSuccessSheet/);
+});
+
+test("Sheet Pix pede e-mail, não CPF", () => {
+  const pixSetup = js.slice(
+    js.indexOf("function setupPixPaymentSection"),
+    js.indexOf("function openPixSheet")
+  );
+  assert.match(pixSetup, /pix-email/);
+  assert.doesNotMatch(pixSetup, /pix-tax-id|taxIdInput|isValidPixCpf|maskPixCpf|CPF para gerar a cobrança/);
+});
+
+
+test("tela final paga dedicada preserva os estados pendentes e oferece agenda/WhatsApp", () => {
+  assert.match(html, /id="paidSuccessModal"/);
+  assert.match(html, /v1-sparkle--tl/);
+  assert.match(js, /function openPaidSuccessScreen\(/);
+  assert.match(js, /method: "pix"/);
+  assert.match(js, /method: "card"/);
+  assert.match(js, /method: "google_pay"/);
+  assert.match(js, /Adicionar à agenda/);
+  assert.match(js, /Falar com a Amanda/);
+  assert.match(js, /Voltar ao início/);
+  assert.match(js, /RG Mall · Engenho do Mato, Niterói/);
+  assert.match(js, /v1-paid-success-whatsapp-icon/);
+  assert.match(js, /v1-paid-success-map-pin/);
+  assert.doesNotMatch(js, /♧|⌖/);
+  assert.match(css, /\.v1-paid-success-actions \.v1-paid-success-calendar:hover/);
+  assert.match(css, /\.v1-paid-success-actions \.v1-paid-success-calendar:active/);
+  assert.match(css, /\.v1-paid-success-screen--studio \.v1-success-halo/);
+  assert.match(css, /linear-gradient\(145deg,#D9A13B 0%,#C9973F 100%\)/);
+  assert.match(css, /@keyframes v1StudioSuccessHaloPulse/);
+  assert.match(css, /@keyframes v1StudioSuccessCircleShimmer/);
+  assert.match(css, /\.v1-paid-success-whatsapp \{ color: #231F1E; \}/);
+  assert.match(css, /\.v1-paid-success-whatsapp-icon \{[^}]*color: #287A50;/);
+  assert.doesNotMatch(js.match(/function openPaidSuccessScreen\([\s\S]*?\n\}/)?.[0] || "", /24h|24 horas|sem custo até/i);
+  assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.v1-success-check[\s\S]*?stroke-dashoffset:\s*0/);
+});

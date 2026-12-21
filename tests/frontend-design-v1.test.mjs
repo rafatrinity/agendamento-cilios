@@ -1,0 +1,230 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+
+const tokens = {
+  "--v1-bg": "#FAF7F4",
+  "--v1-surface": "#FFFFFF",
+  "--v1-soft": "#F2ECE4",
+  "--v1-ink": "#231F1E",
+  "--v1-terracotta": "#A66353",
+  "--v1-terracotta-dark": "#8C4F40",
+  "--v1-gold": "#9E7B4F",
+  "--v1-glow": "#D9A441",
+  "--v1-blob-outline": "#C9973F",
+  "--v1-error": "#C0392B",
+  "--v1-error-soft": "#F0CACA",
+  "--v1-error-ink": "#8F2118",
+};
+
+function luminance(hex) {
+  const channels = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16) / 255);
+  const linear = channels.map((channel) => (
+    channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  ));
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function contrast(foreground, background) {
+  const [lighter, darker] = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+test("declara os tokens cromáticos únicos do Olhar Editorial", () => {
+  for (const [name, value] of Object.entries(tokens)) {
+    assert.match(css, new RegExp(`${name}:\\s*${value};`), `${name} deve ser ${value}`);
+  }
+});
+
+test("mantém contraste AA para ações e erros em fundos claros", () => {
+  assert.ok(contrast("#FFFFFF", tokens["--v1-terracotta-dark"]) >= 4.5);
+  assert.ok(contrast(tokens["--v1-terracotta-dark"], tokens["--v1-bg"]) >= 4.5);
+  assert.ok(contrast(tokens["--v1-error-ink"], tokens["--v1-error-soft"]) >= 4.5);
+});
+
+test("define estados reutilizáveis de botões, abas, campos e pagamento", () => {
+  for (const selector of [
+    ".v1-button--primary",
+    ".v1-button--secondary",
+    '.v1-button[aria-pressed="true"]',
+    ".v1-button:disabled",
+    ".v1-tab[aria-selected=\"true\"]",
+    ".v1-payment-option:has(input:checked)",
+    ".v1-checkbox:has(input:disabled)",
+    ".v1-field[aria-invalid=\"true\"]",
+    ".v1-field-error",
+  ]) {
+    assert.ok(css.includes(selector), `seletor ausente: ${selector}`);
+  }
+});
+
+test("fornece alvos de toque, foco visível, sheet, barra e estados de carregamento", () => {
+  for (const selector of [
+    ".v1-bottom-bar",
+    ".v1-sheet",
+    ".v1-spinner",
+    ".v1-skeleton",
+    ".v1-progress",
+    ".v1-blob-outline",
+  ]) {
+    assert.ok(css.includes(selector), `componente ausente: ${selector}`);
+  }
+  assert.match(css, /:focus-visible\s*\{[^}]*outline:\s*3px/s);
+  assert.match(css, /\.v1-button\s*\{[^}]*min-height:\s*44px/s);
+  assert.match(css, /\.v1-button--primary\s*\{[^}]*min-height:\s*56px/s);
+});
+
+test("respeita reduced motion com fade curto e sem animação espacial", () => {
+  assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?animation:\s*none\s*!important/);
+  assert.match(css, /animation:\s*v1-reduced-fade 120ms ease-out both !important/);
+  assert.match(css, /@keyframes v1-reduced-fade\s*\{\s*from\s*\{\s*opacity:\s*0;\s*\}\s*to\s*\{\s*opacity:\s*1;\s*\}/);
+});
+
+
+test('revisão Gemini: sheets, foco e drag não regredem', () => {
+  assert.match(css, /#pixSheetModal,\s*#cardSheetModal,\s*#googlePaySheetModal \{[^}]*padding: 0 0 max\(0px, 100lvh - 100dvh\);/s);
+  assert.match(css, /\.modal-backdrop\[role="dialog"\] :focus-visible \{ outline: 3px solid var\(--v1-terracotta-dark\);/);
+  assert.match(css, /\.field input:focus-visible,[\s\S]*?outline: 3px solid var\(--v1-terracotta-dark\);/);
+  assert.match(css, /animation-fill-mode: backwards;/);
+  assert.match(css, /\.v1-sheet\.is-dragging,[\s\S]*?animation: none;/);
+  assert.match(css, /--v1-gold-ink: #7D5D33;/);
+});
+
+test("detalhes do procedimento V1: hero, sheet, estatísticas, destaques e Pix dinâmico", async () => {
+  const [indexHtml, mainJs, styles] = await Promise.all([
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../styles.css", import.meta.url), "utf8"),
+  ]);
+
+  for (const id of [
+    "detailsHeroImage", "detailsBadge", "detailsTitle", "detailsDescription",
+    "detailsDuration", "detailsRetention", "detailsMaintenanceLabel",
+    "detailsMaintenance", "detailsHighlights", "detailsOriginalPrice",
+    "detailsPrice", "detailsPixPill", "detailsBookBtn", "closeDetailsModalBtn",
+  ]) assert.ok(indexHtml.includes(`id="${id}"`), `ID ausente: ${id}`);
+
+  assert.match(indexHtml, /details-v1-hero/);
+  assert.match(indexHtml, /details-v1-sheet/);
+  assert.match(indexHtml, /details-v1-stats/);
+  assert.match(indexHtml, /details-v1-highlights/);
+  assert.match(indexHtml, /Você também pode pagar no estúdio, sem desconto\./);
+  assert.match(mainJs, /heroImage\.src = proc\.image/);
+  assert.match(mainJs, /findMaintenanceFor\(proc\)/);
+  assert.match(mainJs, /CONFIG\.PIX_DISCOUNT_PERCENT/);
+  assert.match(mainJs, /openBookingModal\(event\.currentTarget\.dataset\.procId\)/);
+  assert.match(styles, /detailsSheetRiseFromFloor/);
+  assert.match(styles, /prefers-reduced-motion:\s*reduce/);
+  assert.match(styles, /grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
+});
+
+test("detalhes V1: três destaques de fallback, Pix configurável e gesto no scroll do sheet", async () => {
+  const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  assert.match(mainJs, /fallbackHighlights = proc\.id === "remocao"/);
+  assert.match(mainJs, /fallbackHighlights\.filter\(Boolean\)\.slice\(0, 3\)/);
+  assert.match(mainJs, /Math\.max\(0, Math\.min\(100, configuredDiscount\)\)/);
+  assert.match(mainJs, /#procedureDetailsModal \.details-v1-sheet/);
+  assert.match(mainJs, /const detailsBody = detailsCard;/);
+});
+
+test("reabrir detalhes sempre retorna o bottom sheet ao topo", async () => {
+  const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  assert.match(mainJs, /modalId === "procedureDetailsModal"[\s\S]*?modal\.querySelector\("\.details-v1-sheet"\)/);
+  assert.match(mainJs, /if \(scrollContainer\) scrollContainer\.scrollTop = 0/);
+});
+
+test("mobile: regras legadas não sobrescrevem o novo hero e bottom sheet", async () => {
+  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  const mobileOverrides = styles.match(/@media \(max-width: 780px\) \{[\s\S]*?#procedureDetailsModal \.details-modal-card\.details-v1-sheet \{([\s\S]*?)\n  \}[\s\S]*?#procedureDetailsModal \.modal-body\.details-modal-body\.details-v1-body \{([\s\S]*?)\n  \}[\s\S]*?\n\}/);
+  assert.ok(mobileOverrides, "overrides mobile específicos devem existir");
+  const sheet = mobileOverrides[1];
+  const body = mobileOverrides[2];
+  assert.match(sheet, /margin:\s*-28px 0 0;/);
+  assert.match(sheet, /animation:\s*detailsSheetRiseFromFloor\s+420ms/);
+  assert.match(sheet, /border-radius:\s*28px 28px 0 0;/);
+  assert.match(body, /padding:\s*12px 22px max\(24px, env\(safe-area-inset-bottom\)\);/);
+  assert.match(body, /gap:\s*16px;/);
+});
+
+
+test("escala tipográfica global de 85% e home sem font-size fixo em px", async () => {
+  const [styles, home, payments, booking, catalog, schedule] = await Promise.all([
+    readFile(new URL("../styles.css", import.meta.url), "utf8"),
+    readFile(new URL("../css/home-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../css/payments-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../css/booking-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../css/catalog-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../css/schedule-v1.css", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(styles, /html\s*\{[^}]*font-size:\s*85%;/);
+  assert.match(styles, /body\s*\{[^}]*font-size:\s*0\.9375rem;/);
+  for (const [name, css] of Object.entries({ styles, home, payments, booking, catalog, schedule })) {
+    assert.doesNotMatch(css, /font-size\s*:[^;]*\dpx\b/i, name + " não deve fixar font-size em px");
+  }
+  assert.equal((home.match(/font-size\s*:/g) || []).length, 31);
+  assert.equal((home.match(/font-size\s*:[^;]*\drem\s*;/gi) || []).length, 28);
+});
+
+
+test("issue #150: revisão/pagamento ocupa o modal sem cards aninhados ou rodapé no scroll", async () => {
+  const [bookingCss, stylesCss, mainJs, homolog, index] = await Promise.all([
+    readFile(new URL("../css/booking-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../styles.css", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../homologacao.html", import.meta.url), "utf8"),
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+  ]);
+
+  for (const html of [homolog, index]) {
+    assert.match(html, /<button id="reviewBackBtn"[^>]*>←<\/button>/);
+    assert.match(html, /id="bookingModalActions" class="modal-actions hidden"/);
+    assert.match(html, /form="bookingForm"/);
+    assert.match(html, /PASSO 4 DE 4|data-label="Pagamento"/);
+    assert.match(html, /QR Code na próxima tela/);
+    assert.match(html, /Pague com a carteira do Google/);
+    assert.match(html, /Pix, cartão ou dinheiro/);
+    assert.match(html, /Crédito ou débito, sem sair da página/);
+    const bookingFormStart = html.indexOf('<form id="bookingForm"');
+    const bookingFormEnd = html.indexOf("</form>", bookingFormStart);
+    assert.ok(bookingFormStart >= 0 && bookingFormEnd < html.indexOf('id="bookingModalActions"'));
+  }
+
+  assert.match(bookingCss, /height:\s*100dvh/);
+  assert.match(bookingCss, /background:\s*#FAF7F4/);
+  assert.match(bookingCss, /#bookingModal #bookingForm\.step-box,[\s\S]*?padding:\s*0;[\s\S]*?border:\s*0;/);
+  assert.match(bookingCss, /#bookingModal #bookingModalActions\.is-review[\s\S]*?display:\s*flex/);
+  assert.match(bookingCss, /background:\s*#1E7E52/);
+  assert.match(bookingCss, /min-height:\s*68px/);
+  assert.doesNotMatch(stylesCss, /#bookingModal \.modal-actions\.is-review\s*\{[^}]*grid-template-columns/s);
+  assert.match(mainJs, /confirmBtn\.textContent = "Confirmar"/);
+  assert.match(mainJs, /booking\.dayLabel\} · \$\{booking\.time\}–\$\{endTime\}/);
+  assert.match(mainJs, /if \(booking\.proc\.removalAddonPrice > 0\)/);
+  const reviewFunction = mainJs.slice(
+    mainJs.indexOf("function renderBookingReview"),
+    mainJs.indexOf("function validateContactField")
+  );
+  assert.doesNotMatch(reviewFunction, /Sensibilidade\/alergia|booking\.intake\.notes|CONFIG\.STUDIO_ADDRESS/);
+});
+
+
+test("issue #150 follow-up: progresso contextual, CTA de dados e título acessível", async () => {
+  const [bookingCss, mainJs, homolog, index] = await Promise.all([
+    readFile(new URL("../css/booking-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../homologacao.html", import.meta.url), "utf8"),
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(bookingCss, /#bookingModal #bookingModalActions:not\(\.is-review\) #confirmBookingBtn\s*\{[^}]*width:\s*100%/s);
+  assert.match(mainJs, /const label = activeStep === "review"[\s\S]*?item\.textContent = idx === activeIdx/);
+  assert.match(bookingCss, /\.sr-only\s*\{[\s\S]*?clip:\s*rect\(0,\s*0,\s*0,\s*0\)/);
+  assert.match(bookingCss, /#bookingModal \.booking-review-heading\s*\{\s*display:\s*contents/);
+  assert.doesNotMatch(mainJs, /bookingReviewTotalValue/);
+
+  for (const html of [homolog, index]) {
+    assert.match(html, /id="bookingReviewTitle" class="sr-only"/);
+  }
+});

@@ -239,25 +239,6 @@ function createWhatsAppWebhookProcessor(options = {}) {
   }
 
   async function processPayload(payload) {
-    const entries = Array.isArray(payload?.entry) ? payload.entry : [];
-    for (const entry of entries) {
-      const changes = Array.isArray(entry?.changes) ? entry.changes : [];
-      for (const change of changes) {
-        const statuses = Array.isArray(change?.value?.statuses) ? change.value.statuses : [];
-        for (const st of statuses) {
-          if (st?.status === "failed") {
-            const errors = Array.isArray(st.errors)
-              ? st.errors.map((err) => ({
-                  code: err?.code,
-                  title: err?.title,
-                }))
-              : [];
-            logger.error("WhatsApp delivery status failed:", JSON.stringify({ status: "failed", errors }));
-          }
-        }
-      }
-    }
-
     const authorizedNumbers = parseAuthorizedNumbers(env);
     const expectedPhoneNumberId = env.META_PHONE_NUMBER_ID
       ? String(env.META_PHONE_NUMBER_ID)

@@ -12,24 +12,19 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="css/home-v1.css" />
+  <link rel="stylesheet" href="css/schedule-v1.css" />
+  <link rel="stylesheet" href="css/catalog-v1.css" />
+  <link rel="stylesheet" href="css/booking-v1.css" />
+  <link rel="stylesheet" href="css/payments-v1.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
   <div role="alert" style="background:#7c2d12;color:#fff;text-align:center;padding:10px 16px;font:600 14px/1.4 system-ui,sans-serif">HOMOLOGAÇÃO — pagamentos de teste, nenhum valor real é cobrado</div>
   <header class="topbar">
     <div class="container topbar-inner">
-      <a href="#inicio" class="brand" aria-label="Atelier Cílios — início">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 12c2.4-3.1 5.4-4.7 9-4.7s6.6 1.6 9 4.7c-2.4 3.1-5.4 4.7-9 4.7S5.4 15.1 3 12Z"/>
-            <path d="M8.2 9.2 7 6.8M11 8V5.5M13.8 8.4l1.1-2.3M16.5 9.3l1.8-1.8"/>
-            <circle cx="12" cy="12" r="2.1"/>
-          </svg>
-        </span>
-        <span class="brand-copy">
-          <strong class="brand-name">Atelier Cílios</strong>
-          <span class="brand-sub">Lash Design &amp; Estética</span>
-        </span>
+      <a href="#inicio" class="brand brand-v1" aria-label="Atelier Cílios — início">
+        <strong class="brand-name">Atelier Cílios</strong>
       </a>
 
       <nav class="nav-links" aria-label="Navegação principal">
@@ -39,7 +34,7 @@
       </nav>
 
       <div class="topbar-status">
-        <button id="headerGoogleBtn" class="btn btn-google-sm" type="button">
+        <button id="headerGoogleBtn" class="btn btn-google-sm" type="button" aria-label="Entrar com Google para preencher nome e e-mail nesta sessão">
           <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
             <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
@@ -48,160 +43,159 @@
           </svg>
           <span id="headerGoogleLabel">Entrar</span>
         </button>
+        <a href="#catalogo" class="btn-v1-header-cta">Agendar agora</a>
       </div>
     </div>
   </header>
 
   <main id="inicio">
-    <section class="hero">
-      <div class="container hero-inner">
-        <div class="hero-copy">
-          <div class="social-proof">
-            <span class="social-stars" aria-label="Avaliação 4,9 de 5">★★★★★</span>
-            <strong>4,9</strong>
-            <span class="proof-divider" aria-hidden="true"></span>
-            <span>+180 clientes</span>
-            <span class="proof-divider" aria-hidden="true"></span>
-            <span class="open-status"><i aria-hidden="true"></i> Seg a sáb, 09h–19h</span>
-          </div>
-
-          <span class="eyebrow">Lash design com hora marcada</span>
-          <h1>Realce o seu olhar com <em>leveza e naturalidade.</em></h1>
-          <p class="hero-description">
-            Mapeamento pensado para o formato dos seus olhos, técnicas que valorizam sua beleza e uma reserva online simples — no seu ritmo.
+    <section class="hero hero-v1">
+      <div class="container hero-v1-inner">
+        <div class="hero-v1-copy">
+          <span class="hero-v1-eyebrow">
+            <span class="hero-v1-eyebrow-mobile">Lash design · Eng. do Mato</span>
+            <span class="hero-v1-eyebrow-desktop">Lash design · Engenho do Mato, Niterói</span>
+          </span>
+          <h1 class="hero-v1-title">Realce o seu olhar<br /><em>com leveza<span class="hero-v1-title-extra"> e naturalidade</span>.</em></h1>
+          <p class="hero-v1-subtitle">
+            Mapeamento para o formato dos seus olhos e reserva online simples — no seu ritmo, sem senha · confirmação no WhatsApp.
           </p>
 
-          <div class="hero-guarantees" aria-label="Diferenciais do atendimento">
-            <span>
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg>
-              Retenção média de 20 a 30 dias
-            </span>
-            <span>
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg>
-              Aplicação cuidadosa
-            </span>
-            <span>
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg>
-              Pagamento no estúdio
-            </span>
+          <div class="hero-v1-desktop-actions">
+            <a class="hero-v1-cta-primary" href="#catalogo">Agendar agora</a>
+            <a class="hero-v1-cta-secondary" href="#catalogo">Ver horários livres</a>
           </div>
 
-          <a class="btn btn-primary hero-cta" href="#catalogo">
-            Descobrir procedimentos
-            <span aria-hidden="true">↓</span>
-          </a>
-          <p class="hero-note">Escolha sua técnica. Encontre o melhor horário. Pronto.</p>
-        </div>
-
-        <div class="hero-visual">
-          <div class="hero-image-frame">
-            <picture>
-              <source type="image/webp" srcset="images/volume-brasileiro-400.webp 400w, images/volume-brasileiro-800.webp 800w, images/volume-brasileiro-1152.webp 1152w" sizes="(max-width: 768px) 92vw, 540px" />
-              <img src="images/volume-brasileiro.jpg" width="1152" height="864" alt="Detalhe de extensão de cílios com acabamento delicado" fetchpriority="high" />
-            </picture>
-            <div class="hero-image-shade" aria-hidden="true"></div>
-            <div class="image-caption">
-              <span>Beleza nos detalhes</span>
-              <strong>Um olhar que é só seu.</strong>
+          <div class="hero-v1-desktop-metrics" aria-label="Informações do estúdio">
+            <div class="hero-v1-metric">
+              <strong>4,9 / 5</strong>
+              <span>Avaliação média das clientes</span>
+            </div>
+            <div class="hero-v1-metric">
+              <strong>20–30 dias</strong>
+              <span>de retenção média</span>
+            </div>
+            <div class="hero-v1-metric">
+              <strong>-5%</strong>
+              <span>no Pix antecipado</span>
             </div>
           </div>
-          <div class="floating-booking-card">
-            <span class="floating-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3.5" y="5" width="17" height="15" rx="2.5"/>
-                <path d="M7.5 3.5v3M16.5 3.5v3M3.5 9h17M8 13h3M8 16h6"/>
-              </svg>
+        </div>
+
+        <div class="hero-v1-visual">
+          <span class="hero-retention-badge">Retenção 20–30 dias</span>
+
+          <div class="hero-blob-stage">
+            <svg class="hero-blob-defs" aria-hidden="true" focusable="false">
+              <defs>
+                <clipPath id="heroBlobClip" clipPathUnits="objectBoundingBox">
+                  <path d="M 0.3000 0.0787 C 0.4950 0.0056 0.7600 0.0674 0.8850 0.2753 C 0.9850 0.4438 0.9650 0.7135 0.8050 0.8539 C 0.6350 1.0000 0.3450 0.9888 0.1750 0.8371 C 0.0400 0.7191 0.0150 0.4775 0.0850 0.2978 C 0.1350 0.1742 0.1950 0.1236 0.3000 0.0787 Z" />
+                </clipPath>
+              </defs>
+            </svg>
+            <svg class="hero-blob-outline" viewBox="0 0 400 356" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <path d="M120 28 C198 2, 304 24, 354 98 C394 158, 386 254, 322 304 C254 356, 138 352, 70 298 C16 256, 6 170, 34 106 C54 62, 78 44, 120 28 Z" fill="none" stroke="#C9973F" stroke-width="2" vector-effect="non-scaling-stroke" />
+            </svg>
+            <picture class="hero-blob-media">
+              <source type="image/webp" srcset="images/volume-brasileiro-400.webp 400w, images/volume-brasileiro-800.webp 800w, images/volume-brasileiro-1152.webp 1152w" sizes="(max-width: 899px) 86vw, 460px" />
+              <img src="images/volume-brasileiro.jpg" width="1152" height="864" alt="Detalhe de extensão de cílios com acabamento delicado" fetchpriority="high" decoding="async" />
+            </picture>
+          </div>
+
+          <a id="heroNextSlotCard" class="hero-next-slot-card hidden" href="#catalogo" aria-busy="true" aria-label="Ver próximo horário livre no catálogo">
+            <span class="hero-next-slot-dot" aria-hidden="true"></span>
+            <span class="hero-next-slot-copy">
+              <span class="hero-next-slot-label">Próximo horário livre</span>
+              <strong id="heroNextSlotValue" class="hero-next-slot-value"></strong>
             </span>
-            <span class="floating-copy">
-              <strong>Atendimento com hora marcada</strong>
-              <small>Escolha uma técnica e reserve seu horário.</small>
-            </span>
-            <a href="#catalogo" aria-label="Ir para os procedimentos">Agendar <span aria-hidden="true">↓</span></a>
+          </a>
+        </div>
+
+        <div class="hero-proof-card" aria-label="Avaliação do Atelier Cílios">
+          <div class="hero-proof-stars" aria-label="Avaliação 4,9 de 5">
+            <span aria-hidden="true">★</span>
+            <span aria-hidden="true">★</span>
+            <span aria-hidden="true">★</span>
+            <span aria-hidden="true">★</span>
+            <span aria-hidden="true">★</span>
+          </div>
+          <p class="hero-proof-headline">Nota <strong>4,9</strong> · Avaliação média das clientes</p>
+          <div class="hero-proof-meta">
+            <span>+180 clientes</span>
+            <span class="hero-proof-sep" aria-hidden="true">·</span>
+            <span>Seg a sáb · horários flexíveis</span>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="catalogo" class="catalog-section">
+    <section id="catalogo" class="catalog-section catalog-v1">
       <div class="container">
         <div class="section-head catalog-head">
           <div>
             <span class="section-kicker">Menu de técnicas</span>
             <h2>Escolha seu procedimento</h2>
-            <p>Do efeito mais natural ao volume marcante, encontre o estilo que combina com você.</p>
+            <p>Toque em um procedimento disponível para selecionar e continuar, ou entre em contato pela lista de espera quando uma técnica estiver indisponível.</p>
           </div>
-          
         </div>
 
-        <div class="catalog-toolbar">
-          <div class="filter-tabs" role="tablist" aria-label="Filtrar procedimentos">
-            <button class="filter-btn active" type="button" data-filter="all" role="tab" aria-selected="true">Todos</button>
-            <button class="filter-btn" type="button" data-filter="natural" role="tab" aria-selected="false">Efeito Natural</button>
-            <button class="filter-btn" type="button" data-filter="volume" role="tab" aria-selected="false">Volume &amp; Destaque</button>
+        <div class="catalog-v1-toolbar">
+          <div class="catalog-v1-tabs" role="tablist" aria-label="Categoria de procedimentos">
+            <button id="catalogTabColocacao" class="catalog-v1-tab" type="button" data-catalog-tab="colocacao" role="tab" aria-selected="true" aria-controls="procedureGrid" tabindex="0">Colocação</button>
+            <button id="catalogTabManutencao" class="catalog-v1-tab" type="button" data-catalog-tab="manutencao" role="tab" aria-selected="false" aria-controls="procedureGrid" tabindex="-1">Manutenção</button>
           </div>
-          <span class="catalog-note">Valores e duração por procedimento</span>
+          <span class="catalog-note">Valores e duração atualizados pelo catálogo do estúdio</span>
         </div>
 
-        <div id="procedureGrid" class="procedure-grid"></div>
+        <p id="catalogMaintenanceNote" class="catalog-v1-maintenance-note hidden" role="note">
+          Os prazos e condições de manutenção são confirmados pela profissional na avaliação.
+        </p>
+
+        <div id="procedureGrid" class="catalog-v1-grid" role="tabpanel" aria-labelledby="catalogTabColocacao"></div>
       </div>
     </section>
 
-    <section id="meusAgendamentos" class="bookings-section hidden">
+
+
+    <section id="avaliacoes" class="experience-section experience-v1">
       <div class="container">
-        <div class="section-head">
-          <div>
-            <span class="section-kicker">Tudo organizado</span>
-            <h2>Seu agendamento</h2>
-            <p>Confira os detalhes do seu horário reservado.</p>
-          </div>
-        </div>
-        <div id="lastBookingCard" class="confirmed-banner"></div>
-      </div>
-    </section>
-
-    <section id="avaliacoes" class="experience-section">
-      <div class="container experience-inner">
-        <div class="experience-copy">
-          <span class="section-kicker">A experiência Atelier</span>
+        <div class="experience-v1-card">
+          <span class="experience-v1-kicker">A experiência Atelier</span>
           <h2>Seu momento de cuidado começa <em>na escolha.</em></h2>
-          <p>
+          <p class="experience-v1-lead">
             Cada detalhe foi pensado para que você escolha com tranquilidade, entenda as opções e chegue ao atendimento sabendo o que esperar.
           </p>
-          <div class="rating-summary">
-            <div class="rating-stars" aria-hidden="true">★★★★★</div>
-            <strong>4,9 <small>/ 5</small></strong>
-            <span>Avaliação média informada no Google</span>
+          <div class="experience-v1-rating">
+            <span class="hero-proof-stars" aria-hidden="true">
+              <span>★</span><span>★</span><span>★</span><span>★</span><span>★</span>
+            </span>
+            <strong>4,9 / 5</strong>
+            <span>Avaliação média das clientes</span>
           </div>
-        </div>
 
-        <div class="experience-points">
-          <article class="experience-point">
-            <span class="experience-number">01</span>
-            <div>
+          <div class="experience-v1-points">
+            <article class="experience-v1-point">
+              <span class="experience-v1-num">01</span>
               <h3>Escolha com intenção</h3>
               <p>Compare técnicas, efeitos, duração e valores antes de decidir.</p>
-            </div>
-          </article>
-          <article class="experience-point">
-            <span class="experience-number">02</span>
-            <div>
+            </article>
+            <article class="experience-v1-point">
+              <span class="experience-v1-num">02</span>
               <h3>Horário reservado</h3>
-              <p>Consulte a disponibilidade real e escolha o melhor momento para você.</p>
-            </div>
-          </article>
-          <article class="experience-point">
-            <span class="experience-number">03</span>
-            <div>
+              <p>Disponibilidade real e confirmação no WhatsApp.</p>
+            </article>
+            <article class="experience-v1-point">
+              <span class="experience-v1-num">03</span>
               <h3>Atendimento individual</h3>
               <p>Um procedimento escolhido para valorizar o seu olhar e seu estilo.</p>
-            </div>
-          </article>
+            </article>
+          </div>
         </div>
       </div>
     </section>
   </main>
 
-  <footer id="estudio" class="footer">
+  <footer id="estudio" class="footer footer-v1">
     <div class="container footer-main">
       <div class="footer-brand">
         <a href="#inicio" class="brand">
@@ -224,7 +218,7 @@
       </div>
       <div class="footer-detail">
         <span>Horário de atendimento</span>
-        <strong>Segunda a sábado · 09h às 19h</strong>
+        <strong>Segunda a sábado · início entre 08h e 18h</strong>
       </div>
       <div class="footer-detail">
         <span>Navegue</span>
@@ -238,41 +232,89 @@
     </div>
   </footer>
 
-  <!-- Modal de detalhes do procedimento -->
-  <div id="procedureDetailsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailsTitle">
-    <div class="modal-card details-modal-card">
-      <div class="modal-header">
+  <!-- Resumo legado: fallback de sessões restauradas, fora do catálogo. -->
+  <section id="seuAgendamento" class="bookings-section hidden">
+    <div class="container">
+      <div class="section-head">
         <div>
-          <span id="detailsBadge" class="modal-kicker">Detalhes do procedimento</span>
-          <h3 id="detailsTitle">Procedimento</h3>
-        </div>
-        <button id="closeDetailsModalBtn" class="icon-close" type="button" aria-label="Fechar detalhes">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
-      </div>
-      <div class="modal-body details-modal-body">
-        <p id="detailsDescription" class="details-description"></p>
-        <div class="details-price-duration" aria-label="Valor e duração do procedimento">
-          <div><span>Valor</span><strong id="detailsPrice"></strong></div>
-          <div><span>Duração</span><strong id="detailsDuration"></strong></div>
-        </div>
-        <div class="details-info-grid">
-          <div><span>Indicado para</span><strong id="detailsIndication"></strong></div>
-          <div><span>Durabilidade média</span><strong id="detailsRetention"></strong></div>
-          <div class="details-info-wide"><span>Manutenção</span><strong id="detailsMaintenance"></strong></div>
-        </div>
-        <div class="details-modal-actions">
-          <button id="detailsBookBtn" class="btn btn-primary" type="button">Escolher este procedimento</button>
+          <span class="section-kicker">Tudo organizado</span>
+          <h2>Seu agendamento</h2>
+          <p>Confira os detalhes do seu horário reservado.</p>
         </div>
       </div>
+      <div id="lastBookingCard" class="confirmed-banner"></div>
+    </div>
+  </section>
+
+  <div class="home-mobile-bar" role="region" aria-label="Atalho para agendamento">
+    <div class="home-mobile-bar-price">
+      <span id="homeBottomBarLabel" class="home-mobile-bar-label">Atendimento</span>
+      <strong id="homeBottomBarPrice" class="home-mobile-bar-value">Ver valores</strong>
+    </div>
+    <a class="home-mobile-bar-cta" href="#catalogo">Agendar agora</a>
+  </div>
+
+  <!-- Detalhes do procedimento: hero fotográfico + bottom sheet -->
+  <div id="procedureDetailsModal" class="modal-backdrop details-v1-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailsTitle">
+    <div class="details-v1-shell">
+      <div class="details-v1-hero">
+        <img id="detailsHeroImage" class="details-v1-hero-img" src="" alt="" />
+        <div class="details-v1-hero-scrim" aria-hidden="true"></div>
+        <div class="details-v1-hero-bar">
+          <button id="closeDetailsModalBtn" class="details-v1-back-btn" type="button" aria-label="Voltar para procedimentos">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>
+            </svg>
+          </button>
+          <span id="detailsBadge" class="details-v1-badge">FAVORITO</span>
+        </div>
+      </div>
+
+      <section class="modal-card details-modal-card details-v1-sheet" aria-label="Detalhes e agendamento">
+        <div class="details-v1-handle" aria-hidden="true"></div>
+        <div class="details-v1-body modal-body details-modal-body">
+          <h3 id="detailsTitle" class="details-v1-title">Procedimento</h3>
+          <p id="detailsDescription" class="details-v1-desc"></p>
+
+          <div class="details-v1-stats" aria-label="Resumo do procedimento">
+            <div class="details-v1-stat">
+              <span class="details-v1-stat-label">DURAÇÃO</span>
+              <strong id="detailsDuration" class="details-v1-stat-value">—</strong>
+            </div>
+            <div class="details-v1-stat">
+              <span class="details-v1-stat-label">RETENÇÃO</span>
+              <strong id="detailsRetention" class="details-v1-stat-value">—</strong>
+            </div>
+            <div class="details-v1-stat">
+              <span id="detailsMaintenanceLabel" class="details-v1-stat-label">MANUT. 15–21D</span>
+              <strong id="detailsMaintenance" class="details-v1-stat-value">—</strong>
+            </div>
+          </div>
+
+          <ul id="detailsHighlights" class="details-v1-highlights" aria-label="Destaques do procedimento"></ul>
+          <div class="details-v1-divider" aria-hidden="true"></div>
+
+          <div class="details-v1-pricing">
+            <div id="detailsOriginalPrice" class="details-v1-original hidden"></div>
+            <div class="details-v1-price-row">
+              <strong id="detailsPrice" class="details-v1-price">—</strong>
+              <span id="detailsPixPill" class="details-v1-pix-pill"></span>
+            </div>
+          </div>
+
+          <button id="detailsBookBtn" class="btn btn-primary details-v1-cta" type="button">Escolher horário</button>
+          <p class="details-v1-footnote">Você também pode pagar no estúdio, sem desconto.</p>
+        </div>
+      </section>
     </div>
   </div>
 
   <!-- Modal de Agendamento — IDs e fluxos existentes preservados -->
   <div id="bookingModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
-      <div class="modal-header">
-        <div>
+      <div class="modal-header booking-modal-header">
+        <button id="reviewBackBtn" class="btn-link booking-review-back hidden" type="button" aria-label="Voltar para editar agendamento">←</button>
+        <div class="booking-modal-heading">
           <span class="modal-kicker">Agendar procedimento</span>
           <h3 id="modalTitle">Procedimento</h3>
         </div>
@@ -282,7 +324,7 @@
       </div>
 
       <div class="modal-body">
-        <div class="selected-summary">
+        <div id="selectedBookingSummary" class="selected-summary">
           <picture><source id="modalThumbWebp" type="image/webp" srcset="" /><img id="modalThumb" src="" alt="" width="74" height="57" /></picture>
           <div class="selected-info">
             <strong id="modalProcName"></strong>
@@ -291,22 +333,21 @@
           <div id="modalProcPrice" class="selected-price"></div>
         </div>
 
+        <ol id="bookingStepProgress" class="booking-step-progress" aria-label="Etapas do agendamento">
+          <li data-booking-step="date" data-label="Horário" aria-current="step">Horário</li>
+          <li data-booking-step="care" data-label="Cuidados">Cuidados</li>
+          <li data-booking-step="contact" data-label="Dados">Dados</li>
+          <li data-booking-step="review" data-label="Pagamento">Pagamento</li>
+        </ol>
+
         <div id="bookingDateStep" class="step-box">
           <div class="step-title">
             <span class="step-num">1</span>
             <div>
               <strong>Escolha o dia e horário</strong>
-              <p>Selecione uma data e um dos horários disponíveis.</p>
+              <p>Seg a sáb · horários flexíveis · reserve com 1h de antecedência.</p>
             </div>
           </div>
-          <fieldset id="intakeRemovalField" class="intake-fieldset">
-            <legend>Há extensão atual para remover? <span>(se aplicável)</span></legend>
-            <div class="intake-options" role="radiogroup" aria-label="Remover extensão atual">
-              <label><input type="radio" name="intakeRemoval" value="no" checked /> Não</label>
-              <label><input type="radio" name="intakeRemoval" value="yes" /> Sim</label>
-            </div>
-            <p class="intake-help">A seleção é informativa. Só altera duração ou valor quando houver uma regra definida no catálogo.</p>
-          </fieldset>
           <p id="bookingSelectionNotice" class="booking-selection-notice hidden" role="status" aria-live="polite"></p>
           <div class="calendar-toolbar">
             <button id="calendarPrevBtn" class="calendar-nav-btn" type="button" aria-label="Ver datas anteriores">‹</button>
@@ -314,110 +355,211 @@
             <button id="calendarNextBtn" class="calendar-nav-btn" type="button" aria-label="Ver datas seguintes">›</button>
           </div>
           <div id="dateStrip" class="date-strip" aria-label="Selecionar data nos próximos 30 dias"></div>
-          <button id="nextAvailableBtn" class="btn btn-details next-available-btn" type="button">Próximo horário disponível</button>
+          <button id="nextAvailableBtn" class="btn btn-details next-available-btn" type="button">Ver próximo dia com vaga</button>
           <p id="nextAvailableStatus" class="next-available-status" role="status" aria-live="polite"></p>
           <div id="slotGrid" class="slot-grid" aria-label="Selecionar horário"></div>
+          <div id="scheduleStickyBar" class="schedule-sticky-bar" aria-live="polite">
+            <div class="schedule-sticky-summary">
+              <span id="scheduleStickyProcedure"></span>
+              <strong id="scheduleStickyDate">Escolha uma data</strong>
+              <span id="scheduleStickyTime">Escolha um horário disponível</span>
+            </div>
+            <button id="scheduleContinueBtn" class="btn btn-primary" type="button" disabled>Continuar</button>
+          </div>
         </div>
 
         <form id="bookingForm" class="step-box" novalidate>
-          <div id="bookingContactStepTitle" class="step-title">
-            <span class="step-num">2</span>
+          <!-- Etapa 2 (#117): Cuidados e observações -->
+          <section id="bookingCareStep" class="hidden" aria-labelledby="bookingCareStepHeading">
+            <div class="step-title">
+              <span class="step-num">2</span>
+              <div>
+                <strong id="bookingCareStepHeading">Cuidados e observações</strong>
+                <p>Confira as orientações e informe se precisa de remoção ou tem sensibilidade.</p>
+              </div>
+            </div>
+
+            <div class="booking-care-checklist">
+              <strong>Cuidados antes do atendimento</strong>
+              <ul>
+                <li>Venha sem rímel, delineador ou maquiagem na região dos olhos.</li>
+                <li>Evite cremes, demaquilantes ou produtos oleosos nos olhos no dia.</li>
+                <li>Tolerância máxima de atraso de 10 minutos para não comprometer o atendimento.</li>
+              </ul>
+            </div>
+
+            <div class="booking-arrival-callout" role="note">
+              <span class="booking-arrival-dot" aria-hidden="true"></span>
+              <span>Chegue 10 minutos antes do seu horário.</span>
+            </div>
+
+            <div id="intakeRemovalField">
+              <label class="booking-removal-card" for="intakeRemovalCheckbox">
+                <input id="intakeRemovalCheckbox" type="checkbox" name="intakeRemoval" value="yes" aria-describedby="intakeRemovalHelp" />
+                <span class="booking-removal-copy">
+                  <span class="booking-removal-title-row">
+                    <span class="booking-removal-title">Preciso remover cílios anteriores</span>
+                    <span id="intakeRemovalAddonPrice" class="booking-removal-price"></span>
+                  </span>
+                  <span class="booking-removal-help" id="intakeRemovalHelp"></span>
+                </span>
+              </label>
+              <p id="careRemovalConflictNotice" class="booking-selection-notice hidden" role="status" aria-live="polite"></p>
+            </div>
+
+            <fieldset class="booking-allergy-fieldset">
+              <legend>Há sensibilidade ou alergia conhecida a produtos usados no procedimento?</legend>
+              <p class="intake-help">A resposta é usada apenas pela profissional para preparar o atendimento. Não informe nomes de produtos ou histórico médico aqui. Esta triagem não garante segurança nem libera o procedimento automaticamente.</p>
+              <div class="booking-allergy-options" role="radiogroup" aria-label="Sensibilidade ou alergia conhecida">
+                <label class="booking-allergy-option"><input type="radio" name="intakeSensitivity" value="no" /> Não</label>
+                <label class="booking-allergy-option"><input type="radio" name="intakeSensitivity" value="yes" /> Sim</label>
+              </div>
+            </fieldset>
+
+            <div class="field">
+              <div class="booking-notes-meta">
+                <label for="intakeNotes">Observações opcionais para a profissional</label>
+                <span id="intakeNotesCount" class="booking-notes-count" aria-live="polite">0/300</span>
+              </div>
+              <textarea id="intakeNotes" maxlength="300" rows="3" placeholder="Ex.: prefiro efeito discreto ou tenho dificuldade com barulho." aria-describedby="intakeNotesHelp"></textarea>
+              <p id="intakeNotesHelp" class="intake-help">Não envie histórico médico, dados excessivos ou informações que não sejam necessárias ao atendimento.</p>
+            </div>
+
+            <div class="booking-step-nav">
+              <button id="careBackBtn" class="btn btn-secondary" type="button">Voltar</button>
+              <button id="careContinueBtn" class="btn btn-primary" type="button">Continuar para dados</button>
+            </div>
+          </section>
+
+          <!-- Etapa 3 (#118): Seus dados -->
+          <div id="bookingContactStepTitle" class="step-title hidden">
+            <span class="step-num">3</span>
             <div>
               <strong>Seus dados</strong>
               <p>Informe seu nome e WhatsApp para que a profissional confirme seu agendamento.</p>
             </div>
           </div>
 
-          <div id="bookingContactFields">
-          <div id="googleDisconnectedBox" class="google-inline-row">
-            <button id="modalGoogleBtn" class="btn btn-google-sm" type="button">
-              <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
-                <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
-                <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/>
-                <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 21.4 7.4 24 12 24z"/>
-              </svg>
-              <span>Entrar</span>
-            </button>
-          </div>
+          <div id="bookingContactFields" class="hidden">
+            <button id="bookingDateBackBtn" class="btn btn-secondary booking-date-back" type="button">Voltar para cuidados</button>
+            <div id="googleDisconnectedBox" class="google-inline-row">
+              <button id="modalGoogleBtn" class="btn btn-google-sm" type="button">
+                <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+                  <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
+                  <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/>
+                  <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 21.4 7.4 24 12 24z"/>
+                </svg>
+                <span>Entrar</span>
+              </button>
+            </div>
 
-          <div id="googleConnectedBox" class="google-connected-card hidden">
-            <div class="connected-user">
-              <div id="userAvatar" class="avatar-circle">C</div>
-              <div>
-                <strong id="connectedUserName">Cliente Conectada</strong>
-                <span id="connectedUserEmail">cliente@gmail.com</span>
+            <div id="googleConnectedBox" class="google-connected-card hidden">
+              <div class="connected-user">
+                <div id="userAvatar" class="avatar-circle">C</div>
+                <div>
+                  <strong id="connectedUserName">Cliente Conectada</strong>
+                  <span id="connectedUserEmail">cliente@gmail.com</span>
+                </div>
+              </div>
+              <button id="disconnectGoogleBtn" class="btn-link" type="button">Sair</button>
+            </div>
+
+            <div class="form-row">
+              <div class="field">
+                <label for="clientName">Nome completo *</label>
+                <input id="clientName" type="text" placeholder="Ex.: Mariana Silva" required autocomplete="name" aria-describedby="clientNameError" />
+                <p id="clientNameError" class="field-error hidden" role="alert"></p>
+              </div>
+              <div class="field">
+                <label for="clientPhone">Telefone / WhatsApp *</label>
+                <input id="clientPhone" type="tel" placeholder="(21) 99999-9999" required autocomplete="tel" maxlength="19" aria-describedby="clientPhoneError" />
+                <p id="clientPhoneError" class="field-error hidden" role="alert"></p>
+              </div>
+              <div class="field">
+                <label for="clientEmail">E-mail (opcional)</label>
+                <input id="clientEmail" type="email" placeholder="voce@email.com" autocomplete="email" inputmode="email" />
               </div>
             </div>
-            <button id="disconnectGoogleBtn" class="btn-link" type="button">Sair</button>
           </div>
 
-          <div class="form-row">
-            <div class="field">
-              <label for="clientName">Nome completo *</label>
-              <input id="clientName" type="text" placeholder="Ex.: Mariana Silva" required autocomplete="name" aria-describedby="clientNameError" />
-              <p id="clientNameError" class="field-error hidden"></p>
-            </div>
-            <div class="field">
-              <label for="clientPhone">Telefone / WhatsApp *</label>
-              <input id="clientPhone" type="tel" placeholder="(21) 99999-9999" required autocomplete="tel" maxlength="19" aria-describedby="clientPhoneError" />
-              <p id="clientPhoneError" class="field-error hidden"></p>
-            </div>
-          </div>
-
-          <fieldset class="intake-fieldset">
-            <legend>Há sensibilidade ou alergia conhecida a produtos usados no procedimento?</legend>
-            <p class="intake-help">A resposta é usada apenas pela profissional para preparar o atendimento. Não informe nomes de produtos ou histórico médico aqui.</p>
-            <div class="intake-options" role="radiogroup" aria-label="Sensibilidade ou alergia conhecida">
-              <label><input type="radio" name="intakeSensitivity" value="no" /> Não</label>
-              <label><input type="radio" name="intakeSensitivity" value="yes" /> Sim</label>
-            </div>
-          </fieldset>
-
-          <div class="field">
-            <label for="intakeNotes">Observações opcionais para a profissional</label>
-            <textarea id="intakeNotes" maxlength="300" rows="3" placeholder="Ex.: prefiro efeito discreto ou tenho dificuldade com barulho."></textarea>
-            <p class="intake-help">Não envie histórico médico, dados excessivos ou informações que não sejam necessárias ao atendimento.</p>
-          </div>
-
-          <div class="confirmed-checklist">
-            <strong>Cuidados antes do atendimento</strong>
-            <ul>
-              <li>Venha sem rímel, delineador ou maquiagem na região dos olhos.</li>
-              <li>Evite cremes, demaquilantes ou produtos oleosos nos olhos no dia.</li>
-              <li>Tolerância máxima de atraso de 10 minutos para não comprometer o atendimento.</li>
-            </ul>
-          </div>
-          </div>
           <div id="formError" class="form-error hidden" role="alert"></div>
+
+          <!-- Etapa 4 (#118): Resumo escuro, escolha de pagamento e confirmação -->
           <section id="bookingReviewPanel" class="booking-review-panel hidden" aria-live="polite" aria-labelledby="bookingReviewTitle">
-            <div class="step-title"><span class="step-num">3</span><div><strong id="bookingReviewTitle">Revise seu agendamento</strong><p>Confira os dados antes de confirmar a reserva.</p></div></div>
-            <div id="bookingReviewSummary" class="booking-review-summary"></div>
-            <div id="pixOfferCard" class="pix-offer hidden">
-              <span class="pix-offer-badge">5% de desconto</span>
-              <h4 id="pixOfferTitle">Pague antecipado no Pix e economize</h4>
-              <p id="pixOfferText" class="pix-offer-text"></p>
-              <p class="pix-offer-note">Ao clicar em pagar antecipado, seu horário já fica reservado e o pagamento abre aqui na página. Se não pagar, o agendamento continua pelo valor cheio e a profissional confirma com você pelo WhatsApp — nada é cancelado automaticamente.</p>
-              <div class="pix-fields">
-                <label>E-mail para o pagamento
-                  <input id="pixOfferEmail" class="pix-email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com">
-                </label>
-                <label>CPF para gerar a cobrança
-                  <input id="pixOfferTaxId" class="pix-tax-id" type="text" autocomplete="off" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" aria-label="CPF para gerar a cobrança">
-                </label>
-              </div>
-              <p id="pixOfferError" class="field-error hidden" role="alert"></p>
+            <div class="booking-review-heading">
+              <span id="bookingReviewTitle" class="sr-only">Resumo e pagamento</span>
+            </div>
+
+            <div id="bookingReviewSummary" class="booking-review-summary booking-dark-summary"></div>
+
+            <fieldset id="bookingPaymentMethods" class="booking-payment-methods">
+              <legend>Escolha como pagar</legend>
+              <label id="paymentOptionPix" class="booking-payment-option" for="payMethodPix">
+                <input id="payMethodPix" type="radio" name="bookingPaymentMethod" value="pix" />
+                <span class="booking-payment-copy">
+                  <span class="booking-payment-title-row">
+                    <span class="booking-payment-name">Pix antecipado</span>
+                    <span class="payment-discount-badge">−5%</span>
+                  </span>
+                  <span class="booking-payment-desc">QR Code na próxima tela</span>
+                </span>
+                <span id="payMethodPixPrice" class="booking-payment-price"></span>
+              </label>
+
+<label id="paymentOptionGooglePay" class="booking-payment-option" for="payMethodGooglePay">
+                <input id="payMethodGooglePay" type="radio" name="bookingPaymentMethod" value="google_pay" />
+                <span class="booking-payment-copy">
+                  <span class="booking-payment-title-row">
+                    <span class="booking-payment-name">Google Pay</span>
+                  </span>
+                  <span class="booking-payment-desc">Pague com a carteira do Google</span>
+                </span>
+                <span id="payMethodGooglePayPrice" class="booking-payment-price"></span>
+              </label>
+
+<label id="paymentOptionSalon" class="booking-payment-option" for="payMethodSalon">
+                <input id="payMethodSalon" type="radio" name="bookingPaymentMethod" value="salon" checked />
+                <span class="booking-payment-copy">
+                  <span class="booking-payment-title-row">
+                    <span class="booking-payment-name">Pagar no estúdio</span>
+                  </span>
+                  <span class="booking-payment-desc">Pix, cartão ou dinheiro</span>
+                </span>
+                <span id="payMethodSalonPrice" class="booking-payment-price"></span>
+              </label>
+
+<label id="paymentOptionCard" class="booking-payment-option" for="payMethodCard">
+                <input id="payMethodCard" type="radio" name="bookingPaymentMethod" value="card" />
+                <span class="booking-payment-copy">
+                  <span class="booking-payment-title-row">
+                    <span class="booking-payment-name">Cartão</span>
+                  </span>
+                  <span class="booking-payment-desc">Crédito ou débito, sem sair da página</span>
+                </span>
+                <span id="payMethodCardPrice" class="booking-payment-price"></span>
+              </label>
+            </fieldset>
+
+            <div class="booking-trust-note" role="note">
+              <p><strong>Escolher Pix não significa que já foi pago.</strong> Após confirmar, o pagamento abre na tela. Se não pagar, o agendamento continua pelo valor cheio e nada é cancelado automaticamente.</p>
+              <p>Dúvidas ou alterações de horário são combinadas diretamente com a profissional pelo WhatsApp.</p>
             </div>
           </section>
-          <div id="bookingModalActions" class="modal-actions">
-            <button id="cancelModalBtn" class="btn btn-secondary" type="button">Cancelar</button>
-            <button id="reviewBackBtn" class="btn btn-secondary hidden" type="button">Voltar e editar</button>
-            <button id="payAdvanceBtn" class="btn btn-primary hidden" type="button">Pagar antecipado com Pix</button>
-            <button id="payCardBtn" class="btn btn-secondary hidden" type="button">Pagar antecipado no cartão</button>
-            <button id="payGooglePayBtn" class="btn btn-secondary hidden" type="button">Pagar antecipado com Google Pay</button>
-            <button id="confirmBookingBtn" class="btn btn-primary" type="submit">Revisar agendamento</button>
+
+          </form>
+      </div>
+      <div id="bookingModalActions" class="modal-actions hidden">
+        <div id="bookingFooterTotal" class="booking-footer-total-row hidden" aria-live="polite">
+          <div class="booking-footer-total-copy">
+            <span id="bookingFooterTotalLabel">Total</span>
+            <span id="bookingFooterTotalHint"></span>
           </div>
-        </form>
+          <strong id="bookingFooterTotalValue"></strong>
+        </div>
+        <div class="booking-footer-buttons">
+          <button id="confirmBookingBtn" class="btn btn-primary" type="submit" form="bookingForm">Revisar agendamento</button>
+        </div>
       </div>
     </div>
   </div>
@@ -450,7 +592,7 @@
       <div class="modal-header">
         <div>
           <span class="modal-kicker">Pagamento antecipado</span>
-          <h3 id="cardSheetTitle">Pagar antecipado no cartão</h3>
+          <h3 id="cardSheetTitle">Pagar com cartão</h3>
         </div>
         <button id="closeCardSheetBtn" class="icon-close" type="button" aria-label="Fechar cartão (o agendamento continua reservado)">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -480,6 +622,66 @@
       <div class="modal-body pix-sheet-body">
         <div id="googlePaySheetContent"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- Barra inferior fixa do catálogo V1 (#115) -->
+  <div id="catalogBottomBar" class="v1-bottom-bar catalog-bottom-bar hidden" role="region" aria-label="Procedimento selecionado">
+    <div class="catalog-bottom-summary">
+      <span class="catalog-bottom-label">Selecionado</span>
+      <strong id="catalogBottomName" class="catalog-bottom-name"></strong>
+      <span id="catalogBottomMeta" class="catalog-bottom-meta"></span>
+    </div>
+    <button id="catalogContinueBtn" class="btn btn-primary catalog-bottom-cta" type="button">Continuar</button>
+  </div>
+
+  <!-- Bottom sheet de lista de espera (#115): sem endpoint/persistência, abre wa.me do salão -->
+  <div id="waitlistSheetModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="waitlistSheetTitle">
+    <div class="modal-card waitlist-sheet-card v1-sheet">
+      <div class="pix-sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <span class="modal-kicker">Indisponível no momento</span>
+          <h3 id="waitlistSheetTitle">Lista de espera no WhatsApp</h3>
+        </div>
+        <button id="closeWaitlistSheetBtn" class="icon-close" type="button" aria-label="Fechar lista de espera">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body waitlist-sheet-body">
+        <div class="waitlist-sheet-summary">
+          <strong id="waitlistProcName"></strong>
+          <span id="waitlistProcMeta"></span>
+        </div>
+        <p class="waitlist-sheet-note">
+          Este site ainda não salva cadastro automático de lista de espera. Informe seu WhatsApp para abrir uma conversa pronta com o estúdio — seu número não é armazenado aqui.
+        </p>
+        <form id="waitlistForm" novalidate>
+          <div class="field">
+            <label for="waitlistPhone">Seu WhatsApp *</label>
+            <input id="waitlistPhone" class="v1-field" type="tel" placeholder="(21) 99999-9999" required autocomplete="tel" maxlength="19" aria-describedby="waitlistPhoneError" />
+            <p id="waitlistPhoneError" class="field-error hidden" role="alert"></p>
+          </div>
+          <div class="waitlist-sheet-actions">
+            <button id="waitlistSubmitBtn" class="btn btn-primary" type="submit">Me avisar no WhatsApp</button>
+            <button id="waitlistOtherBtn" class="btn btn-secondary" type="button">Ver outras técnicas</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div id="paidSuccessModal" class="modal-backdrop v1-paid-success-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="paidSuccessTitle">
+    <div class="v1-paid-success-screen">
+      <div class="v1-paid-success-dots" aria-hidden="true"><span></span><span></span><span class="is-active"></span></div>
+      <div class="v1-paid-success-hero" aria-hidden="true">
+        <svg class="v1-sparkle v1-sparkle--tl" viewBox="0 0 24 24"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6Z"/></svg>
+        <svg class="v1-sparkle v1-sparkle--tr" viewBox="0 0 24 24"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6Z"/></svg>
+        <svg class="v1-sparkle v1-sparkle--bl" viewBox="0 0 24 24"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6Z"/></svg>
+        <svg class="v1-sparkle v1-sparkle--br" viewBox="0 0 24 24"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6Z"/></svg>
+        <div class="v1-success-halo"><div class="v1-success-circle"><svg viewBox="0 0 52 52" focusable="false"><path class="v1-success-check" fill="none" d="M15 27l7.5 7.5L37 18.5"/></svg></div></div>
+      </div>
+      <div id="paidSuccessContent" class="v1-paid-success-content"></div>
     </div>
   </div>
 
@@ -524,5 +726,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/home-v1.js"></script>
 </body>
 </html>

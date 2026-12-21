@@ -3,26 +3,50 @@ import { CONFIG } from "./data.js";
 import { state } from "./state.js";
 import { showToast } from "./ui.js";
 
+function prefillSessionFields(user) {
+  if (!user) return;
+  const nameInput = document.getElementById("clientName");
+  if (nameInput && !nameInput.value.trim() && user.name) {
+    nameInput.value = user.name;
+  }
+  const emailInput = document.getElementById("clientEmail");
+  if (emailInput && !emailInput.value.trim() && user.email) {
+    emailInput.value = user.email;
+  }
+}
+
 export function updateGoogleUI() {
+  const headerBtn = document.getElementById("headerGoogleBtn");
   const headerLabel = document.getElementById("headerGoogleLabel");
   const discBox = document.getElementById("googleDisconnectedBox");
   const connBox = document.getElementById("googleConnectedBox");
-  const nameInput = document.getElementById("clientName");
+
+  // Decisão de produto: não há login persistente nem estado logado no header.
+  // O botão "Entrar" apenas pré-preenche nome e e-mail na sessão atual.
+  if (headerLabel) {
+    headerLabel.textContent = "Entrar";
+  }
+  if (headerBtn) {
+    headerBtn.setAttribute(
+      "aria-label",
+      "Entrar com Google para preencher nome e e-mail nesta sessão"
+    );
+    headerBtn.removeAttribute("data-signed-in");
+  }
 
   if (state.googleUser) {
-    headerLabel.textContent = state.googleUser.name.split(" ")[0];
-    discBox.classList.add("hidden");
-    connBox.classList.remove("hidden");
-    document.getElementById("userAvatar").textContent = state.googleUser.name.charAt(0).toUpperCase();
-    document.getElementById("connectedUserName").textContent = state.googleUser.name;
-    document.getElementById("connectedUserEmail").textContent = state.googleUser.email;
-    if (!nameInput.value.trim()) {
-      nameInput.value = state.googleUser.name;
-    }
+    discBox?.classList.add("hidden");
+    connBox?.classList.remove("hidden");
+    const avatar = document.getElementById("userAvatar");
+    const connectedName = document.getElementById("connectedUserName");
+    const connectedEmail = document.getElementById("connectedUserEmail");
+    if (avatar) avatar.textContent = (state.googleUser.name || "C").charAt(0).toUpperCase();
+    if (connectedName) connectedName.textContent = state.googleUser.name || "Cliente Google";
+    if (connectedEmail) connectedEmail.textContent = state.googleUser.email || "";
+    prefillSessionFields(state.googleUser);
   } else {
-    headerLabel.textContent = "Entrar";
-    discBox.classList.remove("hidden");
-    connBox.classList.add("hidden");
+    discBox?.classList.remove("hidden");
+    connBox?.classList.add("hidden");
   }
   renderSlots();
   window.dispatchEvent(new Event("google-user-updated"));
@@ -44,6 +68,8 @@ export function initGoogleIdentity() {
   if (!CONFIG.GOOGLE_CLIENT_ID || !window.google?.accounts?.id || state.gsiInitialized) return;
   google.accounts.id.initialize({
     client_id: CONFIG.GOOGLE_CLIENT_ID,
+    auto_select: false,
+    cancel_on_tap_outside: true,
     callback: (response) => {
       try {
         const profile = parseJwt(response.credential);
@@ -53,7 +79,7 @@ export function initGoogleIdentity() {
           picture: profile.picture || ""
         };
         updateGoogleUI();
-        showToast("Conta Google conectada!");
+        showToast("Dados preenchidos com sua conta Google nesta sessão.");
       } catch {
         showToast("Não foi possível ler os dados do Google.");
       }
@@ -78,7 +104,7 @@ export function connectGoogleAccount() {
         discBox.appendChild(wrap);
         google.accounts.id.renderButton(wrap, { theme: "outline", size: "large", text: "signin_with" });
       }
-      showToast("Use o botão do Google abaixo para entrar.");
+      showToast("Use o botão do Google abaixo para preencher seus dados.");
     }
   });
 }
@@ -87,6 +113,5 @@ export function disconnectGoogleAccount() {
   state.googleUser = null;
   state.accessToken = null;
   updateGoogleUI();
-  showToast("Conta Google desconectada.");
+  showToast("Dados Google removidos desta sessão.");
 }
-

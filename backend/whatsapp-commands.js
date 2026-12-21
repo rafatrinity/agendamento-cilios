@@ -196,8 +196,8 @@ function parseDeadline(normalized, nowMs) {
 }
 
 // --- Bloqueio de horário/dia (#77) ---
-const OPEN_MINUTES = 9 * 60;
-const CLOSE_MINUTES = 19 * 60;
+const OPEN_MINUTES = 8 * 60;
+const CLOSE_MINUTES = 21 * 60;
 const MAX_SCHEDULE_AHEAD_DAYS = 90;
 const WEEKDAY_NAMES = [
   "domingo", "segunda-feira", "terça-feira", "quarta-feira",
@@ -367,7 +367,7 @@ function parseScheduleCommand(normalized, nowMs) {
       || Number(windowMatch[4] || 0) > 59,
   } : null;
 
-  // Turno: manhã = 9h–12h, tarde = 12h–19h, sempre por extenso na
+  // Turno: manhã = 8h–12h, tarde = 12h–21h, sempre por extenso na
   // confirmação. "não trabalho à tarde" bloqueia a tarde; "só
   // trabalho de manhã" bloqueia a tarde (o inverso).
   const morning = /\bmanha\b/.test(normalized);
@@ -532,7 +532,7 @@ function parseScheduleCommand(normalized, nowMs) {
       || windowBlock.endMin > CLOSE_MINUTES
       || windowBlock.startMin >= windowBlock.endMin) {
       return clarify(
-        "O salão atende das 9h às 19h. A janela precisa estar dentro "
+        "O salão considera bloqueios entre 8h e 21h. A janela precisa estar dentro "
           + "desse horário, exemplo: \"bloqueia sexta das 14h às 16h\". "
           + "Nada foi alterado."
       );
@@ -547,8 +547,8 @@ function parseScheduleCommand(normalized, nowMs) {
   } else if (until) {
     if (until.minutes <= OPEN_MINUTES || until.minutes >= CLOSE_MINUTES) {
       return clarify(
-        "O salão atende das 9h às 19h. \"Trabalho até\" precisa ser um "
-          + "horário entre 9h e 19h, exemplo: \"sexta trabalho até as "
+        "O salão considera bloqueios entre 8h e 21h. \"Trabalho até\" precisa ser um "
+          + "horário entre 8h e 21h, exemplo: \"sexta trabalho até as "
           + "15h\". Nada foi alterado."
       );
     }
@@ -556,8 +556,8 @@ function parseScheduleCommand(normalized, nowMs) {
   } else if (from) {
     if (from.minutes <= OPEN_MINUTES || from.minutes >= CLOSE_MINUTES) {
       return clarify(
-        "O salão atende das 9h às 19h. O horário de começo precisa "
-          + "ser entre 9h e 19h, exemplo: \"sexta só a partir das 11h\". "
+        "O salão considera bloqueios entre 8h e 21h. O horário de começo precisa "
+          + "ser entre 8h e 21h, exemplo: \"sexta só a partir das 11h\". "
           + "Nada foi alterado."
       );
     }
@@ -566,8 +566,8 @@ function parseScheduleCommand(normalized, nowMs) {
     if (blockUntil.minutes <= OPEN_MINUTES
       || blockUntil.minutes > CLOSE_MINUTES) {
       return clarify(
-        "O salão atende das 9h às 19h. \"Não trabalho até\" precisa ser "
-          + "um horário depois das 9h, exemplo: \"sexta não trabalho "
+        "O salão considera bloqueios entre 8h e 21h. \"Não trabalho até\" precisa ser "
+          + "um horário depois das 8h, exemplo: \"sexta não trabalho "
           + "até as 15h\". Nada foi alterado."
       );
     }
@@ -576,8 +576,8 @@ function parseScheduleCommand(normalized, nowMs) {
     if (blockFrom.minutes < OPEN_MINUTES
       || blockFrom.minutes >= CLOSE_MINUTES) {
       return clarify(
-        "O salão atende das 9h às 19h. \"A partir\" precisa ser um "
-          + "horário antes das 19h, exemplo: \"bloqueia sexta a partir "
+        "O salão considera bloqueios entre 8h e 21h. \"A partir\" precisa ser um "
+          + "horário antes das 21h, exemplo: \"bloqueia sexta a partir "
           + "das 15h\". Nada foi alterado."
       );
     }

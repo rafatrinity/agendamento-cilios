@@ -15,7 +15,7 @@ import {
 } from "../js/api.js";
 import { state } from "../js/state.js";
 import { maskPhone } from "../js/ui.js";
-import { CONFIG, getUpcomingDays, getSlotUnavailableReason, PROCEDURES } from "../js/data.js";
+import { CONFIG, BASE_SLOTS, getUpcomingDays, getSlotUnavailableReason, getEffectiveDurationMin, PROCEDURES } from "../js/data.js";
 
 const originalFetch = globalThis.fetch;
 
@@ -61,8 +61,8 @@ test("frontend usa somente intervalos reais para bloquear horários", async () =
       return {
         busy: [
           {
-            start: "2026-12-11T12:00:00Z",
-            end: "2026-12-11T13:00:00Z",
+            start: "2026-12-11T11:00:00Z",
+            end: "2026-12-11T12:00:00Z",
           },
         ],
       };
@@ -71,9 +71,9 @@ test("frontend usa somente intervalos reais para bloquear horários", async () =
 
   const intervals = await fetchProBusyIntervals("2026-12-11");
 
-  // 09:00 em America/Sao_Paulo equivale a 12:00 UTC.
-  assert.equal(hasBusyOverlap("2026-12-11", "09:00", 90, intervals), true);
-  assert.equal(hasBusyOverlap("2026-12-11", "10:30", 90, intervals), false);
+  // 08:00 em America/Sao_Paulo equivale a 11:00 UTC.
+  assert.equal(hasBusyOverlap("2026-12-11", "08:00", 90, intervals), true);
+  assert.equal(hasBusyOverlap("2026-12-11", "10:00", 90, intervals), false);
 });
 
 test("frontend propaga HTTP 409 e invalida o cache de disponibilidade da data", async () => {
@@ -122,40 +122,45 @@ test("máscara de telefone normaliza código do país sem apagar DDD 55", async 
   assert.match(indexSource, /id="clientPhone"[^>]*maxlength="19"/);
 });
 
-test("sem seletor de canal nem campo de e-mail; WhatsApp é o contato principal", async () => {
+test("sem seletor de canal; WhatsApp é o contato principal e e-mail segue opcional para pagamento", async () => {
   const [indexSource, mainSource, apiSource] = await Promise.all([
     readFile(new URL("../index.html", import.meta.url), "utf8"),
     readFile(new URL("../js/main.js", import.meta.url), "utf8"),
     readFile(new URL("../js/api.js", import.meta.url), "utf8"),
   ]);
 
-  assert.doesNotMatch(indexSource, /notificationPreference|notificationSwitch|id="clientEmail"/);
+  assert.doesNotMatch(indexSource, /notificationPreference|notificationSwitch/);
+  assert.match(indexSource, /id="clientEmail"[^>]*type="email"/);
+  assert.match(indexSource, /E-mail \(opcional\)/i);
   assert.doesNotMatch(mainSource, /notificationPreference|updateNotificationFields/);
   assert.doesNotMatch(apiSource, /notificationPreference|clientEmail/);
   assert.match(indexSource, /<label for="clientPhone">Telefone \/ WhatsApp \*<\/label>/);
   assert.match(mainSource, /profissional confirmará pelo WhatsApp/);
 });
 
-test("calendário cobre 30 dias em America/Sao_Paulo sem domingos nem virada UTC", () => {
+test("calendário cobre 30 dias em America/Sao_Paulo mantendo domingos visíveis e fechados", () => {
   // 02:30 UTC ainda é 23:30 do dia anterior em São Paulo.
   const days = getUpcomingDays(30, new Date("2026-12-11T02:30:00Z"));
 
   assert.equal(days[0].iso, "2026-12-10");
   assert.equal(days.at(-1).iso, "2027-01-09");
-  assert.equal(days.length, 27);
-  assert.ok(days.every((day) => day.dateObj.getUTCDay() !== 0));
+  assert.equal(days.length, 31);
+  assert.ok(days.some((day) => day.isSunday && day.dayOfWeek === 0));
+  assert.ok(days.every((day) => day.isSunday === (day.dayOfWeek === 0)));
 });
 
 test("frontend bloqueia passado, antecedência e fechamento sem pausa fixa", () => {
-  const now = Date.parse("2026-12-10T08:30:00-03:00");
+  const now = Date.parse("2026-12-10T07:30:00-03:00");
 
-  assert.equal(getSlotUnavailableReason("2026-12-10", "09:00", 60, now), "lead");
-  assert.equal(getSlotUnavailableReason("2026-12-10", "09:30", 60, now), null);
-  assert.equal(getSlotUnavailableReason("2026-12-11", "10:30", 90, now), null);
-  assert.equal(getSlotUnavailableReason("2026-12-11", "10:30", 120, now), null);
-  assert.equal(getSlotUnavailableReason("2026-12-11", "10:30", 150, now), null);
-  assert.equal(getSlotUnavailableReason("2026-12-11", "17:30", 90, now), null);
-  assert.equal(getSlotUnavailableReason("2026-12-11", "17:30", 150, now), "closing");
+  assert.deepEqual(BASE_SLOTS, ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"]);
+  assert.equal(getSlotUnavailableReason("2026-12-10", "08:00", 60, now), "lead");
+  assert.equal(getSlotUnavailableReason("2026-12-10", "10:00", 60, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "10:00", 90, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "10:00", 120, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "10:00", 150, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "18:00", 180, now), null);
+  assert.equal(getSlotUnavailableReason("2026-12-11", "18:00", 210, now), "closing");
+  assert.equal(getSlotUnavailableReason("2026-12-13", "10:00", 60, now), "closed");
 });
 
 test("interface oferece navegação de 30 dias e busca do próximo horário", async () => {
@@ -167,6 +172,8 @@ test("interface oferece navegação de 30 dias e busca do próximo horário", as
   assert.match(indexSource, /id="calendarPrevBtn"/);
   assert.match(indexSource, /id="calendarNextBtn"/);
   assert.match(indexSource, /id="nextAvailableBtn"/);
+  assert.match(indexSource, /Ver próximo dia com vaga/);
+  assert.match(indexSource, /id="scheduleContinueBtn"/);
   assert.match(mainSource, /async function findNextAvailableSlot/);
   assert.match(mainSource, /Não há horários disponíveis nos próximos 30 dias/);
 });
@@ -200,7 +207,7 @@ test("intake mantém apenas sensibilidade, remoção e observações", async () 
   assert.match(indexSource, /name="intakeSensitivity" value="yes"/);
   assert.doesNotMatch(indexSource, /name="intakeSensitivity" value="unsure"/);
   assert.match(indexSource, /id="intakeNotes"[^>]*maxlength="300"/);
-  assert.match(indexSource, /Há extensão atual para remover/);
+  assert.match(indexSource, /Preciso remover cílios anteriores/);
   assert.match(mainSource, /intakeRemoval/);
   assert.match(mainSource, /Consulte novamente a disponibilidade/);
   assert.doesNotMatch(apiSource, /intakeVisit/);
@@ -214,9 +221,7 @@ test("modal de manutenção não depende mais de contexto redundante e remoção
   const openBooking = mainSource.match(
     /function openBookingModal\(procId\) \{([\s\S]*?)\n\}\n\nfunction closeBookingModal/
   )?.[1] || "";
-  const removalListener = mainSource.match(
-    /document\.querySelectorAll\('input\[name="intakeRemoval"\]'\)\.forEach\(\(radio\) => \{([\s\S]*?)\n  \}\);/
-  )?.[1] || "";
+  const removalListener = mainSource.slice(mainSource.indexOf('radio.addEventListener("change"'));
 
   assert.doesNotMatch(openBooking, /intakeVisit|Primeira vez|Manutenção/);
   assert.match(removalListener, /state\.selectedTime = null/);
@@ -227,7 +232,7 @@ test("modal de manutenção não depende mais de contexto redundante e remoção
 test("trocar procedimento limpa seleção temporal e preserva contato", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
   const block = mainSource.match(/function openBookingModal\(procId\) \{([\s\S]*?)\n\}\n\nfunction closeBookingModal/)?.[1] || "";
-  assert.match(block, /state\.selectedDateIdx = 0/);
+  assert.match(block, /state\.selectedDateIdx = firstBookableDayIndex\(\)/);
   assert.match(block, /state\.selectedTime = null/);
   assert.match(block, /bookingSelectionNotice/);
   assert.match(block, /hadPreviousTemporalChoice/);
@@ -269,7 +274,7 @@ test("layout responsivo preserva grade desktop, coluna mobile e alvos de toque",
 });
 
 
-test("revisão oculta etapa de dados e distribui as três ações", async () => {
+test("revisão oculta etapa de dados e mantém total e CTA em uma linha", async () => {
   const [indexSource, mainSource, styleSource] = await Promise.all([
     readFile(new URL("../index.html", import.meta.url), "utf8"),
     readFile(new URL("../js/main.js", import.meta.url), "utf8"),
@@ -277,9 +282,11 @@ test("revisão oculta etapa de dados e distribui as três ações", async () => 
   ]);
   assert.match(indexSource, /id="bookingContactStepTitle"/);
   assert.match(indexSource, /id="bookingModalActions"/);
-  assert.match(mainSource, /bookingContactStepTitle.*classList\.toggle\("hidden", isReview\)/);
+  assert.match(indexSource, /id="confirmBookingBtn"[^>]*form="bookingForm"/);
+  assert.match(mainSource, /bookingContactStepTitle.*classList\.toggle\("hidden", !showContact\)/);
   assert.match(mainSource, /bookingModalActions.*classList\.toggle\("is-review", isReview\)/);
-  assert.match(styleSource, /\.modal-actions\.is-review\s*\{[^}]*grid-template-columns:[^}]*1\.2fr/s);
+  assert.match(styleSource, /\.modal-actions\.is-review\s*\{[^}]*display:\s*flex/s);
+  assert.doesNotMatch(styleSource, /\.modal-actions\.is-review\s*\{[^}]*grid-template-columns/s);
 });
 
 test("modais mobile cobrem o viewport sem esconder ações atrás da barra do navegador", async () => {
@@ -290,7 +297,7 @@ test("modais mobile cobrem o viewport sem esconder ações atrás da barra do na
   assert.match(styleSource, /#procedureDetailsModal \.details-modal-card\s*\{[^}]*max-height:\s*min\(91dvh, 920px\)/s);
 });
 
-test("catálogo: só Brasileiro e Russo disponíveis, com preços promocionais", () => {
+test("catálogo: Brasileiro, Russo e Remoção disponíveis, com preços promocionais e ordem explícita", () => {
   const byId = Object.fromEntries(PROCEDURES.map((proc) => [proc.id, proc]));
   assert.deepEqual(
     ["volume-brasileiro", "manutencao-brasileiro", "volume-russo", "manutencao-russo"].map(
@@ -298,12 +305,16 @@ test("catálogo: só Brasileiro e Russo disponíveis, com preços promocionais",
     ),
     [[true, 180, 130], [true, 120, 100], [true, 230, 180], [true, 150, 130]]
   );
+  assert.equal(byId.remocao.available, true);
+  assert.equal(byId.remocao.price, 30);
+  assert.equal(byId.remocao.durationMin, 30);
+  assert.equal(byId.remocao.durationLabel, "0h30");
   for (const id of ["fio-a-fio", "volume-egipcio", "manutencao-fio-a-fio", "manutencao-egipcio"]) {
     assert.equal(byId[id].available, false, id);
   }
   const base = PROCEDURES.filter((proc) => proc.category !== "manutencao");
   assert.deepEqual(base.map((proc) => proc.id),
-    ["volume-brasileiro", "volume-russo", "fio-a-fio", "volume-egipcio"]);
+    ["volume-brasileiro", "volume-russo", "remocao", "fio-a-fio", "volume-egipcio"]);
 });
 
 test("Pix Mercado Pago: flag ligada e desconto/janela configurados", () => {
@@ -366,18 +377,19 @@ test("Pix Mercado Pago: dados primeiro, cartão de desconto e bottom sheet, sem 
     readFile(new URL("../styles.css", import.meta.url), "utf8"),
     readFile(new URL("../index.html", import.meta.url), "utf8"),
   ]);
-  // Cartão de desconto na revisão (dados já preenchidos) + dois CTAs.
-  assert.match(indexSource, /id="pixOfferCard"/);
-  assert.match(indexSource, /id="payAdvanceBtn"[^>]*>Pagar antecipado com Pix/);
-  assert.match(mainSource, /Pague antecipado no Pix e economize/);
-  assert.match(mainSource, /Pagar antecipado com Pix · /);
-  assert.match(mainSource, /confirmBtn\.textContent = "Concluir agendamento"/);
+  // Métodos escolhidos nos radios; um único CTA confirma o método selecionado.
+  assert.doesNotMatch(indexSource, /id="pixOfferCard"/);
+  assert.doesNotMatch(indexSource, /id="payAdvanceBtn"/);
+  assert.match(indexSource, /name="bookingPaymentMethod" value="pix"/);
+  assert.match(mainSource, /Confirmar com Pix ·/);
+  assert.match(mainSource, /Confirmar com cartão ·/);
+  assert.match(mainSource, /Confirmar com Google Pay ·/);
   assert.match(indexSource, /nada é cancelado automaticamente/);
-  // Ambos os CTAs confirmam uma única vez.
+  // O CTA único confirma uma única vez para o método escolhido.
   assert.match(mainSource, /bookingSubmissionInFlight/);
   assert.match(mainSource, /confirmedBookingAttemptKey === attemptKey/);
-  assert.match(mainSource, /handleBookingSubmit\(event, "pix"\)/);
-  assert.match(mainSource, /fromPixField && bookingReviewStage \? advanceMethod : "salon"/);
+  assert.ok(mainSource.includes('const resolvedMethod = bookingReviewStage ? selectedPaymentMethod : "salon";'));
+  assert.ok(mainSource.includes("handleBookingSubmit(event, resolvedMethod);"));
   assert.match(mainSource, /paymentIntent: intent === "pix"/);
   // Sheet sobe como detalhes, fecha sem cancelar, reabre o mesmo Pix.
   assert.match(indexSource, /id="pixSheetModal"[^>]*role="dialog" aria-modal="true"/);
@@ -387,7 +399,7 @@ test("Pix Mercado Pago: dados primeiro, cartão de desconto e bottom sheet, sem 
   assert.match(styleSource, /#pixSheetModal \.pix-sheet-card \{[^}]*animation: detailsSheetRise/s);
   assert.match(styleSource, /prefers-reduced-motion/);
   // Não pago mantém reserva e valor cheio; nenhum cancelamento automático.
-  assert.match(mainSource, /ficou como não pago/);
+  assert.match(mainSource, /expirou sem confirmação/);
   assert.match(mainSource, /continua reservado pelo valor cheio/);
   assert.doesNotMatch(mainSource, /horário foi liberado|liberar o horário|cancelar o agendamento automaticamente/i);
   assert.match(mainSource, /pix-copy-text/);
@@ -397,31 +409,38 @@ test("Pix Mercado Pago: dados primeiro, cartão de desconto e bottom sheet, sem 
   // Escape no sheet usa o mesmo caminho do botão/backdrop (foco no
   // botão de reabrir), não o fechamento genérico de modal.
   assert.match(mainSource, /activeModalId === "pixSheetModal"\) closePixSheet\(\);/);
-  // Hierarquia: oferta Pix visível => concluir secundário; sem oferta
-  // (flag desligada/fora da revisão) => concluir primário de novo.
-  assert.match(styleSource, /\.btn-secondary\s*\{/);
-  assert.match(mainSource, /confirmBtn\?\.classList\.toggle\("btn-secondary", offerVisible\)/);
-  assert.match(mainSource, /confirmBtn\?\.classList\.toggle\("btn-primary", !offerVisible\)/);
-  // Reabrir após falha reaproveita e-mail/CPF só da memória da página,
+  // O CTA principal não divide espaço com botões de pagamento concorrentes.
+  assert.match(mainSource, /confirmBtn\?\.classList\.add\("btn-primary"\)/);
+  // Reabrir após falha reaproveita somente o e-mail do Pix em memória,
   // sem auto-gerar e sem persistir PII.
   assert.match(mainSource, /options\.clientEmail = emailInput\.value\.trim\(\)/);
-  assert.match(mainSource, /options\.clientTaxId = taxIdInput\.value\.replace/);
   assert.match(mainSource, /\.\.\.\(pixSheetState\?\.options \|\| \{\}\), autoGenerate: false/);
+  const pixSetup = mainSource.slice(
+    mainSource.indexOf("function setupPixPaymentSection"),
+    mainSource.indexOf("function openPixSheet")
+  );
+  assert.doesNotMatch(pixSetup, /clientTaxId|taxIdInput|CPF|pix-tax-id/);
   assert.doesNotMatch(mainSource, /sessionStorage\.setItem\([^)]*(clientEmail|clientTaxId)/);
   assert.doesNotMatch(mainSource, /localStorage\.setItem\([^)]*(clientEmail|clientTaxId|pixCredentials)/);
 });
 
-test("Pix Mercado Pago: validação local de e-mail/CPF com dígito verificador e máscara", async () => {
+test("Pix Mercado Pago: exige e valida e-mail, sem exigir CPF", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
   assert.match(mainSource, /function isValidPixEmail/);
-  assert.match(mainSource, /function isValidPixCpf/);
-  assert.match(mainSource, /\(sum \* 10\) % 11 % 10/);
-  assert.match(mainSource, /Informe um e-mail válido para o pagamento antecipado/);
-  assert.match(mainSource, /Informe um CPF válido para o pagamento antecipado/);
-  assert.match(mainSource, /taxIdInput\.value = maskPixCpf\(taxIdInput\.value\)/);
-  assert.match(mainSource, /maxlength="14"/);
-  // Envio continua só com dígitos, sem a máscara.
-  assert.match(mainSource, /replace\(\/\\D\/g, ""\)/);
+  assert.match(mainSource, /Informe um e-mail válido para gerar o Pix/);
+  const pixSetup = mainSource.slice(
+    mainSource.indexOf("function setupPixPaymentSection"),
+    mainSource.indexOf("function openPixSheet")
+  );
+  assert.doesNotMatch(pixSetup, /isValidPixCpf|maskPixCpf|taxIdInput|clientTaxId|pix-tax-id|CPF/);
+  const pixMarkup = pixSetup.slice(pixSetup.indexOf("section.innerHTML"), pixSetup.indexOf("section.querySelector"));
+  assert.match(pixMarkup, /pix-email/);
+  assert.doesNotMatch(pixMarkup, /CPF|tax-id/);
+  const generateBlock = pixSetup.slice(
+    pixSetup.indexOf("const generatePixOrder"),
+    pixSetup.indexOf("generateBtn.addEventListener")
+  );
+  assert.doesNotMatch(generateBlock, /clientTaxId|CPF/);
 });
 
 test("Pix Mercado Pago: fallback da imagem do QR e restauração após reload sem dados sensíveis", async () => {
@@ -447,8 +466,8 @@ test("pagamento confirmado mostra sucesso animado no sheet Pix", async () => {
   // Polling detecta PAID e o finish pago exibe o painel de sucesso,
   // escondendo QR/campos: estado final inequívoco, não só texto pequeno.
   assert.match(mainSource, /function showPaymentSuccess/);
-  assert.match(mainSource, /title: "Pix recebido com sucesso"/);
-  assert.match(mainSource, /section\.querySelector\("\.pix-qr"\)\?\.classList\.add\("hidden"\)/);
+  assert.match(mainSource, /title: "Pagamento confirmado"/);
+  assert.match(mainSource, /qrBox\?\.classList\.add\("hidden"\)/);
   assert.match(mainSource, /amountFormatted: order\?\.amountFormatted/);
   // Círculo/check verdes subindo, sem animação para quem reduz movimento.
   assert.match(styleSource, /\.payment-success \{[^}]*animation: paymentSuccessRise/s);
@@ -485,7 +504,7 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
   assert.match(restoreBlock, /fetchPixOrderStatus\(saved\.orderId\)/);
   assert.match(restoreBlock, /updated\.status === "PAID"/);
   assert.match(restoreBlock, /showPaymentSuccess\(card, \{/);
-  assert.match(restoreBlock, /title: "Pix recebido com sucesso"/);
+  assert.match(restoreBlock, /title: "Pagamento confirmado"/);
   assert.match(restoreBlock, /Pix não pago/);
   assert.match(restoreBlock, /Verificar se o Pix foi pago/);
   assert.doesNotMatch(restoreBlock, /showOrderQr/);
@@ -493,7 +512,7 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
   // Sheet restaurado/reaberto consulta antes de mostrar o QR: o ramo
   // restoredOrder não chama showOrderQr, só pollStatus.
   const restoredBranch = mainSource.slice(
-    mainSource.indexOf('statusEl.textContent = "Consultando o status do pagamento Pix…"'),
+    mainSource.indexOf('setStatus("Consultando o status do pagamento Pix…")'),
     mainSource.indexOf("} else if (options.autoGenerate)")
   );
   assert.match(restoredBranch, /void pollStatus\(\);/);
@@ -503,11 +522,11 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
   // sessão guardada; QR só no WAITING dentro do prazo.
   const pollBlock = mainSource.slice(
     mainSource.indexOf("const pollStatus = () => {"),
-    mainSource.indexOf("const taxIdInput")
+    mainSource.indexOf('const emailInput = section.querySelector(".pix-email")')
   );
   assert.match(pollBlock, /updated\.status === "PAID"[\s\S]*finish\([^)]*, true\)/);
   assert.match(pollBlock, /updated\.status === "EXPIRED" \|\| locallyExpired[\s\S]*keepSession: true/);
-  assert.match(pollBlock, /Só mostra o QR depois de confirmar[\s\S]*showOrderQr\(order\)/);
+  assert.match(pollBlock, /showOrderQr\(order\)/);
 
   // Nota de não pago mantém botão de verificar (não some ao expirar).
   assert.match(mainSource, /button\.textContent = "Verificar se o Pix foi pago"/);
@@ -644,11 +663,13 @@ test("Cartão Mercado Pago: api envia só token e consulta status, sem redirect"
     cardToken: "token-cartao-teste-123",
     paymentMethodId: "visa",
     paymentType: "credit_card",
+    deviceId: "device-session-teste_123",
   });
   assert.equal(order.status, "PAID");
   assert.match(calls[0].url, /\/mercadopago\/card\/orders$/);
   const sent = JSON.parse(calls[0].options.body);
   assert.equal(sent.cardToken, "token-cartao-teste-123");
+  assert.equal(sent.deviceId, "device-session-teste_123");
   assert.equal("cardNumber" in sent, false);
   const status = await fetchCardOrderStatus(order.orderId);
   assert.equal(status.orderId, order.orderId);
@@ -660,21 +681,27 @@ test("Cartão Mercado Pago: Brick tokeniza no navegador, 1x, sem dado bruto", as
     readFile(new URL("../js/main.js", import.meta.url), "utf8"),
     readFile(new URL("../index.html", import.meta.url), "utf8"),
   ]);
-  assert.match(indexSource, /id="payCardBtn"[^>]*>Pagar antecipado no cartão/);
+  assert.doesNotMatch(indexSource, /id="payCardBtn"/);
   assert.match(indexSource, /id="cardSheetModal"/);
   assert.match(mainSource, /function isCardEnabled\(\)/);
   assert.match(mainSource, /MERCADOPAGO_PUBLIC_KEY/);
   assert.match(mainSource, /sdk\.mercadopago\.com\/js\/v2/);
   assert.match(mainSource, /bricksBuilder\.create\("cardPayment", "cardBrickContainer"/);
-  assert.match(mainSource, /included: \["credit_card", "debit_card"\]/);
+  assert.match(mainSource, /included: \["credit_card"\]/);
   assert.match(mainSource, /maxInstallments: 1/);
+  assert.match(mainSource, /paymentType: "credit_card"/);
+  assert.match(mainSource, /baseColor: "#A66252"/);
   assert.match(mainSource, /cardToken: formData\?\.token/);
+  // Device ID do SDK (#143): capturado no submit, sem persistir.
+  assert.match(mainSource, /window\.MP_DEVICE_SESSION_ID/);
+  assert.match(mainSource, /\.\.\.\(deviceId \? \{ deviceId \} : \{\}\)/);
+  assert.doesNotMatch(mainSource, /(localStorage|sessionStorage)\.setItem\([^)]*device/i);
   assert.match(mainSource, /mercadopago_card_advance/);
   // Cartão é preço cheio: desconto de 5% só no Pix.
-  assert.match(indexSource, /id="cardSheetTitle">Pagar antecipado no cartão</);
+  assert.match(indexSource, /id="cardSheetTitle">Pagar com cartão</);
   assert.doesNotMatch(indexSource, /Cartão com 5% de desconto/);
   assert.doesNotMatch(mainSource, /Pagar no cartão com desconto|cartão confirmado com desconto/);
-  assert.match(mainSource, /Pagar antecipado no cartão · \$\{formatBRL\(proc\.price\)\}/);
+  assert.match(mainSource, /Confirmar com cartão · \$\{formatBRL\(effectivePrice\)\}/);
   assert.match(mainSource, /Fechar o sheet não cancela agendamento nem pagamento/);
   assert.doesNotMatch(mainSource, /cardNumber|securityCode|expirationDate/);
 });
@@ -748,13 +775,13 @@ test("Google Pay Mercado Pago: SDK exibe botão, preço cheio, sem dado bruto", 
     readFile(new URL("../js/main.js", import.meta.url), "utf8"),
     readFile(new URL("../index.html", import.meta.url), "utf8"),
   ]);
-  assert.match(indexSource, /id="payGooglePayBtn"[^>]*>Pagar antecipado com Google Pay/);
+  assert.doesNotMatch(indexSource, /id="payGooglePayBtn"/);
   assert.match(indexSource, /id="googlePaySheetModal"/);
   assert.match(mainSource, /function isGooglePayEnabled\(\)/);
   assert.match(mainSource, /GOOGLE_PAY_MERCHANT_ID/);
   assert.match(mainSource, /bricksBuilder\.create\("googlePay", "googlePayContainer"/);
   assert.match(mainSource, /mercadopago_google_pay_advance/);
-  assert.match(mainSource, /Pagar antecipado com Google Pay · \$\{formatBRL\(proc\.price\)\}/);
+  assert.match(mainSource, /Confirmar com Google Pay · \$\{formatBRL\(effectivePrice\)\}/);
   assert.doesNotMatch(mainSource, /Google Pay com desconto|Google Pay confirmado com desconto/);
   assert.doesNotMatch(mainSource, /cardNumber|securityCode|expirationDate/);
  });
@@ -841,4 +868,55 @@ test("homologação: página gerada tem banner, noindex e está em sincronia", a
   assert.match(page, /HOMOLOGAÇÃO — pagamentos de teste/);
   assert.match(page, /noindex, nofollow/);
   assert.doesNotMatch(page, /rel="canonical"/);
+});
+
+
+test("duração efetiva inclui 30 minutos de remoção e preserva procedimento de remoção", () => {
+  const russian = PROCEDURES.find((proc) => proc.id === "volume-russo");
+  assert.equal(getEffectiveDurationMin(russian, "no"), 150);
+  assert.equal(getEffectiveDurationMin(russian, "yes"), 180);
+  assert.equal(getEffectiveDurationMin({ id: "remocao-cilios", name: "Remoção de extensão", durationMin: 45 }, "yes"), 45);
+  const remote = PROCEDURES.map((proc) => proc.id === "remocao" ? { ...proc, durationMin: 45, price: 40 } : proc);
+  assert.equal(getEffectiveDurationMin(russian, "yes", remote), 195);
+});
+
+test("issue 116: datas e seleção têm estados acessíveis e layout dedicado", async () => {
+  const [indexSource, mainSource, cssSource] = await Promise.all([
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../css/schedule-v1.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(indexSource, /schedule-v1\.css/);
+  assert.match(mainSource, /aria-disabled="\$\{closed\}"/);
+  assert.match(mainSource, /Falar com a Amanda/);
+  assert.match(mainSource, /scheduleContinueBtn/);
+  assert.match(mainSource, /bookingDateBackBtn/);
+  assert.match(mainSource, /detailsTouchStartY/);
+  assert.match(cssSource, /schedule-sticky-bar/);
+  assert.match(cssSource, /text-decoration: line-through/);
+  assert.match(cssSource, /min-height: 44px/);
+});
+
+
+test('revisão Gemini #116: contraste, especificidade, sheet e gesto', async () => {
+  const css = await readFile(new URL('../css/schedule-v1.css', import.meta.url), 'utf8');
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  const main = await readFile(new URL('../js/main.js', import.meta.url), 'utf8');
+  assert.match(css, /\.date-chip\.active \{[\s\S]*?color: var\(--text\);/);
+  assert.match(css, /#slotGrid \.slot-btn\.active \{[\s\S]*?background: var\(--v1-terracotta-dark/);
+  assert.match(css, /#procedureDetailsModal \{[\s\S]*?padding: 0 0 max\(0px, 100lvh - 100dvh\);/);
+  assert.match(css, /scheduleSheetRise 280ms[^;]*backwards;/);
+  assert.match(main, /event\.touches\.length === 1/);
+  assert.match(main, /detailsBody\?\.scrollTop/);
+  assert.match(main, /touchcancel/);
+  assert.match(html, /Seg a sáb · horários flexíveis · reserve com 1h de antecedência/);
+  assert.match(main, /Adiciona \$\{addon\.durationMin\} min e \$\{formatBRL\(addon\.price\)\}/);
+});
+
+test("Google Identity pré-preenche o e-mail no campo atual sem sobrescrever valor digitado", async () => {
+  const authSource = await readFile(new URL("../js/auth.js", import.meta.url), "utf8");
+  assert.match(authSource, /getElementById\("clientEmail"\)/);
+  assert.match(authSource, /if \(emailInput && !emailInput\.value\.trim\(\) && user\.email\)/);
+  assert.match(authSource, /prefillSessionFields\(state\.googleUser\)/);
+  assert.doesNotMatch(authSource, /pixOfferEmail/);
 });
