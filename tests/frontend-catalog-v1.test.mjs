@@ -186,13 +186,18 @@ test("issue #175: badge curta, cards inteiros ativáveis e gesto de fechamento d
   assert.match(mainJs, /if \(!deltaY && !sheet\.classList\.contains\("is-dragging"\)\) return;/);
   assert.match(mainJs, /const finish = \(\) => \{\s*if \(startY === null\) return;\s*if \(!sheet\.classList\.contains\("is-dragging"\)\) \{\s*reset\(\);\s*return;/);
   assert.match(mainJs, /recentDownwardVelocity/);
+  assert.match(mainJs, /const bottomSheetSwipeResetters = new WeakMap\(\)/);
+  assert.match(mainJs, /function resetBottomSheetSwipe\(modal\)/);
+  assert.match(mainJs, /function showModal\(modalId\)[\s\S]*?resetBottomSheetSwipe\(modal\)/);
+  assert.match(mainJs, /function closeActiveModal\([\s\S]*?resetBottomSheetSwipe\(modal\)/);
+
   assert.ok(mainJs.includes('sheet.style.transform = `translate3d(0, ${deltaY}px, 0)`'));
   assert.match(catalogCss, /#waitlistSheetModal \{[\s\S]*?position: fixed;[\s\S]*?padding: 0;/);
   assert.match(catalogCss, /@media \(max-width: 360px\)[\s\S]*?\.catalog-v1-badges \{ flex-wrap: wrap; \}[\s\S]*?\.catalog-v1-badge--unavailable \{ max-width: 100%;/);
 });
 
 
-function createBottomSheetHarness({ reducedMotion = false, scrollTop = 0, targetInteractive = false } = {}) {
+function createBottomSheetHarness({ reducedMotion = false, scrollTop = 0, targetType = "none" } = {}) {
   let now = 0;
   let nextTimer = 1;
   const timers = new Map();
@@ -226,7 +231,11 @@ function createBottomSheetHarness({ reducedMotion = false, scrollTop = 0, target
     },
   };
   class FakeElement {
-    closest() { return targetInteractive ? this : null; }
+    closest(selector) {
+      if (targetType === "handle" && selector.includes(".details-v1-handle")) return this;
+      if (targetType === "interactive" && selector.includes("input")) return this;
+      return null;
+    }
   }
   const window = {
     matchMedia: () => ({ matches: reducedMotion }),
@@ -243,13 +252,13 @@ function createBottomSheetHarness({ reducedMotion = false, scrollTop = 0, target
     performance: { now: () => now },
   };
   const source = globalThis.__bottomSheetSource;
-  vm.runInNewContext(source, context);
+  vm.runInNewContext(`const bottomSheetSwipeResetters = new WeakMap();\\n${source}`, context);
   const closed = [];
   const scrollArea = { scrollTop };
-  context.bindBottomSheetSwipe(sheet, () => closed.push(true), scrollArea);
-  const touch = (y) => ({ touches: [{ clientY: y }], changedTouches: [{ clientY: y }], target: targetInteractive ? new FakeElement() : {}, cancelable: true, preventDefault() {} });
+  const reset = context.bindBottomSheetSwipe(sheet, () => closed.push(true), scrollArea);
+  const touch = (y) => ({ touches: [{ clientY: y }], changedTouches: [{ clientY: y }], target: targetType !== "none" ? new FakeElement() : new FakeElement(), cancelable: true, preventDefault() {} });
   return {
-    sheet, closed, scrollArea, styleValues,
+    sheet, closed, scrollArea, styleValues, reset,
     start(y = 100) { sheet.dispatch("touchstart", touch(y)); },
     move(y) { now += 16; sheet.dispatch("touchmove", touch(y)); },
     end() { sheet.dispatch("touchend", {}); },
@@ -261,6 +270,7 @@ function createBottomSheetHarness({ reducedMotion = false, scrollTop = 0, target
     },
     setScrollTop(value) { scrollArea.scrollTop = value; },
     setNow(value) { now = value; },
+    transitionEnd(propertyName = "transform") { sheet.dispatch("transitionend", { target: sheet, propertyName }); },
   };
 }
 
@@ -277,7 +287,7 @@ test("issue #175: bindBottomSheetSwipe executa corretamente os gestos e suas gua
     assert.equal(scrolled.closed.length, 0);
     assert.equal(scrolled.sheet.classList.contains("is-dragging"), false);
 
-    const inputTouch = createBottomSheetHarness({ targetInteractive: true });
+    const inputTouch = createBottomSheetHarness({ targetType: "interactive" });
     inputTouch.start();
     inputTouch.move(260);
     inputTouch.end();
@@ -315,6 +325,36 @@ test("issue #175: bindBottomSheetSwipe executa corretamente os gestos e suas gua
     expiredVelocity.end();
     assert.equal(expiredVelocity.sheet.classList.contains("is-closing"), false);
     assert.equal(expiredVelocity.closed.length, 0);
+
+
+    const handleOnScrolledSheet = createBottomSheetHarness({ scrollTop: 24, targetType: "handle" });
+    handleOnScrolledSheet.start();
+    handleOnScrolledSheet.move(260);
+    handleOnScrolledSheet.end();
+    assert.equal(handleOnScrolledSheet.closed.length, 0, "handle deve permitir swipe mesmo com scroll interno");
+
+    const externallyClosed = createBottomSheetHarness();
+    externallyClosed.start();
+    externallyClosed.move(240);
+    externallyClosed.end();
+    assert.equal(externallyClosed.sheet.classList.contains("is-closing"), true);
+    externallyClosed.reset(); // fechamento por backdrop/botão/Escape antes do fallback de 360 ms
+    externallyClosed.start();
+    externallyClosed.move(120);
+    externallyClosed.end();
+    externallyClosed.advance(400);
+    assert.equal(externallyClosed.closed.length, 0, "timer antigo não pode fechar a reabertura");
+
+    const transitionCompletion = createBottomSheetHarness();
+    transitionCompletion.start();
+    transitionCompletion.move(240);
+    transitionCompletion.end();
+    transitionCompletion.transitionEnd("opacity");
+    assert.equal(transitionCompletion.closed.length, 0, "transições que não sejam transform devem ser ignoradas");
+    transitionCompletion.transitionEnd("transform");
+    transitionCompletion.transitionEnd("transform");
+    transitionCompletion.advance(400);
+    assert.equal(transitionCompletion.closed.length, 1, "transitionend e fallback devem fechar no máximo uma vez");
 
     const reducedMotion = createBottomSheetHarness({ reducedMotion: true });
     reducedMotion.start();
