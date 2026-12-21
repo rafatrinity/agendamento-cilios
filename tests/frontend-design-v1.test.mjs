@@ -221,7 +221,7 @@ test("issue #150 follow-up: progresso contextual, CTA de dados e título acessí
   assert.match(bookingCss, /#bookingModal #bookingModalActions:not\(\.is-review\) #confirmBookingBtn\s*\{[^}]*width:\s*100%/s);
   assert.match(mainJs, /const label = activeStep === "review"[\s\S]*?item\.textContent = idx === activeIdx/);
   assert.match(bookingCss, /\.sr-only\s*\{[\s\S]*?clip:\s*rect\(0,\s*0,\s*0,\s*0\)/);
-  assert.match(bookingCss, /#bookingModal \.booking-review-heading\s*\{\s*display:\s*block/);
+  assert.match(bookingCss, /#bookingModal \.booking-review-heading\s*\{\s*display:\s*contents/);
   assert.doesNotMatch(mainJs, /bookingReviewTotalValue/);
 
   for (const html of [homolog, index]) {
