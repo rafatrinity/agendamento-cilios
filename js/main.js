@@ -595,28 +595,46 @@ let activeModalId = null;
 let modalReturnFocus = null;
 const MODAL_FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-function bindBottomSheetSwipe(sheet, onClose) {
+function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
   if (!sheet || sheet.dataset.swipeBound === "true") return;
   sheet.dataset.swipeBound = "true";
-  const scrollArea = sheet.querySelector(".modal-body") || sheet;
+  const scrollContainer = scrollArea || sheet;
+  const interactiveTargetSelector = "input, button, select, textarea, a[href], [contenteditable='true'], [role='button'], [role='link']";
   let startY = null;
   let lastY = 0;
   let startedAt = 0;
+  let finishTimer = null;
+  let settleTimer = null;
+  const prefersReducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+  const clearTimers = () => {
+    if (finishTimer !== null) window.clearTimeout(finishTimer);
+    if (settleTimer !== null) window.clearTimeout(settleTimer);
+    finishTimer = null;
+    settleTimer = null;
+  };
   const reset = () => {
+    clearTimers();
     startY = null;
     sheet.classList.remove("is-dragging", "is-closing");
     sheet.style.removeProperty("transition");
     sheet.style.removeProperty("transform");
   };
   sheet.addEventListener("touchstart", (event) => {
-    if (event.touches.length !== 1) return;
-    const onHandle = event.target.closest(".details-v1-handle, .pix-sheet-handle, .modal-header");
-    if (!onHandle && scrollArea.scrollTop > 0) return;
+    if (event.touches.length !== 1 || prefersReducedMotion()) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const onHandle = Boolean(target?.closest(".details-v1-handle, .pix-sheet-handle"));
+    if (!onHandle && target?.closest(interactiveTargetSelector)) return;
+    if (!onHandle && scrollContainer.scrollTop > 0) return;
+    clearTimers();
     startY = lastY = event.touches[0].clientY;
     startedAt = performance.now();
   }, { passive: true });
   sheet.addEventListener("touchmove", (event) => {
     if (startY === null || event.touches.length !== 1) return;
+    if (scrollContainer.scrollTop > 0) {
+      reset();
+      return;
+    }
     const deltaY = Math.max(0, event.touches[0].clientY - startY);
     lastY = event.touches[0].clientY;
     if (!deltaY) return;
@@ -631,26 +649,33 @@ function bindBottomSheetSwipe(sheet, onClose) {
     const velocity = deltaY / Math.max(1, performance.now() - startedAt);
     const shouldClose = deltaY > sheet.getBoundingClientRect().height * 0.22 || (deltaY > 35 && velocity > 0.55);
     if (shouldClose) {
+      if (prefersReducedMotion()) {
+        reset();
+        onClose();
+        return;
+      }
       sheet.classList.remove("is-dragging");
       sheet.classList.add("is-closing");
       sheet.style.transition = "transform 300ms cubic-bezier(.22, 1, .36, 1)";
       sheet.style.transform = "translate3d(0, 100%, 0)";
-      const done = (event) => {
-        if (event.target !== sheet || event.propertyName !== "transform") return;
+      let completed = false;
+      const complete = () => {
+        if (completed) return;
+        completed = true;
         sheet.removeEventListener("transitionend", done);
         reset();
         onClose();
       };
+      const done = (event) => {
+        if (event.target === sheet && event.propertyName === "transform") complete();
+      };
       sheet.addEventListener("transitionend", done);
-      window.setTimeout(() => {
-        sheet.removeEventListener("transitionend", done);
-        if (sheet.classList.contains("is-closing")) { reset(); onClose(); }
-      }, 360);
+      finishTimer = window.setTimeout(complete, 360);
     } else {
       sheet.classList.remove("is-dragging");
       sheet.style.transition = "transform 220ms cubic-bezier(.22, 1, .36, 1)";
       sheet.style.transform = "translate3d(0, 0, 0)";
-      window.setTimeout(reset, 240);
+      settleTimer = window.setTimeout(reset, 240);
     }
   };
   sheet.addEventListener("touchend", finish, { passive: true });
@@ -3506,8 +3531,10 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("procedureDetailsModal").addEventListener("click", (event) => {
     if (event.target.id === "procedureDetailsModal") closeDetailsModal();
   });
-  bindBottomSheetSwipe(document.querySelector("#procedureDetailsModal .details-v1-sheet"), closeDetailsModal);
-  bindBottomSheetSwipe(document.querySelector("#waitlistSheetModal .waitlist-sheet-card"), closeWaitlistSheet);
+  const detailsSheet = document.querySelector("#procedureDetailsModal .details-v1-sheet");
+  const waitlistSheet = document.querySelector("#waitlistSheetModal .waitlist-sheet-card");
+  bindBottomSheetSwipe(detailsSheet, closeDetailsModal, detailsSheet);
+  bindBottomSheetSwipe(waitlistSheet, closeWaitlistSheet, waitlistSheet?.querySelector(".waitlist-sheet-body"));
 
   document.getElementById("headerGoogleBtn").addEventListener("click", () => {
     if (state.googleUser) {
