@@ -595,6 +595,66 @@ let activeModalId = null;
 let modalReturnFocus = null;
 const MODAL_FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+function bindBottomSheetSwipe(sheet, onClose) {
+  if (!sheet || sheet.dataset.swipeBound === "true") return;
+  sheet.dataset.swipeBound = "true";
+  const scrollArea = sheet.querySelector(".modal-body") || sheet;
+  let startY = null;
+  let lastY = 0;
+  let startedAt = 0;
+  const reset = () => {
+    startY = null;
+    sheet.classList.remove("is-dragging", "is-closing");
+    sheet.style.removeProperty("transition");
+    sheet.style.removeProperty("transform");
+  };
+  sheet.addEventListener("touchstart", (event) => {
+    if (event.touches.length !== 1) return;
+    const onHandle = event.target.closest(".details-v1-handle, .pix-sheet-handle, .modal-header");
+    if (!onHandle && scrollArea.scrollTop > 0) return;
+    startY = lastY = event.touches[0].clientY;
+    startedAt = performance.now();
+  }, { passive: true });
+  sheet.addEventListener("touchmove", (event) => {
+    if (startY === null || event.touches.length !== 1) return;
+    const deltaY = Math.max(0, event.touches[0].clientY - startY);
+    lastY = event.touches[0].clientY;
+    if (!deltaY) return;
+    sheet.classList.add("is-dragging");
+    sheet.style.transform = "translate3d(0, " + deltaY + "px, 0)";
+    if (event.cancelable) event.preventDefault();
+  }, { passive: false });
+  const finish = () => {
+    if (startY === null) return;
+    const deltaY = Math.max(0, lastY - startY);
+    const velocity = deltaY / Math.max(1, performance.now() - startedAt);
+    const shouldClose = deltaY > sheet.getBoundingClientRect().height * 0.22 || (deltaY > 35 && velocity > 0.55);
+    if (shouldClose) {
+      sheet.classList.remove("is-dragging");
+      sheet.classList.add("is-closing");
+      sheet.style.transition = "transform 300ms cubic-bezier(.22, 1, .36, 1)";
+      sheet.style.transform = "translate3d(0, 100%, 0)";
+      const done = (event) => {
+        if (event.target !== sheet || event.propertyName !== "transform") return;
+        sheet.removeEventListener("transitionend", done);
+        reset();
+        onClose();
+      };
+      sheet.addEventListener("transitionend", done);
+      window.setTimeout(() => {
+        sheet.removeEventListener("transitionend", done);
+        if (sheet.classList.contains("is-closing")) { reset(); onClose(); }
+      }, 360);
+    } else {
+      sheet.classList.remove("is-dragging");
+      sheet.style.transition = "transform 220ms cubic-bezier(.22, 1, .36, 1)";
+      sheet.style.transform = "translate3d(0, 0, 0)";
+      window.setTimeout(reset, 240);
+    }
+  };
+  sheet.addEventListener("touchend", finish, { passive: true });
+  sheet.addEventListener("touchcancel", reset, { passive: true });
+}
 function showModal(modalId) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
@@ -3444,27 +3504,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("procedureDetailsModal").addEventListener("click", (event) => {
     if (event.target.id === "procedureDetailsModal") closeDetailsModal();
   });
-  const detailsCard = document.querySelector("#procedureDetailsModal .details-v1-sheet");
-  let detailsTouchStartY = null;
-  // O próprio sheet é a região rolável; usa seu scrollTop para só dispensar
-  // o modal quando o gesto começa no topo do conteúdo.
-  const detailsBody = detailsCard;
-  detailsCard?.addEventListener("touchstart", (event) => {
-    detailsTouchStartY = event.touches.length === 1 && (detailsBody?.scrollTop || 0) <= 0
-      ? event.touches[0].clientY
-      : null;
-  }, { passive: true });
-  detailsCard?.addEventListener("touchend", (event) => {
-    const endY = event.changedTouches[0]?.clientY;
-    if (detailsTouchStartY !== null
-      && (detailsBody?.scrollTop || 0) <= 0
-      && Number.isFinite(endY)
-      && endY - detailsTouchStartY > 90) {
-      closeDetailsModal();
-    }
-    detailsTouchStartY = null;
-  }, { passive: true });
-  detailsCard?.addEventListener("touchcancel", () => { detailsTouchStartY = null; }, { passive: true });
+  bindBottomSheetSwipe(document.querySelector("#procedureDetailsModal .details-v1-sheet"), closeDetailsModal);
+  bindBottomSheetSwipe(document.querySelector("#waitlistSheetModal .waitlist-sheet-card"), closeWaitlistSheet);
 
   document.getElementById("headerGoogleBtn").addEventListener("click", () => {
     if (state.googleUser) {
