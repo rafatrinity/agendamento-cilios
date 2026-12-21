@@ -20,8 +20,22 @@ test("carrossel contém as 13 avaliações originais na ordem e com as datas for
     "14 de outubro de 2025",
     ...Array(8).fill("16 de setembro de 2025")
   ]);
-  assert.equal(TESTIMONIALS[0].text, "Foi um prazeeeer te conhecer e conhecer seu trabalho ❤️ fez exatamente como eu qria to apaixonada. Trabalho impecável");
-  assert.equal(TESTIMONIALS[12].text, "Oi, td bem e vc? Tá lindo, recebi elogios com esse. Eu tbm, te indiquei");
+  const expectedTexts = [
+    "Foi um prazeeeer te conhecer e conhecer seu trabalho ❤️ fez exatamente como eu qria to apaixonada. Trabalho impecável",
+    "Oiii, boa noite!! Eu que agradeço.. atendimento incrível, gostei mtt de vc e do seu trabalho 💖💖💖",
+    "Amei ❣️ Vc trabalha maravilhosamente bem 👏👏👏👏 Mão levíssima!",
+    "Agora não te largo mais. Sucesso",
+    "Os cílios tá intacto. Minina. Já já tiro ft de perto. Para te mostrar",
+    "Eu ameiiii. Obrigada mesmo. Essa semana já deixo marcado a manutenção. Que Deus abençoe seu trabalho e sua vida muito mas muito sucesso",
+    "Oii😍 Estão impecáveis 😍 continua lindos",
+    "Está tudo bem, estou cuidando conforme as orientações que me passou",
+    "Fiz sua propaganda lá no salão quando fui fazer progressiva",
+    "Obrigada você, eu ameii muito os cílios. Do jeito que eu gosto. Depois já vamos agendar as manutenções kkkkk",
+    "Bom dia Amanda tudo bem. Olha estou amando hj que lavei eles 😘😘 kkkk só caiu 2 fios apenas. Estou muito feliz obrigada. Excelente trabalho",
+    "Haaa q bom q ela foi fazer com vc, eu q passei o contato",
+    "Oi, td bem e vc? Tá lindo, recebi elogios com esse. Eu tbm, te indiquei"
+  ];
+  assert.deepEqual(TESTIMONIALS.map(({ text }) => text), expectedTexts);
 });
 
 test("navegação circular percorre os índices e volta ao início/fim", () => {
@@ -94,6 +108,21 @@ test("swipe esquerda/direita exige pelo menos 40px e movimento vertical não cap
   assert.equal(h.viewport.captureCalls.length, 3);
   assert.equal(h.viewport.classList.contains("is-dragging"), false);
   h.viewport.dispatch("pointerup", pointer(4, 96, 130));
+  h.restore();
+});
+
+test("resize não anuncia novamente a avaliação ao leitor de tela", () => {
+  const h = createCarouselHarness();
+  h.announcer.textContent = "";
+  h.window.dispatch("resize", { type: "resize" });
+  assert.equal(h.announcer.textContent, "");
+  h.viewport.dispatch("pointerdown", pointer(1, 100, 100));
+  h.viewport.dispatch("pointermove", pointer(1, 50, 100));
+  h.viewport.dispatch("pointerup", pointer(1, 50, 100));
+  assert.equal(h.announcer.textContent, "Avaliação 2 de 13");
+  h.announcer.textContent = "";
+  h.window.dispatch("resize", { type: "resize" });
+  assert.equal(h.announcer.textContent, "");
   h.restore();
 });
 
@@ -191,7 +220,7 @@ function createCarouselHarness({ reducedMotion = false } = {}) {
 
   initTestimonialsCarousel(root);
   return {
-    root, viewport, track, announcer, document, media, clearedTimers,
+    root, viewport, track, announcer, document, media, window, clearedTimers,
     latestTimerId: () => [...timers.keys()].at(-1),
     latestTimerDelay: () => [...timers.values()].at(-1)?.delay,
     timerCount: () => timers.size,
