@@ -3181,6 +3181,8 @@ img {
   }
 
   #procedureDetailsModal {
+    height: 100vh;
+    height: 100dvh;
     padding: 0;
   }
 
