@@ -3144,7 +3144,7 @@ function createAppServer(options = {}) {
           ? ` (${booking.procName} ${formatBRL(booking.basePrice)} + Remoção ${formatBRL(booking.removalAddonPrice)})`
           : "";
         const eventDescription = newWhatsAppTemplatesEnabled()
-          ? `${HOMOLOGATION_PREFIX}Procedimento: ${procDisplay}
+          ? `${HOMOLOGATION_PREFIX}Procedimento: ${procDisplay} (${booking.procId})
 Cliente: ${booking.clientName}
 ${waLink}
 Valor: ${booking.priceFormatted}${valueBreakdown}
