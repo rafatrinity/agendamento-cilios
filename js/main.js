@@ -2909,26 +2909,26 @@ function renderLastBooking(booking, gcalUrl, apiResult, options = {}) {
   section.classList.remove("hidden");
   card.innerHTML = `
     <div class="confirmed-top">
-      <div><strong>${booking.proc.name}</strong> • ${formatBRL(booking.proc.price)}</div>
+      <div><strong>${escapeHtml(booking.proc.name)}</strong> • ${formatBRL(booking.proc.price)}</div>
       <span class="confirmed-badge">✓ Agendamento confirmado</span>
     </div>
     <p class="booking-notification-status">${notificationStatus}</p>
     <div class="confirmed-grid">
       <div class="confirmed-item">
         <span>Data e horário</span>
-        <strong>${booking.dayLabel} às ${booking.time}</strong>
+        <strong>${escapeHtml(booking.dayLabel)} às ${escapeHtml(booking.time)}</strong>
       </div>
       <div class="confirmed-item">
         <span>Cliente</span>
-        <strong>${booking.clientName}</strong>
+        <strong>${escapeHtml(booking.clientName)}</strong>
       </div>
       <div class="confirmed-item">
         <span>WhatsApp / telefone</span>
-        <strong>${booking.clientPhone}</strong>
+        <strong>${escapeHtml(booking.clientPhone)}</strong>
       </div>
       <div class="confirmed-item">
         <span>Local do atendimento</span>
-        <strong><a href="${STUDIO_MAPS_URL}" target="_blank" rel="noopener noreferrer">${CONFIG.STUDIO_ADDRESS}</a></strong>
+        <strong><a href="${escapeHtml(STUDIO_MAPS_URL)}" target="_blank" rel="noopener noreferrer">${escapeHtml(CONFIG.STUDIO_ADDRESS)}</a></strong>
       </div>
     </div>
     <div class="confirmed-checklist">
@@ -2940,8 +2940,8 @@ function renderLastBooking(booking, gcalUrl, apiResult, options = {}) {
       </ul>
     </div>
     <div class="confirmed-actions">
-      <a class="btn btn-google" href="${gcalUrl}" target="_blank" rel="noopener noreferrer">Adicionar à minha agenda</a>
-      <a class="btn btn-details" href="${STUDIO_MAPS_URL}" target="_blank" rel="noopener noreferrer">Ver rota no Google Maps</a>
+      <a class="btn btn-google" href="${escapeHtml(gcalUrl)}" target="_blank" rel="noopener noreferrer">Adicionar à minha agenda</a>
+      <a class="btn btn-details" href="${escapeHtml(STUDIO_MAPS_URL)}" target="_blank" rel="noopener noreferrer">Ver rota no Google Maps</a>
       <a class="btn btn-secondary" href="https://wa.me/5521973844875?text=Ol%C3%A1%21%20Fiz%20um%20agendamento%20no%20Atelier%20C%C3%ADlios%20e%20gostaria%20de%20tirar%20uma%20d%C3%BAvida." target="_blank" rel="noopener noreferrer">Falar no WhatsApp</a>
     </div>
   `;
