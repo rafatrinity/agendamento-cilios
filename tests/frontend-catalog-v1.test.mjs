@@ -265,7 +265,7 @@ function createBottomSheetHarness({ reducedMotion = false, scrollTop = 0, target
 
 test("issue #175: bindBottomSheetSwipe executa corretamente os gestos e suas guardas", async () => {
   const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
-  const source = mainJs.match(/function bindBottomSheetSwipe\\([\\s\\S]*?\\n}\\n(?=function showModal)/)?.[0];
+  const source = mainJs.match(/function bindBottomSheetSwipe\([\s\S]*?\n}\n(?=function showModal)/)?.[0];
   assert.ok(source, "função bindBottomSheetSwipe deve ser extraível para teste");
   globalThis.__bottomSheetSource = source;
   try {
