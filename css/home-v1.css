@@ -1016,6 +1016,10 @@ body:has(#consultPanel:not(.hidden)) .home-mobile-bar {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
   .hero-testimonial-track {
     transition: none;
   }
