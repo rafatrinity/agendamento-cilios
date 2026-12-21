@@ -201,11 +201,19 @@ test("issue #150: revisão/pagamento ocupa o modal sem cards aninhados ou rodap�
   assert.doesNotMatch(stylesCss, /#bookingModal \.modal-actions\.is-review\s*\{[^}]*grid-template-columns/s);
   assert.match(mainJs, /confirmBtn\.textContent = "Confirmar"/);
   assert.match(mainJs, /booking\.dayLabel\} · \$\{booking\.time\}–\$\{endTime\}/);
-  assert.match(mainJs, /if \(booking\.proc\.removalAddonPrice > 0\)/);
   const reviewFunction = mainJs.slice(
     mainJs.indexOf("function renderBookingReview"),
     mainJs.indexOf("function validateContactField")
   );
+  assert.match(reviewFunction, /const removalPrice = Number\(booking\.proc\.removalAddonPrice\)/);
+  assert.match(reviewFunction, /booking-review-calendar/);
+  assert.match(reviewFunction, /booking-review-total-row/);
+  assert.match(reviewFunction, /booking-review-addon-copy/);
+  assert.match(reviewFunction, /booking-review-total/);
+  assert.match(reviewFunction, /const totalPrice = booking\.proc\.price/);
+  assert.match(bookingCss, /booking-review-calendar/);
+  assert.match(bookingCss, /booking-review-total-row[\s\S]*?justify-content:\s*space-between/);
+  assert.match(bookingCss, /booking-review-total[\s\S]*?color:\s*#E2B86B/);
   assert.doesNotMatch(reviewFunction, /Sensibilidade\/alergia|booking\.intake\.notes|CONFIG\.STUDIO_ADDRESS/);
 });
 
