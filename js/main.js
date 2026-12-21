@@ -620,7 +620,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
     sheet.style.removeProperty("transform");
   };
   sheet.addEventListener("touchstart", (event) => {
-    if (event.touches.length !== 1 || prefersReducedMotion()) return;
+    if (event.touches.length !== 1 || prefersReducedMotion() || sheet.classList.contains("is-closing")) return;
     const target = event.target instanceof Element ? event.target : null;
     const onHandle = Boolean(target?.closest(".details-v1-handle, .pix-sheet-handle"));
     if (!onHandle && target?.closest(interactiveTargetSelector)) return;
