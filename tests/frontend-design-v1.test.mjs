@@ -210,7 +210,9 @@ test("issue #150: revisÃ£o/pagamento ocupa o modal sem cards aninhados ou rodapÃ
   assert.match(reviewFunction, /booking-review-total-row/);
   assert.match(reviewFunction, /booking-review-addon-copy/);
   assert.match(reviewFunction, /booking-review-total/);
+  assert.match(reviewFunction, /if \(removalPrice > 0\) \{[\s\S]*?summary\.appendChild\(totalRow\)/);
   assert.match(reviewFunction, /const totalPrice = booking\.proc\.price/);
+  assert.doesNotMatch(bookingCss, /booking-review-item/);
   assert.match(bookingCss, /booking-review-calendar/);
   assert.match(bookingCss, /booking-review-total-row[\s\S]*?justify-content:\s*space-between/);
   assert.match(bookingCss, /booking-review-total[\s\S]*?color:\s*#E2B86B/);
