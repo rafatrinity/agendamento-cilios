@@ -603,6 +603,9 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
   let startY = null;
   let lastY = 0;
   let startedAt = 0;
+  let lastMoveAt = 0;
+  let lastMoveY = 0;
+  let recentDownwardVelocity = 0;
   let finishTimer = null;
   let settleTimer = null;
   const prefersReducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
@@ -615,6 +618,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
   const reset = () => {
     clearTimers();
     startY = null;
+    recentDownwardVelocity = 0;
     sheet.classList.remove("is-dragging", "is-closing");
     sheet.style.removeProperty("transition");
     sheet.style.removeProperty("transform");
@@ -627,7 +631,9 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
     if (!onHandle && scrollContainer.scrollTop > 0) return;
     clearTimers();
     startY = lastY = event.touches[0].clientY;
-    startedAt = performance.now();
+    startedAt = lastMoveAt = performance.now();
+    lastMoveY = startY;
+    recentDownwardVelocity = 0;
   }, { passive: true });
   sheet.addEventListener("touchmove", (event) => {
     if (startY === null || event.touches.length !== 1) return;
@@ -635,18 +641,25 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
       reset();
       return;
     }
-    const deltaY = Math.max(0, event.touches[0].clientY - startY);
-    lastY = event.touches[0].clientY;
-    if (!deltaY) return;
+    const currentY = event.touches[0].clientY;
+    const deltaY = Math.max(0, currentY - startY);
+    const now = performance.now();
+    const moveDeltaY = currentY - lastMoveY;
+    const moveDuration = Math.max(1, now - lastMoveAt);
+    recentDownwardVelocity = moveDeltaY > 0 ? moveDeltaY / moveDuration : 0;
+    lastMoveY = currentY;
+    lastMoveAt = now;
+    lastY = currentY;
+    if (!deltaY && !sheet.classList.contains("is-dragging")) return;
     sheet.style.animation = "none";
     sheet.classList.add("is-dragging");
-    sheet.style.transform = "translate3d(0, " + deltaY + "px, 0)";
+    sheet.style.transform = `translate3d(0, ${deltaY}px, 0)`;
     if (event.cancelable) event.preventDefault();
   }, { passive: false });
   const finish = () => {
     if (startY === null) return;
     const deltaY = Math.max(0, lastY - startY);
-    const velocity = deltaY / Math.max(1, performance.now() - startedAt);
+    const velocity = recentDownwardVelocity;
     const shouldClose = deltaY > sheet.getBoundingClientRect().height * 0.22 || (deltaY > 35 && velocity > 0.55);
     if (shouldClose) {
       if (prefersReducedMotion()) {
