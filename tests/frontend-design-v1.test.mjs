@@ -139,7 +139,7 @@ test("issue 175: waitlist usa viewport dinâmico e layout flexível com rolagem 
   assert.match(catalog, /#waitlistSheetModal \{[\s\S]*?height: 100vh;[\s\S]*?height: 100dvh;/);
   assert.match(catalog, /\.waitlist-sheet-card \{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;/);
   assert.match(catalog, /\.waitlist-sheet-body \{[\s\S]*?flex: 1 1 auto;[\s\S]*?min-height: 0;[\s\S]*?overflow-y: auto;/);
-  assert.match(catalog, /#waitlistSheetModal \.waitlist-sheet-card \{ animation: none !important; \}/);
+  assert.match(catalog, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.catalog-v1-tab,[\s\S]*?#waitlistSheetModal \.waitlist-sheet-card[\s\S]*?animation: none !important;/);
 });
 
 test("issue 175: reduced motion prevalece sobre animações mobile dos sheets", async () => {
