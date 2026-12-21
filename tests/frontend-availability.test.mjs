@@ -907,7 +907,7 @@ test('revisão Gemini #116: contraste, especificidade, sheet e gesto', async () 
   assert.match(css, /#procedureDetailsModal \{[\s\S]*?padding: 0;/);
   assert.match(css, /scheduleSheetRise 280ms[^;]*backwards;/);
   assert.match(main, /event\.touches\.length !== 1/);
-  assert.match(main, /scrollArea\.scrollTop/);
+  assert.match(main, /scrollContainer\.scrollTop/);
   assert.match(main, /touchcancel/);
   assert.match(html, /Seg a sáb · horários flexíveis · reserve com 1h de antecedência/);
   assert.match(main, /Adiciona \$\{addon\.durationMin\} min e \$\{formatBRL\(addon\.price\)\}/);
