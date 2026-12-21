@@ -836,8 +836,11 @@ function syncBookingStepProgress() {
     const idx = order.indexOf(item.dataset.bookingStep);
     item.classList.toggle("is-active", idx === activeIdx);
     item.classList.toggle("is-done", idx < activeIdx);
-    item.textContent = activeStep === "review" && idx === activeIdx
-      ? "PASSO 4 DE 4 · CONFIRMAR"
+    const label = activeStep === "review"
+      ? "CONFIRMAR"
+      : (item.dataset.label || item.textContent).toUpperCase();
+    item.textContent = idx === activeIdx
+      ? `PASSO ${idx + 1} DE ${order.length} · ${label}`
       : item.dataset.label || item.textContent;
     if (idx === activeIdx) item.setAttribute("aria-current", "step");
     else item.removeAttribute("aria-current");
@@ -2892,11 +2895,6 @@ function updateBookingPaymentUI() {
   }
   if (footerValue && proc) {
     footerValue.textContent = formatBRL(totalAmount);
-  }
-
-  const reviewTotal = document.getElementById("bookingReviewTotalValue");
-  if (reviewTotal && proc) {
-    reviewTotal.textContent = formatBRL(totalAmount);
   }
 
   const confirmBtn = document.getElementById("confirmBookingBtn");
