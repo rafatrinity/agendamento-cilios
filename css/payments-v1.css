@@ -7,30 +7,76 @@
 #pixSheetModal,
 #cardSheetModal,
 #googlePaySheetModal,
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 0 max(0px, 100lvh - 100dvh);
+  background: rgba(35, 31, 30, .58);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
 
 #pixSheetModal .pix-sheet-card,
 #cardSheetModal .pix-sheet-card,
 #googlePaySheetModal .pix-sheet-card,
+  width: min(100%, 560px);
+  max-width: 560px;
+  max-height: min(92dvh, 920px);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .5);
+  border-radius: 28px 28px 0 0;
+  background: var(--v1-surface, #FFFFFF);
+  box-shadow: var(--v1-shadow-highlight, 0 14px 36px rgba(217, 164, 65, .30));
+  animation: paySheetRise 260ms cubic-bezier(.2, .75, .25, 1) backwards;
+  animation-fill-mode: backwards;
+}
 
 #pixSheetModal .pix-sheet-card.is-dragging,
 #cardSheetModal .pix-sheet-card.is-dragging,
 #googlePaySheetModal .pix-sheet-card.is-dragging,
+  animation: none;
+  transition: none;
+}
 
 #pixSheetModal .modal-header,
 #cardSheetModal .modal-header,
 #googlePaySheetModal .modal-header,
+  flex: 0 0 auto;
+  padding: 16px 24px 14px;
+  border-bottom: 1px solid rgba(35, 31, 30, .08);
+}
 
 #pixSheetModal .modal-header h3,
 #cardSheetModal .modal-header h3,
 #googlePaySheetModal .modal-header h3,
+  font-family: var(--v1-font-display, "Cormorant Garamond", Georgia, serif);
+  font-size: 1.55rem;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--v1-ink, #231F1E);
+}
 
 #pixSheetModal .icon-close,
 #cardSheetModal .icon-close,
 #googlePaySheetModal .icon-close,
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+}
 
 #pixSheetModal .pix-sheet-body,
 #cardSheetModal .pix-sheet-body,
 #googlePaySheetModal .pix-sheet-body,
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px 24px max(24px, env(safe-area-inset-bottom));
+}
 
 .pix-sheet-handle {
   width: 44px;
@@ -45,6 +91,10 @@
 #pixSheetModal :focus-visible,
 #cardSheetModal :focus-visible,
 #googlePaySheetModal :focus-visible,
+  outline: 3px solid var(--v1-terracotta-dark, #8C4F40);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 5px rgba(217, 164, 65, .24);
+}
 
 /* Containers comuns dentro dos sheets */
 .pay-v1-flow {
@@ -660,16 +710,22 @@
   #pixSheetModal .modal-header,
   #cardSheetModal .modal-header,
   #googlePaySheetModal .modal-header,
+    padding: 14px 20px 12px;
+  }
 
   #pixSheetModal .pix-sheet-body,
   #cardSheetModal .pix-sheet-body,
   #googlePaySheetModal .pix-sheet-body,
+    padding: 18px 20px max(22px, env(safe-area-inset-bottom));
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   #pixSheetModal .pix-sheet-card,
   #cardSheetModal .pix-sheet-card,
   #googlePaySheetModal .pix-sheet-card,
+    animation: payReducedFade 120ms ease-out both !important;
+  }
 
   .pay-v1-spinner {
     animation: none !important;
