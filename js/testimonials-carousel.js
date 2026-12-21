@@ -158,7 +158,6 @@ export function initTestimonialsCarousel(root = document.querySelector("[data-te
     startX = lastX = event.clientX;
     startY = event.clientY;
     horizontalGesture = false;
-    pointerCaptured = false;
   });
 
   viewport.addEventListener("pointermove", (event) => {
@@ -193,7 +192,6 @@ export function initTestimonialsCarousel(root = document.querySelector("[data-te
     // Limpa o estado antes de qualquer evento lostpointercapture subsequente.
     pointerId = null;
     horizontalGesture = false;
-    pointerCaptured = false;
     viewport.classList.remove("is-dragging");
 
     if (shouldNavigate) goTo(distance < 0 ? 1 : -1);
