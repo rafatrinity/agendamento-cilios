@@ -595,8 +595,16 @@ let activeModalId = null;
 let modalReturnFocus = null;
 const MODAL_FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+const bottomSheetSwipeResetters = new WeakMap();
+
+function resetBottomSheetSwipe(modal) {
+  const sheet = modal?.querySelector(".waitlist-sheet-card, .details-v1-sheet");
+  if (sheet) bottomSheetSwipeResetters.get(sheet)?.();
+}
+
 function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
-  if (!sheet || sheet.dataset.swipeBound === "true") return;
+  if (!sheet) return () => {};
+  if (sheet.dataset.swipeBound === "true") return bottomSheetSwipeResetters.get(sheet) || (() => {});
   sheet.dataset.swipeBound = "true";
   const scrollContainer = scrollArea || sheet;
   const interactiveTargetSelector = "input, button, select, textarea, a[href], [contenteditable='true'], [role='button'], [role='link']";
@@ -607,6 +615,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
   let recentDownwardVelocity = 0;
   let finishTimer = null;
   let settleTimer = null;
+  let transitionEndHandler = null;
   const prefersReducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
   const clearTimers = () => {
     if (finishTimer !== null) window.clearTimeout(finishTimer);
@@ -616,12 +625,17 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
   };
   const reset = () => {
     clearTimers();
+    if (transitionEndHandler) {
+      sheet.removeEventListener("transitionend", transitionEndHandler);
+      transitionEndHandler = null;
+    }
     startY = null;
     recentDownwardVelocity = 0;
     sheet.classList.remove("is-dragging", "is-closing");
     sheet.style.removeProperty("transition");
     sheet.style.removeProperty("transform");
   };
+  bottomSheetSwipeResetters.set(sheet, reset);
   sheet.addEventListener("touchstart", (event) => {
     if (event.touches.length !== 1 || prefersReducedMotion() || sheet.classList.contains("is-closing")) return;
     const target = event.target instanceof Element ? event.target : null;
@@ -679,12 +693,14 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
         if (completed) return;
         completed = true;
         sheet.removeEventListener("transitionend", done);
+        transitionEndHandler = null;
         reset();
         onClose();
       };
       const done = (event) => {
         if (event.target === sheet && event.propertyName === "transform") complete();
       };
+      transitionEndHandler = done;
       sheet.addEventListener("transitionend", done);
       finishTimer = window.setTimeout(complete, 360);
     } else {
@@ -696,12 +712,18 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
   };
   sheet.addEventListener("touchend", finish, { passive: true });
   sheet.addEventListener("touchcancel", reset, { passive: true });
+  return reset;
 }
 function showModal(modalId) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
   if (!activeModalId) modalReturnFocus = document.activeElement;
-  if (activeModalId && activeModalId !== modalId) document.getElementById(activeModalId)?.classList.add("hidden");
+  if (activeModalId && activeModalId !== modalId) {
+    const previousModal = document.getElementById(activeModalId);
+    resetBottomSheetSwipe(previousModal);
+    previousModal?.classList.add("hidden");
+  }
+  resetBottomSheetSwipe(modal);
   activeModalId = modalId;
   modal.querySelector(".waitlist-sheet-card, .details-v1-sheet")?.style.removeProperty("animation");
   modal.classList.remove("hidden");
@@ -716,7 +738,9 @@ function showModal(modalId) {
 
 function closeActiveModal(expectedModalId = null) {
   if (!activeModalId || (expectedModalId && activeModalId !== expectedModalId)) return;
-  document.getElementById(activeModalId)?.classList.add("hidden");
+  const modal = document.getElementById(activeModalId);
+  resetBottomSheetSwipe(modal);
+  modal?.classList.add("hidden");
   activeModalId = null;
   const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal", "pixSheetModal", "cardSheetModal", "googlePaySheetModal", "paidSuccessModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
   if (!anotherModalIsOpen) document.getElementById("consultFloatingWidget")?.classList.remove("is-modal-open");
