@@ -194,6 +194,7 @@ test("issue #175: badge curta, cards inteiros ativáveis e gesto de fechamento d
   assert.ok(mainJs.includes('sheet.style.transform = `translate3d(0, ${deltaY}px, 0)`'));
   assert.match(catalogCss, /#waitlistSheetModal \{[\s\S]*?position: fixed;[\s\S]*?padding: 0;/);
   assert.match(catalogCss, /@media \(max-width: 360px\)[\s\S]*?\.catalog-v1-badges \{ flex-wrap: wrap; \}[\s\S]*?\.catalog-v1-badge--unavailable \{ max-width: 100%;/);
+  assert.match(mainJs, /resetBottomSheetSwipe\(previousModal\)/);
 });
 
 
@@ -256,7 +257,7 @@ function createBottomSheetHarness({ reducedMotion = false, scrollTop = 0, target
   const closed = [];
   const scrollArea = { scrollTop };
   const reset = context.bindBottomSheetSwipe(sheet, () => closed.push(true), scrollArea);
-  const touch = (y) => ({ touches: [{ clientY: y }], changedTouches: [{ clientY: y }], target: targetType !== "none" ? new FakeElement() : new FakeElement(), cancelable: true, preventDefault() {} });
+  const touch = (y) => ({ touches: [{ clientY: y }], changedTouches: [{ clientY: y }], target: new FakeElement(), cancelable: true, preventDefault() {} });
   return {
     sheet, closed, scrollArea, styleValues, reset,
     start(y = 100) { sheet.dispatch("touchstart", touch(y)); },
