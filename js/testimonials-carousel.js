@@ -190,6 +190,7 @@ export function initTestimonialsCarousel(root = document.querySelector("[data-te
   const finishGesture = (event) => {
     if (pointerId !== event.pointerId) return;
 
+    lastX = event.clientX;
     const distance = lastX - startX;
     const shouldNavigate = horizontalGesture && Math.abs(distance) >= 40;
 
