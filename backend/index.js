@@ -52,6 +52,10 @@ function homologationPrefix(env = process.env) {
   return isHomologationEnv(env) ? "[HOMOLOGAÇÃO] " : "";
 }
 const HOMOLOGATION_PREFIX = homologationPrefix();
+function newWhatsAppTemplatesEnabled(env = process.env) {
+  return String(env.WHATSAPP_NEW_TEMPLATES_ENABLED || "").trim().toLowerCase() === "true";
+}
+
 function homologationBookingBlocked(env = process.env) {
   return isHomologationEnv(env) && !resolveCalendarId(env);
 }
@@ -604,9 +608,72 @@ function getProfessionalRecipients() {
   )];
 }
 
-// Notificação exclusiva à profissional (nunca à cliente): template
-// notificacao_profissional para os números configurados, com link wa.me
-// e saudação pré-preenchida para ela confirmar com a cliente.
+async function sendWhatsAppTemplateToRecipients(templateName, components, fetchImpl = fetch) {
+  const recipients = getProfessionalRecipients();
+
+  if (!recipients.length) {
+    return [{ channel: "whatsapp", status: "failed" }];
+  }
+
+  const { META_ACCESS_TOKEN, META_PHONE_NUMBER_ID } = process.env;
+  if (!META_ACCESS_TOKEN || !META_PHONE_NUMBER_ID) {
+    return recipients.map((to) => ({
+      channel: "whatsapp",
+      recipient: `***${to.slice(-4)}`,
+      status: "not_configured",
+    }));
+  }
+
+  const apiVersion = process.env.META_API_VERSION || "v27.0";
+  const language = process.env.META_TEMPLATE_LANGUAGE || "pt_BR";
+
+  return Promise.all(recipients.map(async (to) => {
+    const recipient = `***${to.slice(-4)}`;
+    try {
+      const response = await withTransientRetry(() => fetchImpl(
+        `https://graph.facebook.com/${apiVersion}/${META_PHONE_NUMBER_ID}/messages`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${META_ACCESS_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            messaging_product: "whatsapp",
+            recipient_type: "individual",
+            to,
+            type: "template",
+            template: {
+              name: templateName,
+              language: { code: language },
+              components,
+            },
+          }),
+        }
+      ));
+      if (!response.ok) {
+        const detail = await response.text();
+        console.error(
+          "Falha no envio de WhatsApp para profissional:",
+          templateName, recipient, response.status, detail
+        );
+        return { channel: "whatsapp", recipient, status: "failed", httpStatus: response.status };
+      }
+      return { channel: "whatsapp", recipient, status: "sent" };
+    } catch (error) {
+      console.error("Erro no envio de WhatsApp para profissional:", templateName, recipient, error);
+      return { channel: "whatsapp", recipient, status: "failed" };
+    }
+  }));
+}
+
+/**
+ * Notificação exclusiva à profissional (nunca à cliente): template
+ * notificacao_profissional para os números configurados, com link wa.me
+ * e saudação pré-preenchida para ela confirmar com a cliente.
+ * @deprecated Envio legado (#146): será removido após aprovação dos
+ * novos templates UTILITY pela Meta e virada da flag.
+ */
 async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) {
   // Padrão mantido por enquanto: META_PROFESSIONAL_RECIPIENTS ainda
   // não está configurada no Cloud Run, e remover o padrão quebraria a
@@ -662,46 +729,46 @@ async function sendProfessionalWhatsAppNotification(booking, fetchImpl = fetch) 
     greeting,
   ].map((text) => ({ type: "text", text: String(text) }));
 
-  return Promise.all(recipients.map(async (to) => {
-    const recipient = `***${to.slice(-4)}`;
-    try {
-      // Retry curto em falha transitória (#61): duplicar o aviso à
-      // profissional é melhor que perder o agendamento em silêncio.
-      const response = await withTransientRetry(() => fetchImpl(
-        `https://graph.facebook.com/${apiVersion}/${META_PHONE_NUMBER_ID}/messages`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${META_ACCESS_TOKEN}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            messaging_product: "whatsapp",
-            recipient_type: "individual",
-            to,
-            type: "template",
-            template: {
-              name: templateName,
-              language: { code: language },
-              components: [{ type: "body", parameters }],
-            },
-          }),
-        }
-      ));
-      if (!response.ok) {
-        const detail = await response.text();
-        console.error(
-          "Falha no envio de WhatsApp para profissional:",
-          recipient, response.status, detail
-        );
-        return { channel: "whatsapp", recipient, status: "failed", httpStatus: response.status };
-      }
-      return { channel: "whatsapp", recipient, status: "sent" };
-    } catch (error) {
-      console.error("Erro no envio de WhatsApp para profissional:", recipient, error);
-      return { channel: "whatsapp", recipient, status: "failed" };
-    }
-  }));
+  return sendWhatsAppTemplateToRecipients(templateName, [{ type: "body", parameters }], fetchImpl);
+}
+
+async function sendNewBookingWhatsAppTemplate(booking, fetchImpl = fetch) {
+  if (!booking.eventHtmlLink || typeof booking.eventHtmlLink !== "string"
+    || !booking.eventHtmlLink.startsWith("https://www.google.com/calendar/")) {
+    console.warn("sendNewBookingWhatsAppTemplate: eventHtmlLink ausente ou sem prefixo esperado do Google Calendar; caindo para caminho antigo");
+    return sendProfessionalWhatsAppNotification(booking, fetchImpl);
+  }
+  const suffix = booking.eventHtmlLink.slice("https://www.google.com/calendar/".length);
+  const clientName = collapseTemplateWhitespace(booking.clientName);
+  const procDisplay = collapseTemplateWhitespace(
+    booking.procName + (booking.intakeRemoval === "yes" && booking.procId !== "remocao" ? " + Remoção" : "")
+  );
+  const dateFormatted = formatDateBR(booking.dateIso);
+  const time = collapseTemplateWhitespace(booking.time);
+  const intakeNotes = collapseTemplateWhitespace(booking.intakeNotes) || "Nenhuma";
+  const clientPhone = formatWhatsAppNumber(booking.clientPhone);
+  const greeting = `Oi, ${clientName}! Aqui é a Amanda (Atelier Cílios). Posso confirmar seu agendamento?`;
+  const parameters = [
+    `${HOMOLOGATION_PREFIX}${clientName}`,
+    procDisplay,
+    dateFormatted,
+    time,
+    intakeNotes,
+    clientPhone,
+    encodeURIComponent(greeting),
+  ].map((text) => ({ type: "text", text: String(text) }));
+
+  const components = [
+    { type: "body", parameters },
+    {
+      type: "button",
+      sub_type: "url",
+      index: "0",
+      parameters: [{ type: "text", text: suffix }],
+    },
+  ];
+
+  return sendWhatsAppTemplateToRecipients("novo_agendamento_atelier", components, fetchImpl);
 }
 
 function getClientIp(req) {
@@ -1269,29 +1336,18 @@ function createAppServer(options = {}) {
   const paidFollowUpInFlight = new Map();
   const PAID_FOLLOW_UP_CLAIM_TTL_MS = 2 * 60_000;
 
-  async function updateCalendarEventPaid(record, method) {
-    if (!CALENDAR_ID) {
-      const err = new Error("Homologação sem Calendar de teste configurado.");
-      err.status = 503;
-      throw err;
-    }
-    const client = await auth.getClient();
-    const { token } = await client.getAccessToken();
-    const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
-      ? AbortSignal.timeout(8_000) : undefined;
-    const eventUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CALENDAR_ID)}`
-      + `/events/${encodeURIComponent(record.bookingEventId)}`;
-    const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-    const getRes = await fetchImpl(eventUrl, { headers, signal });
-    if (!getRes.ok) throw new Error(`Calendar get respondeu HTTP ${getRes.status}.`);
-    const event = await getRes.json().catch(() => null);
-    if (!event) throw new Error("Calendar get retornou evento inválido.");
+  function parseCalendarEvent(event) {
+    if (!event) return null;
     const description = String(event.description || "");
     const clientMatch = /Cliente:\s*(.+)/.exec(description);
-    const procMatch = /Procedimento:\s*(.+?)\s*\(/.exec(description);
-    // Fallback do nome da cliente (#86: a 2ª mensagem identifica pelo
-    // nome): o summary do evento é "<procedimento> - <cliente>".
+    const procLineMatch = /^(?:\[HOMOLOGAÇÃO\]\s*)?Procedimento:\s*(.+)$/m.exec(description);
+    let parsedProc = null;
+    if (procLineMatch) {
+      parsedProc = procLineMatch[1].replace(/\s*\([a-z0-9-]+\)\s*$/, "").trim();
+    }
     const summaryMatch = /^(.+?)\s+-\s+(.+)$/.exec(String(event.summary || "").trim());
+    const phoneMatch = /WhatsApp:\s*([0-9+() -]+)/i.exec(description)
+      || /href=["']https:\/\/wa\.me\/(\d+)/i.exec(description);
     const startMs = Date.parse(event.start?.dateTime || "");
     let dateIso = null;
     let time = null;
@@ -1304,15 +1360,53 @@ function createAppServer(options = {}) {
       dateIso = `${values.year}-${values.month}-${values.day}`;
       time = `${values.hour}:${values.minute}`;
     }
-    const info = {
+    let procName = parsedProc || (summaryMatch
+      ? summaryMatch[1].replace(/^\[HOMOLOGAÇÃO\]\s*/, "").trim() : null);
+    // Evento legado: remoção só na linha do intake; explicitar no nome.
+    if (procName && !procName.includes("+ Remoção")
+      && /Remoção de extensão:\s*Sim/i.test(description)) {
+      procName = `${procName} + Remoção`;
+    }
+    const paymentState = event.extendedProperties?.private?.paymentState || null;
+    return {
+      paymentState,
+      alreadyPaid: ["paid", "paid_discount"].includes(paymentState)
+        || description.includes("Pagamento: PAGO antecipado"),
       clientName: clientMatch ? clientMatch[1].trim()
         : (summaryMatch ? summaryMatch[2].trim() : null),
-      procName: procMatch ? procMatch[1].trim()
-        : (summaryMatch
-          ? summaryMatch[1].replace(/^\[HOMOLOGAÇÃO\]\s*/, "").trim() : null),
+      procName,
+      clientPhone: phoneMatch ? phoneMatch[1].replace(/\D/g, "") : null,
       dateIso,
       time,
+      description,
+      summary: event.summary,
     };
+  }
+
+  async function fetchCalendarEvent(eventId) {
+    if (!CALENDAR_ID) {
+      const err = new Error("Homologação sem Calendar de teste configurado.");
+      err.status = 503;
+      throw err;
+    }
+    const client = await auth.getClient();
+    const { token } = await client.getAccessToken();
+    const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(8_000) : undefined;
+    const eventUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CALENDAR_ID)}`
+      + `/events/${encodeURIComponent(eventId)}`;
+    const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+    const getRes = await fetchImpl(eventUrl, { headers, signal });
+    if (!getRes.ok) throw new Error(`Calendar get respondeu HTTP ${getRes.status}.`);
+    const event = await getRes.json().catch(() => null);
+    if (!event) throw new Error("Calendar get retornou evento inválido.");
+    return event;
+  }
+
+  async function updateCalendarEventPaid(record, method) {
+    const event = await fetchCalendarEvent(record.bookingEventId);
+    const info = parseCalendarEvent(event);
+    const description = String(event.description || "");
     const methodLabel = String(method || "").includes("card") ? "cartão"
       : String(method || "").includes("google_pay") ? "Google Pay" : "Pix";
     const hasDiscount = methodLabel === "Pix";
@@ -1330,9 +1424,27 @@ function createAppServer(options = {}) {
         event.extendedProperties?.private?.paymentState
       );
     if (!alreadyPaid) {
-      const newDescription = /^Pagamento:.*$/m.test(description)
+      let newDescription = /^Pagamento:.*$/m.test(description)
         ? description.replace(/^Pagamento:.*$/m, paidLine)
         : `${description}\n${paidLine}`.trim();
+      if (newWhatsAppTemplatesEnabled() && formatWhatsAppNumber(info.clientPhone)) {
+        const phone = formatWhatsAppNumber(info.clientPhone);
+        const greetingPaid = `Oi, ${info.clientName || "cliente"}! Seu pagamento foi confirmado e seu horário no Atelier Cílios está reservado 💖✨ Nos vemos em ${info.dateIso ? formatDateBR(info.dateIso) : ""} às ${info.time || ""}!`;
+        const paidLink = `<a href="https://wa.me/${phone}?text=${encodeURIComponent(greetingPaid)}">Avisar cliente: pagamento confirmado</a>`;
+        const linkRegex = /<a\b[^>]*href=["']https:\/\/wa\.me\/[^"']*["'][^>]*>.*?<\/a>/i;
+        if (linkRegex.test(newDescription)) {
+          newDescription = newDescription.replace(linkRegex, paidLink);
+        } else {
+          newDescription = `${newDescription}\n${paidLink}`;
+        }
+      }
+      const client = await auth.getClient();
+      const { token } = await client.getAccessToken();
+      const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+        ? AbortSignal.timeout(8_000) : undefined;
+      const eventUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CALENDAR_ID)}`
+        + `/events/${encodeURIComponent(record.bookingEventId)}`;
+      const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
       const patchRes = await fetchImpl(eventUrl, {
         method: "PATCH",
         headers,
@@ -1355,6 +1467,51 @@ function createAppServer(options = {}) {
   }
 
   async function sendPaidWhatsAppNotification(record, method, info) {
+    if (newWhatsAppTemplatesEnabled()) {
+      if (!info.clientName || !info.dateIso || !info.time || !info.clientPhone) {
+        console.warn("sendPaidWhatsAppNotification: dados incompletos para template novo; caindo para texto livre legado", {
+          hasClientName: Boolean(info.clientName),
+          hasDateIso: Boolean(info.dateIso),
+          hasTime: Boolean(info.time),
+          hasClientPhone: Boolean(info.clientPhone),
+        });
+      } else {
+        const clientName = collapseTemplateWhitespace(info.clientName);
+        const procDisplay = collapseTemplateWhitespace(
+          info.procName
+          || PROCEDURES_CATALOG[record.procId]?.name
+          || record.procId || "procedimento"
+        );
+        const dateFormatted = formatDateBR(info.dateIso);
+        const time = collapseTemplateWhitespace(info.time);
+        const methodLabelTemplate = String(method || "").includes("card") ? "Cartão"
+          : String(method || "").includes("google_pay") ? "Google Pay" : "Pix";
+        const amountFormatted = formatBRL((record.amountCents || 0) / 100);
+        const phoneDigits55 = formatWhatsAppNumber(info.clientPhone);
+        const greetingPaid = `Oi, ${clientName}! Seu pagamento foi confirmado e seu horário no Atelier Cílios está reservado 💖✨ Nos vemos em ${dateFormatted} às ${time}!`;
+        const parameters = [
+          `${HOMOLOGATION_PREFIX}${clientName}`,
+          procDisplay,
+          dateFormatted,
+          time,
+          methodLabelTemplate,
+          amountFormatted,
+          phoneDigits55,
+          encodeURIComponent(greetingPaid),
+        ].map((text) => ({ type: "text", text: String(text) }));
+
+        return sendWhatsAppTemplateToRecipients(
+          "pagamento_confirmado_atelier",
+          [{ type: "body", parameters }],
+          fetchImpl
+        );
+      }
+    }
+
+    /**
+     * @deprecated Envio legado via texto livre (#146).
+     * Será removido após aprovação dos novos templates UTILITY pela Meta.
+     */
     const recipients = getProfessionalRecipients();
     const { META_ACCESS_TOKEN, META_PHONE_NUMBER_ID } = process.env;
     if (!recipients.length || !META_ACCESS_TOKEN || !META_PHONE_NUMBER_ID) {
@@ -1499,6 +1656,142 @@ function createAppServer(options = {}) {
     return promise;
   }
 
+  const UNPAID_FOLLOW_UP_CLAIM_TTL_MS = 2 * 60_000;
+  const unpaidFollowUpInFlight = new Map();
+  async function followUpUnpaidBooking(record, method, store, counts) {
+    if (!record || !record.bookingEventId || !store) return;
+    // Trava em memória (mesmo padrão do paid): duas reconciliações no
+    // mesmo processo não duplicam; entre instâncias, claim + recheck.
+    const lockKey = record.bookingEventId;
+    if (unpaidFollowUpInFlight.has(lockKey)) return unpaidFollowUpInFlight.get(lockKey);
+    const promise = followUpUnpaidBookingInner(record, method, store, counts)
+      .finally(() => unpaidFollowUpInFlight.delete(lockKey));
+    unpaidFollowUpInFlight.set(lockKey, promise);
+    return promise;
+  }
+  async function followUpUnpaidBookingInner(record, method, store, counts) {
+    try {
+      const fresh = (await store.getByReference(record.referenceId)) || record;
+      if (fresh.status === "PAID" || fresh.unpaidFollowUpSentAt) return;
+      const claimedAtMs = Date.parse(fresh.unpaidFollowUpClaimedAt || "");
+      if (Number.isFinite(claimedAtMs) && nowFn() - claimedAtMs < UNPAID_FOLLOW_UP_CLAIM_TTL_MS) {
+        return;
+      }
+      await store.update(record.referenceId, {
+        unpaidFollowUpClaimedAt: new Date(nowFn()).toISOString(),
+        updatedAt: new Date(nowFn()).toISOString(),
+      });
+
+      let event = null;
+      let info = null;
+      try {
+        event = await fetchCalendarEvent(fresh.bookingEventId);
+        info = parseCalendarEvent(event);
+      } catch (err) {
+        console.error("Erro ao ler evento do Calendar para follow-up pendente:", err && err.message ? err.message : err);
+      }
+
+      // Pagamento pode ter confirmado (webhook/reconciliação/manual)
+      // entre a leitura do registro e agora: Calendar pago cancela o
+      // aviso de pendente e nunca sobrescreve o link de pago.
+      const recheck = (await store.getByReference(record.referenceId)) || fresh;
+      if (recheck.status === "PAID" || info?.alreadyPaid) {
+        await store.update(record.referenceId, {
+          unpaidFollowUpClaimedAt: "",
+          updatedAt: new Date(nowFn()).toISOString(),
+        }).catch(() => {});
+        return;
+      }
+      if (!info || !info.clientName || !info.dateIso || !info.time || !info.clientPhone) {
+        console.error("Dados incompletos no Calendar para enviar follow-up pendente");
+        void alerter.report("unpaid_notification_failed", { component: method });
+        await store.update(record.referenceId, {
+          unpaidFollowUpClaimedAt: "",
+          updatedAt: new Date(nowFn()).toISOString(),
+        }).catch(() => {});
+        return;
+      }
+
+      const clientName = collapseTemplateWhitespace(info.clientName);
+      const procDisplay = collapseTemplateWhitespace(
+        info.procName
+        || PROCEDURES_CATALOG[fresh.procId]?.name
+        || fresh.procId || "procedimento"
+      );
+      const dateFormatted = formatDateBR(info.dateIso);
+      const time = collapseTemplateWhitespace(info.time);
+      const phoneDigits55 = formatWhatsAppNumber(info.clientPhone);
+      const greetingPending = `Oi, ${clientName}! Seu horário de ${dateFormatted} às ${time} no Atelier Cílios continua reservado normalmente ✨ Caso prefira pagar antecipado no Pix, você garante 5% de desconto. Se quiser, me avisa que eu te envio o código 😊`;
+      const parameters = [
+        `${HOMOLOGATION_PREFIX}${clientName}`,
+        procDisplay,
+        dateFormatted,
+        time,
+        phoneDigits55,
+        encodeURIComponent(greetingPending),
+      ].map((text) => ({ type: "text", text: String(text) }));
+
+      let results = [];
+      try {
+        results = await sendWhatsAppTemplateToRecipients(
+          "pagamento_pendente_atelier",
+          [{ type: "body", parameters }],
+          fetchImpl
+        );
+      } catch (err) {
+        console.error("Erro ao enviar template de pagamento pendente:", err);
+      }
+      const failed = results.find(
+        (item) => item.status === "failed" || item.status === "not_configured"
+      );
+      if (failed || !results.length) {
+        void alerter.report("unpaid_notification_failed", {
+          component: method,
+          status: failed ? failed.httpStatus : undefined,
+        });
+        await store.update(record.referenceId, {
+          unpaidFollowUpClaimedAt: "",
+          updatedAt: new Date(nowFn()).toISOString(),
+        }).catch(() => {});
+        return;
+      }
+
+      await store.update(record.referenceId, {
+        unpaidFollowUpSentAt: new Date(nowFn()).toISOString(),
+        updatedAt: new Date(nowFn()).toISOString(),
+      });
+      if (counts) counts.unpaidFollowUpSent += 1;
+
+      try {
+        const linkRegex = /<a\b[^>]*href=["']https:\/\/wa\.me\/[^"']*["'][^>]*>.*?<\/a>/i;
+        const pendingLink = `<a href="https://wa.me/${phoneDigits55}?text=${encodeURIComponent(greetingPending)}">Chamar cliente: pagamento pendente</a>`;
+        let newDescription = event.description || "";
+        if (linkRegex.test(newDescription)) {
+          newDescription = newDescription.replace(linkRegex, pendingLink);
+        } else {
+          newDescription = `${newDescription}\n${pendingLink}`;
+        }
+        const client = await auth.getClient();
+        const { token } = await client.getAccessToken();
+        const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+          ? AbortSignal.timeout(8_000) : undefined;
+        const eventUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CALENDAR_ID)}`
+          + `/events/${encodeURIComponent(fresh.bookingEventId)}`;
+        await fetchImpl(eventUrl, {
+          method: "PATCH",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ description: newDescription }),
+          signal,
+        });
+      } catch (calErr) {
+        console.error("Erro ao atualizar link de pagamento pendente no Calendar:", calErr && calErr.message ? calErr.message : calErr);
+      }
+    } catch (err) {
+      console.error("Erro no follow-up de agendamento não pago:", err && err.message ? err.message : err);
+      void alerter.report("unpaid_notification_failed", { component: method });
+    }
+  }
+
   // Reconciliação independente da página e do webhook: um Pix
   // transparente pode ficar WAITING até expirar sem webhook (nunca
   // houve pagamento) e um pagamento confirmado com a página fechada
@@ -1542,7 +1835,7 @@ function createAppServer(options = {}) {
   async function reconcileMethod({ method, store, statuses, getFn, sanitize, sync, orderIdPattern = MERCADOPAGO_ORDER_ID_PATTERN }) {
     const counts = {
       checked: 0, updated: 0, paid: 0, expired: 0, errors: 0, skipped: 0,
-      followUpRetried: 0,
+      followUpRetried: 0, unpaidFollowUpSent: 0,
     };
     if (!store || typeof store.listByStatus !== "function") return counts;
     const seen = new Set();
@@ -1627,6 +1920,13 @@ function createAppServer(options = {}) {
             if (synced.status === "EXPIRED") counts.expired += 1;
           }
           await followUpPaidBooking(synced, method, store);
+          if (newWhatsAppTemplatesEnabled() && synced && synced.bookingEventId && synced.status !== "PAID" && !synced.unpaidFollowUpSentAt) {
+            const createdAtMs = Date.parse(synced.createdAt || "");
+            const ageMs = now - createdAtMs;
+            if (Number.isFinite(createdAtMs) && ageMs >= 30 * 60_000 && ageMs <= 6 * 60 * 60_000) {
+              await followUpUnpaidBooking(synced, method, store, counts);
+            }
+          }
         } catch (err) {
           counts.errors += 1;
           console.error(
@@ -2595,6 +2895,7 @@ function createAppServer(options = {}) {
       // autenticadas. Assim, picos de status da Meta nem atacantes
       // sem assinatura válida esgotam a cota dos comandos.
       if (extractIncomingMessages(payload).length === 0) {
+        await whatsappWebhookProcessor.processPayload(payload);
         return sendJson(req, res, 200, { ok: true, processed: 0, duplicates: 0, ignored: 0 });
       }
       const limit = whatsappWebhookLimiter(clientIp, nowFn());
@@ -2719,6 +3020,44 @@ function createAppServer(options = {}) {
         };
         const intakeRemovalLabels = { yes: "Sim", no: "Não" };
         const intakeNotes = booking.intakeNotes.replace(/\s+/g, " ").trim() || "nenhuma";
+        const procDisplay = booking.procName + (booking.intakeRemoval === "yes" && booking.procId !== "remocao" ? " + Remoção" : "");
+        const greetingConfirm = `Oi, ${booking.clientName}! Aqui é a Amanda (Atelier Cílios). Posso confirmar seu agendamento?`;
+        const waLink = `<a href="https://wa.me/${formatWhatsAppNumber(booking.clientPhone)}?text=${encodeURIComponent(greetingConfirm)}">Chamar cliente no WhatsApp</a>`;
+        const paymentDesc = booking.paymentIntent === "mercadopago_pix_advance"
+          ? `reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação com 5% de desconto; se não confirmar, valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
+          : booking.paymentIntent === "mercadopago_card_advance"
+            ? `reserva feita; pagamento antecipado no cartão pendente/aguardando confirmação pelo valor cheio ${booking.priceFormatted} (sem desconto; desconto de 5% só no Pix); se não confirmar, paga no salão, sem cancelamento automático (conversar no WhatsApp)`
+          : booking.paymentIntent === "mercadopago_google_pay_advance"
+            ? `reserva feita; pagamento antecipado no Google Pay pendente/aguardando confirmação pelo valor cheio ${booking.priceFormatted} (sem desconto; desconto de 5% só no Pix); se não confirmar, paga no salão, sem cancelamento automático (conversar no WhatsApp)`
+          : booking.paymentIntent === "salon"
+            ? `no salão, valor cheio ${booking.priceFormatted}`
+            : "não informado";
+
+        const eventSummary = newWhatsAppTemplatesEnabled()
+          ? `${HOMOLOGATION_PREFIX}${procDisplay} - ${booking.clientName}`
+          : `${HOMOLOGATION_PREFIX}${booking.procName} - ${booking.clientName}`;
+
+        const eventDescription = newWhatsAppTemplatesEnabled()
+          ? `${HOMOLOGATION_PREFIX}Procedimento: ${procDisplay}
+Cliente: ${booking.clientName}
+${waLink}
+Valor: ${booking.priceFormatted}
+Pagamento: ${paymentDesc}
+Intake mínimo:
+Sensibilidade/alergia conhecida: ${intakeSensitivityLabels[booking.intakeSensitivity] || "Não informado"}
+Remoção de extensão: ${intakeRemovalLabels[booking.intakeRemoval] || "Não"}
+Observações: ${intakeNotes}`
+          : `${HOMOLOGATION_PREFIX}Procedimento: ${booking.procName} (${booking.procId})
+Cliente: ${booking.clientName}
+WhatsApp: ${booking.clientPhone}
+Valor: ${booking.priceFormatted}
+Pagamento: ${paymentDesc}
+Intake mínimo:
+Sensibilidade/alergia conhecida: ${intakeSensitivityLabels[booking.intakeSensitivity] || "Não informado"}
+Remoção de extensão: ${intakeRemovalLabels[booking.intakeRemoval] || "Não"}
+Observações: ${intakeNotes}
+Uso: preparo do atendimento. Dados sensíveis e observações são restritos à agenda da profissional.`;
+
         const eventRes = await fetchImpl(
           `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CALENDAR_ID)}/events`,
           {
@@ -2728,26 +3067,9 @@ function createAppServer(options = {}) {
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              summary: `${HOMOLOGATION_PREFIX}${booking.procName} - ${booking.clientName}`,
+              summary: eventSummary,
               location: STUDIO_ADDRESS,
-              description: `${HOMOLOGATION_PREFIX}Procedimento: ${booking.procName} (${booking.procId})
-Cliente: ${booking.clientName}
-WhatsApp: ${booking.clientPhone}
-Valor: ${booking.priceFormatted}
-Pagamento: ${booking.paymentIntent === "mercadopago_pix_advance"
-                ? `reserva feita; pagamento antecipado no Pix pendente/aguardando confirmação com 5% de desconto; se não confirmar, valor cheio ${booking.priceFormatted}, sem cancelamento automático (conversar no WhatsApp)`
-                : booking.paymentIntent === "mercadopago_card_advance"
-                  ? `reserva feita; pagamento antecipado no cartão pendente/aguardando confirmação pelo valor cheio ${booking.priceFormatted} (sem desconto; desconto de 5% só no Pix); se não confirmar, paga no salão, sem cancelamento automático (conversar no WhatsApp)`
-                : booking.paymentIntent === "mercadopago_google_pay_advance"
-                  ? `reserva feita; pagamento antecipado no Google Pay pendente/aguardando confirmação pelo valor cheio ${booking.priceFormatted} (sem desconto; desconto de 5% só no Pix); se não confirmar, paga no salão, sem cancelamento automático (conversar no WhatsApp)`
-                : booking.paymentIntent === "salon"
-                  ? `no salão, valor cheio ${booking.priceFormatted}`
-                  : "não informado"}
-Intake mínimo:
-Sensibilidade/alergia conhecida: ${intakeSensitivityLabels[booking.intakeSensitivity] || "Não informado"}
-Remoção de extensão: ${intakeRemovalLabels[booking.intakeRemoval] || "Não"}
-Observações: ${intakeNotes}
-Uso: preparo do atendimento. Dados sensíveis e observações são restritos à agenda da profissional.`,
+              description: eventDescription,
               start: { dateTime: booking.start.toISOString(), timeZone: TIME_ZONE },
               end: { dateTime: booking.end.toISOString(), timeZone: TIME_ZONE },
             }),
@@ -2768,7 +3090,14 @@ Uso: preparo do atendimento. Dados sensíveis e observações são restritos à 
         // Falha na notificação à profissional nunca desfaz o agendamento.
         let notifications;
         try {
-          notifications = await sendProfessionalWhatsAppNotification(booking, fetchImpl);
+          if (newWhatsAppTemplatesEnabled()) {
+            notifications = await sendNewBookingWhatsAppTemplate(
+              { ...booking, eventHtmlLink: created.htmlLink },
+              fetchImpl
+            );
+          } else {
+            notifications = await sendProfessionalWhatsAppNotification(booking, fetchImpl);
+          }
         } catch (error) {
           console.error("Erro inesperado na notificação:", error);
           notifications = [{ channel: "whatsapp", status: "failed" }];
@@ -2864,6 +3193,9 @@ module.exports = {
   hasBusyOverlap,
   parseValidDateIso,
   validateAndResolveBooking,
+  newWhatsAppTemplatesEnabled,
+  sendNewBookingWhatsAppTemplate,
+  sendProfessionalWhatsAppNotification,
   getBookingRules,
   homologationBookingBlocked,
   homologationPrefix,
