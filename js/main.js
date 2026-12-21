@@ -267,7 +267,7 @@ function renderCatalog({ focusProcId = null } = {}) {
     const isRecommended = isAvailable && recommendedProcedureId === proc.id;
 
     return `
-      <article class="catalog-v1-card ${isSelected ? "is-selected" : ""} ${isAvailable ? "" : "is-unavailable"}" data-proc-card="${escapeHtml(proc.id)}" data-available="${String(isAvailable)}" tabindex="0" role="button" ${isAvailable ? `aria-pressed="${String(isSelected)}"` : ""} aria-label="${escapeHtml(proc.name)}${isAvailable ? (isSelected ? ", selecionado" : ", selecionar procedimento") : ", indisponível no momento"}">
+      <article class="catalog-v1-card ${isSelected ? "is-selected" : ""} ${isAvailable ? "" : "is-unavailable"}" data-proc-card="${escapeHtml(proc.id)}" data-available="${String(isAvailable)}" tabindex="0" role="button" ${isAvailable ? `aria-pressed="${String(isSelected)}"` : ""} aria-label="${escapeHtml(proc.name)}${isAvailable ? (isSelected ? ", selecionado" : ", ver detalhes do procedimento") : ", indisponível; abrir lista de espera"}">
         ${catalogMediaHtml(proc)}
         <div class="catalog-v1-content">
           <div class="catalog-v1-badges">
@@ -614,6 +614,7 @@ function bindBottomSheetSwipe(sheet, onClose) {
     if (!onHandle && scrollArea.scrollTop > 0) return;
     startY = lastY = event.touches[0].clientY;
     startedAt = performance.now();
+    sheet.style.animation = "none";
   }, { passive: true });
   sheet.addEventListener("touchmove", (event) => {
     if (startY === null || event.touches.length !== 1) return;
@@ -661,6 +662,7 @@ function showModal(modalId) {
   if (!activeModalId) modalReturnFocus = document.activeElement;
   if (activeModalId && activeModalId !== modalId) document.getElementById(activeModalId)?.classList.add("hidden");
   activeModalId = modalId;
+  modal.querySelector(".waitlist-sheet-card, .details-v1-sheet")?.style.removeProperty("animation");
   modal.classList.remove("hidden");
   document.getElementById("consultFloatingWidget")?.classList.add("is-modal-open");
   const scrollContainer = modalId === "procedureDetailsModal"
