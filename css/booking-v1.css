@@ -1123,3 +1123,78 @@
     animation: none;
   }
 }
+
+
+/* Issue #168 — resumo compacto, calendário e total em uma única linha. */
+#bookingModal .booking-dark-summary {
+  gap: 0;
+  padding: 10px 14px;
+}
+
+#bookingModal .booking-review-main {
+  align-items: flex-start;
+  gap: 10px;
+}
+
+#bookingModal .booking-review-details {
+  gap: 3px;
+}
+
+#bookingModal .booking-review-price {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+#bookingModal .booking-review-calendar {
+  display: block;
+  width: 16px;
+  height: 16px;
+  color: rgba(250, 247, 244, .76);
+}
+
+#bookingModal .booking-review-base-price {
+  font-size: .94rem;
+  line-height: 1.2;
+}
+
+#bookingModal .booking-dark-summary .booking-review-total-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(226, 184, 107, .28);
+}
+
+#bookingModal .booking-review-addon-copy {
+  min-width: 0;
+  color: rgba(250, 247, 244, .82);
+  font-size: .82rem;
+  line-height: 1.25;
+}
+
+#bookingModal .booking-review-total {
+  flex: 0 0 auto;
+  color: #E2B86B;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 380px) {
+  #bookingModal .booking-dark-summary {
+    padding: 9px 12px;
+  }
+
+  #bookingModal .booking-review-total-row {
+    gap: 8px;
+  }
+}
