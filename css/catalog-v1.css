@@ -345,15 +345,17 @@ body:has(.modal-backdrop:not(.hidden)) .catalog-bottom-bar {
 
 /* Bottom sheet de lista de espera (sem cadastro fictício; abre wa.me). */
 #waitlistSheetModal {
+  position: fixed;
+  inset: 0;
   align-items: flex-end;
   justify-content: stretch;
-  padding: 0 0 max(0px, 100lvh - 100dvh);
+  padding: 0;
 }
 
 #waitlistSheetModal .waitlist-sheet-card {
   width: 100%;
   max-width: 560px;
-  max-height: min(92dvh, 720px);
+  max-height: min(86dvh, 720px);
   margin: 0 auto;
   border: 0;
   border-radius: 28px 28px 0 0;
@@ -361,12 +363,18 @@ body:has(.modal-backdrop:not(.hidden)) .catalog-bottom-bar {
   box-shadow: var(--v1-shadow-highlight);
   animation: v1-sheet-in var(--v1-step-duration) var(--v1-ease-out-quint) both;
   animation-fill-mode: backwards;
+  overflow: hidden;
 }
 
 .waitlist-sheet-body {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  max-height: calc(86dvh - 88px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
 }
 
 .waitlist-sheet-summary {
@@ -512,4 +520,10 @@ body:has(#waitlistSheetModal:not(.hidden)) .home-mobile-bar {
   .catalog-v1-badge { max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .catalog-v1-duration { font-size: 0.72rem; flex-shrink: 0; white-space: nowrap; }
   .catalog-v1-price-group { gap: 5px; }
+}
+
+
+/* Issue #175: badge curta sem truncamento e bottom sheet alinhado à base. */
+@media (max-width: 520px) {
+  .catalog-v1-badge--unavailable { max-width: none; flex: 0 0 auto; overflow: visible; text-overflow: clip; font-size: .62rem; letter-spacing: .02em; padding-inline: 7px; }
 }
