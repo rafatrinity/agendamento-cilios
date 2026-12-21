@@ -891,7 +891,7 @@ test("issue 116: datas e seleção têm estados acessíveis e layout dedicado", 
   assert.match(mainSource, /Falar com a Amanda/);
   assert.match(mainSource, /scheduleContinueBtn/);
   assert.match(mainSource, /bookingDateBackBtn/);
-  assert.match(mainSource, /detailsTouchStartY/);
+  assert.match(mainSource, /bindBottomSheetSwipe/);
   assert.match(cssSource, /schedule-sticky-bar/);
   assert.match(cssSource, /text-decoration: line-through/);
   assert.match(cssSource, /min-height: 44px/);
@@ -906,8 +906,8 @@ test('revisão Gemini #116: contraste, especificidade, sheet e gesto', async () 
   assert.match(css, /#slotGrid \.slot-btn\.active \{[\s\S]*?background: var\(--v1-terracotta-dark/);
   assert.match(css, /#procedureDetailsModal \{[\s\S]*?padding: 0 0 max\(0px, 100lvh - 100dvh\);/);
   assert.match(css, /scheduleSheetRise 280ms[^;]*backwards;/);
-  assert.match(main, /event\.touches\.length === 1/);
-  assert.match(main, /detailsBody\?\.scrollTop/);
+  assert.match(main, /event\.touches\.length !== 1/);
+  assert.match(main, /scrollArea\.scrollTop/);
   assert.match(main, /touchcancel/);
   assert.match(html, /Seg a sáb · horários flexíveis · reserve com 1h de antecedência/);
   assert.match(main, /Adiciona \$\{addon\.durationMin\} min e \$\{formatBRL\(addon\.price\)\}/);
