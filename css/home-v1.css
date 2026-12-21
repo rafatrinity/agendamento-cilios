@@ -777,11 +777,6 @@ body:has(#consultPanel:not(.hidden)) .home-mobile-bar {
   .home-mobile-bar-value { font-size: 0.84375rem; }
   .home-mobile-bar-cta { padding-inline: 16px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
-  .hero-testimonial-viewport { scroll-behavior: auto; }
-}
-
 
 /* Issue #172 — refinamento da composição mobile da Home V1. */
 @media (max-width: 899px) {
@@ -894,23 +889,9 @@ body:has(#consultPanel:not(.hidden)) .home-mobile-bar {
 
   .hero-proof-stars span { animation: none; }
 
-  .hero-testimonial-viewport {
-    width: 100%;
-    overflow: hidden;
-    touch-action: pan-y;
-    border-radius: 4px;
-  }
-
-  .hero-testimonial-track {
-    display: flex;
-    width: 100%;
-  }
-
   .hero-testimonial-slide {
     display: flex;
-    flex: 0 0 100%;
     flex-direction: column;
-    min-width: 0;
   }
 
   .hero-testimonial-quote {
@@ -1011,6 +992,7 @@ body:has(#consultPanel:not(.hidden)) .home-mobile-bar {
   width: 100%;
   overflow: hidden;
   touch-action: pan-y;
+  border-radius: 4px;
   user-select: none;
   -webkit-user-select: none;
   cursor: grab;
