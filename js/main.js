@@ -602,7 +602,6 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
   const interactiveTargetSelector = "input, button, select, textarea, a[href], [contenteditable='true'], [role='button'], [role='link']";
   let startY = null;
   let lastY = 0;
-  let startedAt = 0;
   let lastMoveAt = 0;
   let lastMoveY = 0;
   let recentDownwardVelocity = 0;
@@ -631,7 +630,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
     if (!onHandle && scrollContainer.scrollTop > 0) return;
     clearTimers();
     startY = lastY = event.touches[0].clientY;
-    startedAt = lastMoveAt = performance.now();
+    lastMoveAt = performance.now();
     lastMoveY = startY;
     recentDownwardVelocity = 0;
   }, { passive: true });
@@ -659,7 +658,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
   const finish = () => {
     if (startY === null) return;
     const deltaY = Math.max(0, lastY - startY);
-    const velocity = recentDownwardVelocity;
+    const velocity = performance.now() - lastMoveAt <= 100 ? recentDownwardVelocity : 0;
     const shouldClose = deltaY > sheet.getBoundingClientRect().height * 0.22 || (deltaY > 35 && velocity > 0.55);
     if (shouldClose) {
       if (prefersReducedMotion()) {
