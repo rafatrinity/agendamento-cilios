@@ -3040,22 +3040,20 @@ function renderBookingReview(booking) {
   mainRow.append(details, priceGroup);
   summary.appendChild(mainRow);
 
-  const totalRow = document.createElement("div");
-  totalRow.className = "booking-review-total-row";
-
-  const addonCopy = document.createElement("span");
-  addonCopy.className = "booking-review-addon-copy";
   if (removalPrice > 0) {
-    addonCopy.textContent = `Remoção + ${formatBRL(removalPrice)}`;
-  } else {
-    addonCopy.setAttribute("aria-hidden", "true");
-  }
+    const totalRow = document.createElement("div");
+    totalRow.className = "booking-review-total-row";
 
-  const total = document.createElement("strong");
-  total.className = "booking-review-total";
-  total.textContent = formatBRL(totalPrice);
-  totalRow.append(addonCopy, total);
-  summary.appendChild(totalRow);
+    const addonCopy = document.createElement("span");
+    addonCopy.className = "booking-review-addon-copy";
+    addonCopy.textContent = `Remoção + ${formatBRL(removalPrice)}`;
+
+    const total = document.createElement("strong");
+    total.className = "booking-review-total";
+    total.textContent = formatBRL(totalPrice);
+    totalRow.append(addonCopy, total);
+    summary.appendChild(totalRow);
+  }
 }
 function validateContactField(fieldName) {
   const nameInput = document.getElementById("clientName");
