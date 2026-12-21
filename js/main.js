@@ -149,7 +149,7 @@ function discountPercent(proc) {
 function priceHtml(proc) {
   const pct = discountPercent(proc);
   if (!pct) return `<strong class="catalog-v1-price">${formatBRL(proc.price)}</strong>`;
-  return `<span class="catalog-v1-price-group"><s class="catalog-v1-price-original" aria-label="Preço original ${formatBRL(proc.originalPrice)}">${formatBRL(proc.originalPrice)}</s> <strong class="catalog-v1-price">${formatBRL(proc.price)}</strong> <span class="catalog-v1-discount">-${pct}%</span></span>`;
+  return `<span class="catalog-v1-price-group"><strong class="catalog-v1-price">${formatBRL(proc.price)}</strong> <s class="catalog-v1-price-original" aria-label="Preço original ${formatBRL(proc.originalPrice)}">${formatBRL(proc.originalPrice)}</s> <span class="catalog-v1-discount">-${pct}%</span></span>`;
 }
 
 function sortByOrder(list) {
@@ -191,8 +191,8 @@ function catalogMediaHtml(proc) {
   return `
     <div class="catalog-v1-media">
       <picture>
-        <source type="image/webp" srcset="${baseSrc}-400.webp 400w, ${baseSrc}-800.webp 800w, ${baseSrc}-1152.webp 1152w" sizes="(max-width: 520px) 84px, 104px" />
-        <img src="${escapeHtml(proc.image)}" width="1152" height="864" alt="${escapeHtml(proc.name)}" loading="lazy" />
+        <source type="image/webp" srcset="${baseSrc}-400.webp 400w, ${baseSrc}-800.webp 800w, ${baseSrc}-1152.webp 1152w" sizes="(max-width: 520px) 84px, 96px" />
+        <img src="${escapeHtml(proc.image)}" width="864" height="1152" alt="${escapeHtml(proc.name)}" loading="lazy" />
       </picture>
     </div>
   `;
@@ -275,6 +275,7 @@ function renderCatalog({ focusProcId = null } = {}) {
               ? `<span class="catalog-v1-badge">${escapeHtml(proc.badge)}</span>`
               : `<span class="catalog-v1-badge catalog-v1-badge--unavailable">Indisponível no momento</span>`}
             ${isRecommended ? `<span class="catalog-v1-badge catalog-v1-badge--recommended">✦ Ideal para você</span>` : ""}
+            <span class="catalog-v1-duration"><span aria-hidden="true">◷</span> ${escapeHtml(proc.durationLabel)}</span>
           </div>
           <div class="catalog-v1-copy">
             <h3 class="catalog-v1-title">${escapeHtml(proc.name)}</h3>
@@ -282,7 +283,6 @@ function renderCatalog({ focusProcId = null } = {}) {
           </div>
           <div class="catalog-v1-meta-row">
             ${isAvailable ? priceHtml(proc) : `<strong class="catalog-v1-price">${formatBRL(proc.price)}</strong>`}
-            <span class="catalog-v1-duration">◷ ${escapeHtml(proc.durationLabel)}</span>
           </div>
           ${isAvailable ? "" : `
             <div class="catalog-v1-actions">

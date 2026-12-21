@@ -126,3 +126,47 @@ test("catálogo V1: card selecionável abre detalhes pelo CTA e preserva lista d
   assert.ok(mainJs.includes('openBookingModal(event.currentTarget.dataset.procId);'));
   assert.ok(mainJs.includes('openWaitlistSheet(waitlistButton.dataset.procId);'));
 });
+
+
+test("issue #170: catálogo compacto usa miniaturas 3:4, duração no cabeçalho e preço em ordem", async () => {
+  const [catalogCss, mainJs] = await Promise.all([
+    readFile(new URL("../css/catalog-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+  ]);
+  assert.ok(catalogCss.includes("aspect-ratio: 3 / 4"));
+  assert.ok(catalogCss.includes("-webkit-line-clamp: 2"));
+  const tabsRule = catalogCss.match(/\.catalog-v1-tabs\s*\{([^}]*)\}/);
+  const cardRule = catalogCss.match(/\.catalog-v1-card\s*\{([^}]*)\}/);
+  const selectedRule = catalogCss.match(/\.catalog-v1-card\.is-selected\s*\{([^}]*)\}/);
+  const metaRule = catalogCss.match(/\.catalog-v1-meta-row\s*\{([^}]*)\}/);
+  const mobileTabRule = catalogCss.match(/@media\s*\(max-width:\s*520px\)\s*\{[\s\S]*?\.catalog-v1-tab\s*\{([^}]*)\}/);
+  const durationRule = catalogCss.match(/\.catalog-v1-duration\s*\{([^}]*)\}/);
+
+  assert.ok(
+    tabsRule &&
+      /box-shadow:[^;]*rgba\(201, 164, 92,/.test(tabsRule[1]) &&
+      /box-shadow:[^;]*rgba\(158, 123, 79,/.test(tabsRule[1]),
+    "abas devem manter glow dourado"
+  );
+  assert.ok(cardRule && /box-shadow:[^;]*rgba\(158, 123, 79,/.test(cardRule[1]), "cards devem manter glow dourado");
+  assert.ok(
+    selectedRule &&
+      /box-shadow:[^;]*rgba\(201, 164, 92,/.test(selectedRule[1]) &&
+      /box-shadow:[^;]*rgba\(158, 123, 79,/.test(selectedRule[1]),
+    "card selecionado deve manter glow dourado"
+  );
+  assert.ok(metaRule && !/border-top\s*:/.test(metaRule[1]), "linha de preço não deve ter divisória superior");
+  assert.ok(mobileTabRule && /min-height:\s*38px/.test(mobileTabRule[1]), "seletor mobile deve manter altura visual compacta");
+  assert.ok(
+    durationRule &&
+      /flex-shrink:\s*0/.test(durationRule[1]) &&
+      /white-space:\s*nowrap/.test(durationRule[1]) &&
+      !/margin-left:\s*auto/.test(durationRule[1]),
+    "duração deve ficar junto ao badge e não quebrar"
+  );
+  assert.ok(catalogCss.includes("-webkit-line-clamp: 2"));
+  assert.ok(mainJs.includes('class="catalog-v1-duration"><span aria-hidden="true">◷</span> ${escapeHtml(proc.durationLabel)}'));
+  assert.ok(mainJs.includes('<div class="catalog-v1-meta-row">'));
+  assert.ok(mainJs.includes('<strong class="catalog-v1-price">${formatBRL(proc.price)}</strong> <s class="catalog-v1-price-original"'));
+  assert.ok(mainJs.includes('<span class="catalog-v1-discount">-${pct}%</span>'));
+});
