@@ -184,6 +184,6 @@ test("issue #175: badge curta, cards inteiros ativáveis e gesto de fechamento d
   assert.match(mainJs, /bindBottomSheetSwipe\([\s\S]*?closeWaitlistSheet/);
   assert.match(mainJs, /if \(!deltaY && !sheet\.classList\.contains\("is-dragging"\)\) return;/);
   assert.match(mainJs, /recentDownwardVelocity/);
-  assert.match(mainJs, /sheet\.style\.transform = `translate3d\(0, \\$\{deltaY\}px, 0\)`/);
+  assert.ok(mainJs.includes('sheet.style.transform = `translate3d(0, ${deltaY}px, 0)`'));
   assert.match(catalogCss, /#waitlistSheetModal \{[\s\S]*?position: fixed;[\s\S]*?padding: 0;/);
 });
