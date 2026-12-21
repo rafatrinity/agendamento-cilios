@@ -256,3 +256,9 @@ test("issue #150 follow-up: progresso contextual, CTA de dados e título acessí
     assert.match(html, /id="bookingReviewTitle" class="sr-only"/);
   }
 });
+
+
+test("issue 175: backdrop dos detalhes acompanha o viewport dinâmico no mobile", async () => {
+  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(styles, /@media \(max-width: 780px\)[\s\S]*?#procedureDetailsModal \{\s*height: 100vh;\s*height: 100dvh;\s*padding: 0;/);
+});
