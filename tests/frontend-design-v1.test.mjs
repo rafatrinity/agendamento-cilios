@@ -126,7 +126,25 @@ test("detalhes V1: três destaques de fallback, Pix configurável e gesto no scr
   assert.match(mainJs, /fallbackHighlights\.filter\(Boolean\)\.slice\(0, 3\)/);
   assert.match(mainJs, /Math\.max\(0, Math\.min\(100, configuredDiscount\)\)/);
   assert.match(mainJs, /#procedureDetailsModal \.details-v1-sheet/);
-  assert.match(mainJs, /const detailsBody = detailsCard;/);
+  assert.match(mainJs, /function bindBottomSheetSwipe\(sheet, onClose, scrollArea = sheet\)/);
+  assert.match(mainJs, /const scrollContainer = scrollArea \|\| sheet;/);
+  assert.match(mainJs, /bindBottomSheetSwipe\(detailsSheet, closeDetailsModal, detailsSheet\)/);
+  assert.match(mainJs, /waitlistSheet\?\.querySelector\("\.waitlist-sheet-body"\)/);
+  assert.match(mainJs, /interactiveTargetSelector = "input, button, select, textarea/);
+  assert.match(mainJs, /prefersReducedMotion\(\)/);
+});
+
+test("issue 175: waitlist usa viewport dinâmico e layout flexível com rolagem interna", async () => {
+  const catalog = await readFile(new URL("../css/catalog-v1.css", import.meta.url), "utf8");
+  assert.match(catalog, /#waitlistSheetModal \{[\s\S]*?height: 100vh;[\s\S]*?height: 100dvh;/);
+  assert.match(catalog, /\.waitlist-sheet-card \{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;/);
+  assert.match(catalog, /\.waitlist-sheet-body \{[\s\S]*?flex: 1 1 auto;[\s\S]*?min-height: 0;[\s\S]*?overflow-y: auto;/);
+  assert.match(catalog, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.catalog-v1-tab,[\s\S]*?#waitlistSheetModal \.waitlist-sheet-card[\s\S]*?animation: none !important;/);
+});
+
+test("issue 175: reduced motion prevalece sobre animações mobile dos sheets", async () => {
+  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(styles, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?#procedureDetailsModal \.details-v1-sheet[\s\S]*?#waitlistSheetModal \.waitlist-sheet-card[\s\S]*?animation: none !important;/);
 });
 
 test("reabrir detalhes sempre retorna o bottom sheet ao topo", async () => {
@@ -237,4 +255,10 @@ test("issue #150 follow-up: progresso contextual, CTA de dados e título acessí
   for (const html of [homolog, index]) {
     assert.match(html, /id="bookingReviewTitle" class="sr-only"/);
   }
+});
+
+
+test("issue 175: backdrop dos detalhes acompanha o viewport dinâmico no mobile", async () => {
+  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(styles, /@media \(max-width: 780px\)[\s\S]*?#procedureDetailsModal \{\s*height: 100vh;\s*height: 100dvh;\s*padding: 0;/);
 });

@@ -3181,7 +3181,9 @@ img {
   }
 
   #procedureDetailsModal {
-    padding: 0 0 max(0px, 100lvh - 100dvh);
+    height: 100vh;
+    height: 100dvh;
+    padding: 0;
   }
 
   #procedureDetailsModal .details-modal-card {
@@ -4506,4 +4508,25 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 }
 @media (prefers-reduced-motion: reduce) {
   #cardSheetModal .pix-sheet-card { animation: none; }
+}
+
+
+/* Issue #175 — viewport dinâmico e área segura dos painéis móveis. */
+#procedureDetailsModal .details-v1-shell { height: 100dvh; min-height: 100dvh; }
+#procedureDetailsModal .details-v1-sheet { padding-bottom: 0; }
+#procedureDetailsModal .details-v1-sheet.is-dragging,
+#waitlistSheetModal .waitlist-sheet-card.is-dragging { will-change: transform; }
+#waitlistSheetModal .waitlist-sheet-card { margin-bottom: 0; }
+
+
+/* Issue #175 — redução de movimento também prevalece sobre os overrides mobile. */
+@media (prefers-reduced-motion: reduce) {
+  #procedureDetailsModal.details-v1-backdrop,
+  #procedureDetailsModal .details-v1-hero-img,
+  #procedureDetailsModal .details-v1-sheet,
+  #waitlistSheetModal,
+  #waitlistSheetModal .waitlist-sheet-card {
+    animation: none !important;
+    transition: none !important;
+  }
 }
