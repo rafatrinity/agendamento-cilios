@@ -347,30 +347,35 @@ body:has(.modal-backdrop:not(.hidden)) .catalog-bottom-bar {
 #waitlistSheetModal {
   position: fixed;
   inset: 0;
+  height: 100vh;
+  height: 100dvh;
   align-items: flex-end;
   justify-content: stretch;
   padding: 0;
 }
 
 #waitlistSheetModal .waitlist-sheet-card {
+  display: flex;
+  flex-direction: column;
   width: 100%;
   max-width: 560px;
   max-height: min(86dvh, 720px);
+  min-height: 0;
   margin: 0 auto;
   border: 0;
   border-radius: 28px 28px 0 0;
   background: var(--v1-surface);
   box-shadow: var(--v1-shadow-highlight);
-  animation: v1-sheet-in var(--v1-step-duration) var(--v1-ease-out-quint) both;
-  animation-fill-mode: backwards;
+  animation: issue175SheetRise 360ms cubic-bezier(.22, 1, .36, 1) both;
   overflow: hidden;
 }
 
 .waitlist-sheet-body {
   display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
   flex-direction: column;
   gap: 16px;
-  max-height: calc(86dvh - 88px);
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -532,9 +537,6 @@ body:has(#waitlistSheetModal:not(.hidden)) .home-mobile-bar {
   from { transform: translate3d(0, 100%, 0); }
   to { transform: translate3d(0, 0, 0); }
 }
-#waitlistSheetModal .waitlist-sheet-card {
-  animation: issue175SheetRise 360ms cubic-bezier(.22, 1, .36, 1) both;
-}
 @media (prefers-reduced-motion: reduce) {
-  #waitlistSheetModal .waitlist-sheet-card { animation-duration: 120ms; }
+  #waitlistSheetModal .waitlist-sheet-card { animation: none !important; }
 }
