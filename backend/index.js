@@ -1208,7 +1208,7 @@ function createAppServer(options = {}) {
     const match = /\(([a-z0-9-]+)\)\s*\nCliente:/.exec(description);
     // Compatibilidade com eventos legados criados antes da issue #179.
     // Só resolve nomes exatos do catálogo; não confia em texto arbitrário.
-    const procedureLine = /^Procedimento:\s*(.+?)\s*$/m.exec(description);
+    const procedureLine = /^(?:\[HOMOLOGAÇÃO\]\s*)?Procedimento:\s*(.+?)\s*$/m.exec(description);
     const legacyName = procedureLine
       ? procedureLine[1].replace(/\s*\+\s*Remoção\s*$/, "").trim()
       : "";
