@@ -46,8 +46,9 @@ test("fetchCatalog compartilha uma única requisição entre chamadas concorrent
     assert.deepEqual(await fetchCatalog(), firstResult);
     assert.equal(requests, 1);
   } finally {
-    CONFIG.FREEBUSY_API_URL = originalUrl;
+    CONFIG.FREEBUSY_API_URL = "";
     await fetchCatalog({ force: true });
+    CONFIG.FREEBUSY_API_URL = originalUrl;
   }
 });
 
