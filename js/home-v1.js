@@ -46,11 +46,6 @@ function getIsoDayNumber(dateIso) {
   return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000);
 }
 
-function isSundayIso(dateIso) {
-  const d = new Date(`${dateIso}T12:00:00Z`);
-  return Number.isNaN(d.getTime()) || d.getUTCDay() === 0;
-}
-
 function capitalize(str) {
   if (!str) return "";
   return str.charAt(0).toUpperCase() + str.slice(1);

@@ -23,7 +23,9 @@ export async function findNextAvailableSlot({
 
   const candidates = Array.isArray(days) ? days.slice(0, maxDays) : [];
   for (const day of candidates) {
-    if (!day?.iso || day.isSunday) continue;
+    if (!day?.iso) continue;
+    const weekday = new Date(`${day.iso}T12:00:00Z`).getUTCDay();
+    if (day.isSunday || !Number.isFinite(weekday) || weekday === 0) continue;
     const eligibleTimes = slots.filter(
       (time) => getSlotUnavailableReason(day.iso, time, durationMin, nowMs) === null
     );
