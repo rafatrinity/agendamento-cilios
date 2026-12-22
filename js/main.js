@@ -940,7 +940,8 @@ function syncModalHeaderSummary(proc = state.selectedProc) {
 
 function syncBookingStepProgress() {
   const list = document.getElementById("bookingStepProgress");
-  if (!list) return;
+  const progressBar = document.getElementById("bookingStepProgressBar");
+  if (!list || !progressBar) return;
   const activeStep = bookingReviewStage
     ? "review"
     : bookingContactStage
@@ -954,9 +955,9 @@ function syncBookingStepProgress() {
   const progressPercent = Math.round(progress * 100);
   const stepText = `Passo ${activeIdx + 1} de ${order.length}`;
 
-  list.style.setProperty("--booking-progress", String(progress));
-  list.setAttribute("aria-valuenow", String(progressPercent));
-  list.setAttribute("aria-valuetext", stepText);
+  progressBar.style.setProperty("--booking-progress", String(progress));
+  progressBar.setAttribute("aria-valuenow", String(progressPercent));
+  progressBar.setAttribute("aria-valuetext", stepText);
 
   list.querySelectorAll("li[data-booking-step]").forEach((item) => {
     const idx = order.indexOf(item.dataset.bookingStep);
