@@ -1192,7 +1192,7 @@ test("issue #195: busca compartilhada interrompe consultas quando fica obsoleta"
     getBusyIntervals: async (dateIso) => {
       calls.push(dateIso);
       current = false;
-      return [];
+      throw new Error("busca ficou obsoleta durante a consulta");
     }
   });
 
