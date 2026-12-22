@@ -1206,23 +1206,13 @@ function createAppServer(options = {}) {
     if (!event || event.status === "cancelled") return null;
     const description = String(event.description || "");
     const match = /\(([a-z0-9-]+)\)\s*\nCliente:/.exec(description);
-    // Compatibilidade com eventos legados criados antes da issue #179.
-    // Só resolve nomes exatos do catálogo; não confia em texto arbitrário.
-    const procedureLine = /^(?:\[HOMOLOGAÇÃO\]\s*)?Procedimento:\s*(.+?)\s*$/m.exec(description);
-    const legacyName = procedureLine
-      ? procedureLine[1].replace(/\s*\+\s*Remoção\s*$/, "").trim()
-      : "";
-    const legacyProc = !match && legacyName
-      ? Object.values(PROCEDURES_CATALOG).find((item) => item.name === legacyName)
-      : null;
-    const resolvedProcId = match ? match[1] : (legacyProc ? legacyProc.id : null);
     const priceMatch = /Valor:\s*R\$\s*([\d.]+(?:,\d{2})?)/.exec(description);
     const snapshotPrice = priceMatch
       ? Number(priceMatch[1].replace(/\./g, "").replace(",", "."))
       : NaN;
     const createdAtMs = Date.parse(event.created || "");
     return {
-      procId: resolvedProcId,
+      procId: match ? match[1] : null,
       price: Number.isFinite(snapshotPrice) && snapshotPrice > 0 ? snapshotPrice : null,
       createdAtMs: Number.isFinite(createdAtMs) ? createdAtMs : null,
     };
