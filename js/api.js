@@ -240,8 +240,11 @@ export function fetchCatalog({ force = false } = {}) {
     }
   }
 
-  if (force && catalogRequestController) {
-    catalogRequestController.abort();
+  if (force) {
+    // force invalida o snapshot anterior: em falha, os consumidores voltam
+    // ao fallback estático em vez de reutilizar silenciosamente dados antigos.
+    catalogCache = null;
+    if (catalogRequestController) catalogRequestController.abort();
   }
 
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
