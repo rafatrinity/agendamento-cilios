@@ -8,7 +8,7 @@
 }
 
 body:has(.catalog-bottom-bar.hidden) .catalog-v1 {
-  padding-bottom: 56px;
+  padding-bottom: calc(var(--v1-mobile-bar-h) + env(safe-area-inset-bottom, 0px));
 }
 
 .catalog-v1-toolbar {
