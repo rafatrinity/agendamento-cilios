@@ -88,18 +88,19 @@ test("fetchCatalog mantém falha no cooldown e permite retry após expirar e via
   }
 });
 
-test("fetchCatalog force aborta a requisição em voo e somente a nova geração atualiza o cache", async () => {
+test("fetchCatalog force aborta em voo e ignora resposta antiga que chega depois da nova", async () => {
   const originalUrl = CONFIG.FREEBUSY_API_URL;
   CONFIG.FREEBUSY_API_URL = "https://catalog.example.test";
   let requests = 0;
   let oldSignal;
+  let resolveOldResponse;
   globalThis.fetch = async (_url, { signal } = {}) => {
     requests += 1;
     if (requests === 1) {
       oldSignal = signal;
-      return new Promise((resolve, reject) => {
-        signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
-      });
+      // Simula transporte/mock que entrega resposta apesar do abort.
+      // A camada fetchCatalog ainda precisa descartar esse resultado obsoleto.
+      return new Promise((resolve) => { resolveOldResponse = resolve; });
     }
     return { ok: true, async json() { return { procedures: [{ id: "nova-geracao" }] }; } };
   };
@@ -108,9 +109,12 @@ test("fetchCatalog force aborta a requisição em voo e somente a nova geração
     await Promise.resolve();
     const newRequest = fetchCatalog({ force: true });
     assert.equal(oldSignal.aborted, true);
-    const [oldResult, newResult] = await Promise.all([oldRequest, newRequest]);
-    assert.equal(oldResult, null);
+    const newResult = await newRequest;
     assert.deepEqual(newResult, [{ id: "nova-geracao" }]);
+
+    resolveOldResponse({ ok: true, async json() { return { procedures: [{ id: "resposta-obsoleta" }] }; } });
+    const oldResult = await oldRequest;
+    assert.equal(oldResult, null);
     assert.deepEqual(await fetchCatalog(), newResult);
     assert.equal(requests, 2);
   } finally {
