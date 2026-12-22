@@ -620,6 +620,61 @@ test("falha ao criar evento não é apresentada como reserva confirmada", async 
   });
 });
 
+test("issue #179: novo template preserva procId e verifyPixBooking valida evento atual", async () => {
+  const previousFlag = process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+  process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = "true";
+  let eventDescription = "";
+  let eventDescriptionForVerification = "";
+  const fetchMock = async (url, options = {}) => {
+    const target = String(url);
+    if (target.includes("/freeBusy")) return freeBusyResponse();
+    if (target.includes("/events") && options.method === "POST") {
+      eventDescription = JSON.parse(options.body).description;
+      return {
+        ok: true, status: 200,
+        async json() { return { id: "evt-template-proc-id", htmlLink: "https://example.com/event" }; },
+      };
+    }
+    if (target.includes("/events/evt-template-proc-id")) {
+      return {
+        ok: true, status: 200,
+        async json() {
+          return {
+            id: "evt-template-proc-id",
+            status: "confirmed",
+            created: new Date(FIXED_NOW - 60_000).toISOString(),
+            description: eventDescriptionForVerification,
+          };
+        },
+      };
+    }
+    throw new Error(`URL inesperada: ${url}`);
+  };
+
+  try {
+    await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
+      const booked = await postBooking(baseUrl, validBookingPayload());
+      assert.equal(booked.status, 201);
+      assert.match(eventDescription, /Procedimento: Volume Brasileiro \(volume-brasileiro\)\nCliente: Maria Silva/);
+
+      const paymentOptions = pixServerOptions({
+        fetchImpl: fetchMock,
+        pixBookingVerifyFn: undefined,
+        mercadopagoPixCreateFn: async (payload) => pixRawOrder(payload.referenceId),
+      });
+      await withServer(paymentOptions, async (paymentUrl) => {
+        // Exercita o GET real do Calendar dentro de verifyPixBooking.
+        eventDescriptionForVerification = eventDescription;
+        const current = await postPixOrder(paymentUrl, { ...PIX_PAYLOAD, bookingEventId: "evt-template-proc-id" });
+        assert.equal(current.status, 201, JSON.stringify(current.body));
+      });
+    });
+  } finally {
+    if (previousFlag === undefined) delete process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
+    else process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = previousFlag;
+  }
+});
+
 test("notificação vai só à profissional com os 7 parâmetros do template", async () => {
   const envKeys = [
     "META_ACCESS_TOKEN", "META_PHONE_NUMBER_ID",
@@ -4628,7 +4683,7 @@ test("issue #146 (d): flag on pendente após 30min envia uma única vez (idempot
   }
 });
 
-test("issue #146 (e): description nova sem slug/sem frase final/com link HTML, e link muda ao pagar", async () => {
+test("issue #146 (e): description nova com procId/sem frase final/com link HTML, e link muda ao pagar", async () => {
   const savedFlag = process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
   process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = "true";
   try {
@@ -4654,8 +4709,8 @@ test("issue #146 (e): description nova sem slug/sem frase final/com link HTML, e
           intakeRemoval: "yes",
         }));
         assert.equal(res.status, 201);
-        assert.match(createdDesc, /Procedimento: Volume Brasileiro \+ Remoção$/m);
-        assert.doesNotMatch(createdDesc, /\(volume-brasileiro\)/);
+        assert.match(createdDesc, /Procedimento: Volume Brasileiro \+ Remoção \(volume-brasileiro\)$/m);
+        assert.match(createdDesc, /Cliente: Maria Silva/);
         assert.doesNotMatch(createdDesc, /Uso: preparo do atendimento/);
         assert.match(createdDesc, /<a href="https:\/\/wa\.me\/5521999998888\?text=.*?">Chamar cliente no WhatsApp<\/a>/);
       });
