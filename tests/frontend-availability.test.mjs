@@ -1217,3 +1217,44 @@ test("issue #195: busca compartilhada mantém indisponibilidade quando a API fal
   assert.equal(result.status, "unavailable");
   assert.equal(result.slot, null);
 });
+
+
+test("issue #195: limite de dias inválido não consulta a agenda e limite fracionário é truncado", async () => {
+  const { findNextAvailableSlot: search } = await import("../js/availability.js");
+  const nowMs = Date.parse("2026-12-19T11:00:00-03:00");
+  const days = getUpcomingDays(5, new Date(nowMs));
+
+  for (const maxDays of [-1, 0, NaN, Infinity]) {
+    let calls = 0;
+    const result = await search({
+      days,
+      slots: ["16:00"],
+      durationMin: 60,
+      nowMs,
+      maxDays,
+      getBusyIntervals: async () => {
+        calls += 1;
+        return [];
+      }
+    });
+
+    assert.equal(result.status, "empty", `maxDays=${String(maxDays)}`);
+    assert.equal(calls, 0, `maxDays=${String(maxDays)} não deve consultar a API`);
+  }
+
+  let calls = 0;
+  const fractionalResult = await search({
+    days,
+    slots: ["16:00"],
+    durationMin: 60,
+    nowMs,
+    maxDays: 1.9,
+    getBusyIntervals: async () => {
+      calls += 1;
+      return [];
+    }
+  });
+
+  assert.equal(fractionalResult.status, "found");
+  assert.equal(calls, 1, "maxDays=1.9 deve considerar apenas o primeiro dia");
+});
