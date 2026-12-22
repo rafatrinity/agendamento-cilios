@@ -596,7 +596,8 @@ body {
 
   .home-mobile-bar {
     display: none;
-  }}
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .hero-proof-stars span {
