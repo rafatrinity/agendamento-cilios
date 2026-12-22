@@ -635,7 +635,7 @@ test("issue #179: novo template preserva procId e verifyPixBooking aceita evento
         async json() { return { id: "evt-template-proc-id", htmlLink: "https://example.com/event" }; },
       };
     }
-    if (target.includes("/events/evt-template-proc-id")) {
+    if (target.includes("/events/evt-template-proc-id") || target.includes("/events/evt-legacy-proc-id")) {
       return {
         ok: true, status: 200,
         async json() {
@@ -665,7 +665,7 @@ test("issue #179: novo template preserva procId e verifyPixBooking aceita evento
       await withServer(paymentOptions, async (paymentUrl) => {
         // Exercita o GET real do Calendar dentro de verifyPixBooking.
         eventDescriptionForVerification = eventDescription;
-        const current = await postPixOrder(paymentUrl, PIX_PAYLOAD);
+        const current = await postPixOrder(paymentUrl, { ...PIX_PAYLOAD, bookingEventId: "evt-template-proc-id" });
         assert.equal(current.status, 201, JSON.stringify(current.body));
 
         // Evento antigo: mesmo procedimento, mas sem o procId entre parênteses.
@@ -673,9 +673,9 @@ test("issue #179: novo template preserva procId e verifyPixBooking aceita evento
           .replace(" (volume-brasileiro)", "");
         const legacy = await postPixOrder(paymentUrl, {
           ...PIX_PAYLOAD,
-          bookingEventId: "evt-template-proc-id",
+          bookingEventId: "evt-legacy-proc-id",
         });
-        assert.equal(legacy.status, 200, JSON.stringify(legacy.body));
+        assert.equal(legacy.status, 201, JSON.stringify(legacy.body));
       });
     });
   } finally {
