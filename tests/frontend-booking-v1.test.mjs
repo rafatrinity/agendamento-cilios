@@ -31,7 +31,7 @@ test("etapa de cuidados (#117): pré-procedimento da base, remoção dinâmica, 
   assert.match(indexHtml, /name="intakeSensitivity" value="no"/);
   assert.match(indexHtml, /name="intakeSensitivity" value="yes"/);
   assert.doesNotMatch(indexHtml, /name="intakeSensitivity" value="unsure"/);
-  assert.match(indexHtml, /não garante segurança nem libera o procedimento automaticamente/i);
+  assert.doesNotMatch(indexHtml, /não garante segurança nem libera o procedimento automaticamente/i);
 
   assert.match(indexHtml, /id="intakeNotes"/);
   assert.match(indexHtml, /id="careBackBtn"/);
