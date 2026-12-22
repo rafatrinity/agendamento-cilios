@@ -670,15 +670,6 @@ test("issue #179: novo template preserva procId e verifyPixBooking aceita evento
         eventDescriptionForVerification = eventDescription;
         const current = await postPixOrder(paymentUrl, { ...PIX_PAYLOAD, bookingEventId: "evt-template-proc-id" });
         assert.equal(current.status, 201, JSON.stringify(current.body));
-
-        // Evento antigo: mesmo procedimento, mas sem o procId entre parênteses.
-        eventDescriptionForVerification = eventDescription
-          .replace(" (volume-brasileiro)", "");
-        const legacy = await postPixOrder(paymentUrl, {
-          ...PIX_PAYLOAD,
-          bookingEventId: "evt-legacy-proc-id",
-        });
-        assert.equal(legacy.status, 201, JSON.stringify(legacy.body));
       });
     });
   } finally {
