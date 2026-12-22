@@ -124,6 +124,32 @@ test("fetchCatalog force aborta em voo e ignora resposta antiga que chega depois
   }
 });
 
+test("fetchCatalog aplica cooldown para HTTP não-ok e payload inválido", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  CONFIG.FREEBUSY_API_URL = "https://catalog.example.test";
+  const scenarios = [
+    { label: "HTTP 503", response: { ok: false, status: 503, async json() { return {}; } } },
+    { label: "payload inválido", response: { ok: true, status: 200, async json() { return { procedures: "inválido" }; } } },
+    { label: "JSON inválido", response: { ok: true, status: 200, async json() { throw new Error("JSON inválido"); } } },
+  ];
+  try {
+    for (const scenario of scenarios) {
+      let requests = 0;
+      globalThis.fetch = async () => {
+        requests += 1;
+        return scenario.response;
+      };
+      assert.equal(await fetchCatalog({ force: true }), null, scenario.label);
+      assert.equal(await fetchCatalog(), null, `${scenario.label}: cooldown deve reutilizar falha`);
+      assert.equal(requests, 1, `${scenario.label}: não deve haver retry imediato`);
+    }
+  } finally {
+    CONFIG.FREEBUSY_API_URL = "";
+    await fetchCatalog({ force: true });
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+  }
+});
+
 test("fetchCatalog trata timeout de 4000 ms como falha recuperável", async () => {
   const originalUrl = CONFIG.FREEBUSY_API_URL;
   const originalSetTimeout = globalThis.setTimeout;
