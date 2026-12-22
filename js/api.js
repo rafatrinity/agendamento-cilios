@@ -246,6 +246,9 @@ export function fetchCatalog({ force = false } = {}) {
     catalogCache = null;
     if (catalogRequestController) catalogRequestController.abort();
   }
+  // Marca a nova geração como em voo antes de publicar a promise: callers
+  // que chegarem após o cooldown devem compartilhar esta tentativa.
+  catalogFailedAt = null;
 
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
   const requestController = controller;
