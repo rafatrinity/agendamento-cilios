@@ -805,7 +805,10 @@
 
 #bookingModal .booking-step-progress-bar {
   position: relative;
-  height: 4px;
+  display: block;
+  flex: 0 0 4px;
+  width: 100%;
+  min-height: 4px;
   margin-top: 8px;
   border-radius: 999px;
   background: rgba(35, 31, 30, .12);
