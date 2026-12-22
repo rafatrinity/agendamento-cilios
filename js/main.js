@@ -955,9 +955,11 @@ function syncBookingStepProgress() {
   const progressPercent = Math.round(progress * 100);
   const stepText = `Passo ${activeIdx + 1} de ${order.length}`;
 
-  progressBar.style.setProperty("--booking-progress", String(progress));
-  progressBar.setAttribute("aria-valuenow", String(progressPercent));
-  progressBar.setAttribute("aria-valuetext", stepText);
+  if (progressBar) {
+    progressBar.style.setProperty("--booking-progress", String(progress));
+    progressBar.setAttribute("aria-valuenow", String(progressPercent));
+    progressBar.setAttribute("aria-valuetext", stepText);
+  }
 
   list.querySelectorAll("li[data-booking-step]").forEach((item) => {
     const idx = order.indexOf(item.dataset.bookingStep);
