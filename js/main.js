@@ -395,7 +395,7 @@ function firstBookableDayIndex() {
   return index < 0 ? 0 : index;
 }
 
-async function findNextAvailableSlot() {
+async function handleFindNextAvailableSlot() {
   const button = document.getElementById("nextAvailableBtn");
   const proc = state.selectedProc;
   if (!button || !proc || button.disabled) return;
@@ -3617,7 +3617,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("calendarPrevBtn")?.addEventListener("click", () => scrollCalendar(-1));
   document.getElementById("calendarNextBtn")?.addEventListener("click", () => scrollCalendar(1));
   document.getElementById("dateStrip")?.addEventListener("scroll", updateCalendarNav, { passive: true });
-  document.getElementById("nextAvailableBtn")?.addEventListener("click", findNextAvailableSlot);
+  document.getElementById("nextAvailableBtn")?.addEventListener("click", handleFindNextAvailableSlot);
   document.getElementById("scheduleContinueBtn")?.addEventListener("click", () => {
     if (!state.selectedTime || state.availabilityStatus !== "ready") return;
     bookingCareStage = true;

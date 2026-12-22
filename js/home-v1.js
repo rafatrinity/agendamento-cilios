@@ -65,7 +65,7 @@ export function formatHomeDayLabel(dateIso, dayMeta, nowMs = Date.now()) {
   return { dayLabel: `${capitalize(weekday)} ${dayMonth}`, isToday: false };
 }
 
-export async function findNextAvailableSlot({
+export async function findHomeNextAvailableSlot({
   days = UPCOMING_DAYS,
   slots = BASE_SLOTS,
   getBusyIntervals = fetchProBusyIntervals,
@@ -99,6 +99,8 @@ export async function findNextAvailableSlot({
     }
   };
 }
+
+export { findHomeNextAvailableSlot as findNextAvailableSlot };
 
 export function getCheapestMaintenancePrice(procedures = PROCEDURES, nowMs = Date.now()) {
   if (!Array.isArray(procedures)) return null;
@@ -177,7 +179,7 @@ export function initHomeV1() {
     // Fallback estático já exibido; falha de rede não vira rejeição não tratada.
   }).finally(() => {
     if (!card) return;
-    findNextAvailableSlot().then(applyNextSlotCardState).catch(() => {
+    findHomeNextAvailableSlot().then(applyNextSlotCardState).catch(() => {
       applyNextSlotCardState({ status: "unavailable", slot: null });
     });
   });
