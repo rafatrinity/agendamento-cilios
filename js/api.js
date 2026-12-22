@@ -222,19 +222,28 @@ export async function fetchGooglePayOrderStatus(orderId) {
 // Catálogo dinâmico (#67): preço/promoção/disponibilidade vêm do backend
 // (Firestore). Falha de rede ou payload inválido retorna null e a página
 // segue com o catálogo estático embutido, sem quebrar o agendamento.
-export async function fetchCatalog() {
-  if (!CONFIG.FREEBUSY_API_URL) return null;
-  const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
-  try {
-    const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
-      ? AbortSignal.timeout(4000)
-      : undefined;
-    const res = await fetch(`${base}/catalog`, { signal });
-    if (!res.ok) return null;
-    const data = await res.json().catch(() => null);
-    if (!data || !Array.isArray(data.procedures)) return null;
-    return data.procedures;
-  } catch {
-    return null;
+// A promise compartilhada deduplica chamadas concorrentes de home-v1 e main
+// durante todo o ciclo de vida desta página, inclusive quando a API falha.
+let catalogRequestPromise = null;
+
+export function fetchCatalog({ force = false } = {}) {
+  if (force || !catalogRequestPromise) {
+    catalogRequestPromise = (async () => {
+      if (!CONFIG.FREEBUSY_API_URL) return null;
+      const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
+      try {
+        const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+          ? AbortSignal.timeout(4000)
+          : undefined;
+        const res = await fetch(`${base}/catalog`, { signal });
+        if (!res.ok) return null;
+        const data = await res.json().catch(() => null);
+        if (!data || !Array.isArray(data.procedures)) return null;
+        return data.procedures;
+      } catch {
+        return null;
+      }
+    })();
   }
+  return catalogRequestPromise;
 }
