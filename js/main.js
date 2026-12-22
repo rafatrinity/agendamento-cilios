@@ -414,9 +414,10 @@ async function handleFindNextAvailableSlot() {
       getBusyIntervals: fetchProBusyIntervals,
       nowMs: Date.now(),
       maxDays: 30,
-      localBookings: state.bookings
+      localBookings: state.bookings,
+      isCurrent: () => searchId === nextAvailableSearchId && state.selectedProc === proc
     });
-    if (searchId !== nextAvailableSearchId || state.selectedProc !== proc) return;
+    if (result.status === "cancelled" || searchId !== nextAvailableSearchId || state.selectedProc !== proc) return;
 
     if (result.status === "unavailable") {
       setNextAvailableStatus("Não foi possível concluir a busca na agenda. Tente novamente em alguns instantes.");
