@@ -260,8 +260,10 @@ export function fetchCatalog({ force = false } = {}) {
         timeoutId = setTimeout(() => controller.abort(), CATALOG_TIMEOUT_MS);
       }
       const res = await fetch(`${base}/catalog`, { signal });
+      if (controller?.signal.aborted || catalogRequestPromise !== requestPromise) return null;
       if (!res.ok) return null;
       const data = await res.json();
+      if (controller?.signal.aborted || catalogRequestPromise !== requestPromise) return null;
       if (!data || !Array.isArray(data.procedures)) return null;
       if (catalogRequestPromise === requestPromise) {
         catalogCache = data.procedures;
