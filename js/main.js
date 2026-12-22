@@ -941,7 +941,7 @@ function syncModalHeaderSummary(proc = state.selectedProc) {
 function syncBookingStepProgress() {
   const list = document.getElementById("bookingStepProgress");
   const progressBar = document.getElementById("bookingStepProgressBar");
-  if (!list || !progressBar) return;
+  if (!list) return;
   const activeStep = bookingReviewStage
     ? "review"
     : bookingContactStage
