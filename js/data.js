@@ -294,8 +294,12 @@ export const UPCOMING_DAYS = getUpcomingDays();
 // sobre o catálogo estático embutido (fallback), no lugar, para todas as
 // referências existentes enxergarem os valores novos. Campo inválido ou
 // id desconhecido é ignorado; procedimento ausente mantém o estático.
+let lastAppliedCatalogRef = null;
+let lastAppliedNowMs = null;
+
 export function applyRemoteCatalog(remoteProcedures, nowMs = Date.now()) {
   if (!Array.isArray(remoteProcedures)) return false;
+  if (remoteProcedures === lastAppliedCatalogRef && nowMs === lastAppliedNowMs) return true;
   let changed = false;
   for (const remote of remoteProcedures) {
     if (!remote || typeof remote !== "object") continue;
@@ -330,6 +334,10 @@ export function applyRemoteCatalog(remoteProcedures, nowMs = Date.now()) {
       if (orderA !== orderB) return orderA - orderB;
       return String(a.id).localeCompare(String(b.id));
     });
+  }
+  if (changed) {
+    lastAppliedCatalogRef = remoteProcedures;
+    lastAppliedNowMs = nowMs;
   }
   return changed;
 }
