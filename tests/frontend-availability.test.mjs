@@ -66,9 +66,12 @@ test("fetchCatalog mantém falha no cooldown e permite retry após expirar e via
     assert.equal(await fetchCatalog(), null);
     assert.equal(requests, 1, "falha não pode disparar retry imediato no boot");
     now += 30_001;
-    const recovered = await fetchCatalog();
+    const retryCallerA = fetchCatalog();
+    const retryCallerB = fetchCatalog();
+    const [recovered, recoveredBySecondCaller] = await Promise.all([retryCallerA, retryCallerB]);
     assert.equal(recovered[0].price, 121);
-    assert.equal(requests, 2);
+    assert.deepEqual(recoveredBySecondCaller, recovered);
+    assert.equal(requests, 2, "callers após o cooldown devem compartilhar a nova tentativa");
 
     globalThis.fetch = async () => {
       requests += 1;
