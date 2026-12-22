@@ -1158,3 +1158,18 @@ test("Google Identity pré-preenche o e-mail no campo atual sem sobrescrever val
   assert.match(authSource, /prefillSessionFields\(state\.googleUser\)/);
   assert.doesNotMatch(authSource, /pixOfferEmail/);
 });
+
+
+test("issue #195: agenda e Home delegam a busca à implementação compartilhada", async () => {
+  const [mainSource, homeSource] = await Promise.all([
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../js/home-v1.js", import.meta.url), "utf8"),
+  ]);
+  assert.match(mainSource, /findNextAvailableSlot as searchAvailableSlot/);
+  assert.match(homeSource, /findNextAvailableSlot as searchAvailableSlot/);
+  assert.doesNotMatch(mainSource, /async function findNextAvailableSlot\(/);
+  assert.doesNotMatch(homeSource, /export async function findNextAvailableSlot\(/);
+  assert.match(mainSource, /localBookings: state\.bookings/);
+  assert.match(mainSource, /maxDays: 30/);
+  assert.match(homeSource, /maxDays = MAX_NEXT_SLOT_DAYS_CHECKED/);
+});

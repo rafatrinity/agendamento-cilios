@@ -264,3 +264,31 @@ test("issue #185: home termina no catálogo e mantém apenas a consultoria indep
   assert.match(mainJs, /consultFloatingBtn/);
   assert.match(mainJs, /consultPanel/);
 });
+
+
+test("issue #195: busca compartilhada mantém bloqueios locais da agenda sem alterar o contrato da Home", async () => {
+  const { findNextAvailableSlot: search } = await import("../js/availability.js");
+  const nowMs = Date.parse("2026-12-19T11:00:00-03:00");
+  const days = getUpcomingDays(5, new Date(nowMs));
+  const localConflict = await search({
+    days,
+    slots: BASE_SLOTS,
+    durationMin: 60,
+    nowMs,
+    localBookings: [{ dateIso: "2026-12-19", time: "12:00" }],
+    getBusyIntervals: async () => []
+  });
+  assert.equal(localConflict.status, "found");
+  assert.notEqual(localConflict.slot.time, "12:00");
+
+  const homeResult = await findNextAvailableSlot({
+    days,
+    slots: BASE_SLOTS,
+    nowMs,
+    getBusyIntervals: async () => []
+  });
+  assert.equal(homeResult.status, "found");
+  assert.equal(homeResult.slot.dateIso, "2026-12-19");
+  assert.equal(homeResult.slot.time, "12:00");
+  assert.equal(homeResult.slot.label, "Hoje, 12:00");
+});

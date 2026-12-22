@@ -1,0 +1,54 @@
+import { getSlotUnavailableReason } from "./data.js";
+import { fetchProBusyIntervals, hasBusyOverlap } from "./api.js";
+
+/**
+ * Busca o primeiro horário que atende às regras de duração, antecedência,
+ * dias de funcionamento e conflitos externos/locais.
+ *
+ * A função é compartilhada pelos fluxos Home e Agenda; cada consumidor
+ * informa sua janela e duração, sem duplicar a regra de procura.
+ */
+export async function findNextAvailableSlot({
+  days = [],
+  slots = [],
+  durationMin,
+  getBusyIntervals = fetchProBusyIntervals,
+  nowMs = Date.now(),
+  maxDays = 30,
+  localBookings = []
+} = {}) {
+  if (!Number.isFinite(durationMin) || durationMin <= 0) {
+    return { status: "empty", slot: null };
+  }
+
+  const candidates = Array.isArray(days) ? days.slice(0, maxDays) : [];
+  for (const day of candidates) {
+    if (!day?.iso || day.isSunday) continue;
+    const eligibleTimes = slots.filter(
+      (time) => getSlotUnavailableReason(day.iso, time, durationMin, nowMs) === null
+    );
+    if (eligibleTimes.length === 0) continue;
+
+    let busyIntervals;
+    try {
+      busyIntervals = await getBusyIntervals(day.iso);
+    } catch {
+      return { status: "unavailable", slot: null };
+    }
+    if (!Array.isArray(busyIntervals)) {
+      return { status: "unavailable", slot: null };
+    }
+
+    const time = eligibleTimes.find((candidate) =>
+      !hasBusyOverlap(day.iso, candidate, durationMin, busyIntervals) &&
+      !localBookings.some((booking) =>
+        booking.dateIso === day.iso && booking.time === candidate
+      )
+    );
+    if (time) {
+      return { status: "found", slot: { dateIso: day.iso, time, day } };
+    }
+  }
+
+  return { status: "empty", slot: null };
+}

@@ -1,5 +1,6 @@
 import { CONFIG, PROCEDURES, BASE_SLOTS, UPCOMING_DAYS, formatBRL, getSlotUnavailableReason, getEffectiveDurationMin, getEffectivePrice, getRemovalAddon, applyRemoteCatalog } from "./data.js";
 import { state } from "./state.js";
+import { findNextAvailableSlot as searchAvailableSlot } from "./availability.js";
 import { showToast, maskPhone } from "./ui.js";
 import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, createCardOrder, fetchCardOrderStatus, createGooglePayOrder, fetchGooglePayOrderStatus, fetchCatalog } from "./api.js";
 import { updateGoogleUI, initGoogleIdentity, connectGoogleAccount, disconnectGoogleAccount } from "./auth.js";
@@ -406,39 +407,40 @@ async function findNextAvailableSlot() {
   setNextAvailableStatus("Consultando a agenda nos próximos 30 dias...");
 
   try {
-    for (let idx = 0; idx < UPCOMING_DAYS.length; idx += 1) {
-      const day = UPCOMING_DAYS[idx];
-      if (day.isSunday) continue;
-      const candidateTimes = BASE_SLOTS.filter((time) =>
-        !getSlotUnavailableReason(day.iso, time, durationMin)
-      );
-      if (!candidateTimes.length) continue;
+    const result = await searchAvailableSlot({
+      days: UPCOMING_DAYS,
+      slots: BASE_SLOTS,
+      durationMin,
+      getBusyIntervals: fetchProBusyIntervals,
+      nowMs: Date.now(),
+      maxDays: 30,
+      localBookings: state.bookings
+    });
+    if (searchId !== nextAvailableSearchId || state.selectedProc !== proc) return;
 
-      const intervals = await fetchProBusyIntervals(day.iso);
-      if (searchId !== nextAvailableSearchId || state.selectedProc !== proc) return;
-
-      const time = candidateTimes.find((candidate) =>
-        !hasBusyOverlap(day.iso, candidate, durationMin, intervals) &&
-        !state.bookings.some((booking) => booking.dateIso === day.iso && booking.time === candidate)
-      );
-      if (!time) continue;
-
-      state.selectedDateIdx = idx;
-      state.selectedTime = time;
-      renderDates();
-      document.querySelector(`[data-date-idx="${idx}"]`)?.scrollIntoView({
-        behavior: "smooth",
-        block: "nearest",
-        inline: "center"
-      });
-      await renderSlots();
-      if (searchId !== nextAvailableSearchId) return;
-      updateScheduleStickyBar();
-      setNextAvailableStatus(`Próximo horário disponível: ${day.fullLabel}, às ${time}.`);
+    if (result.status === "unavailable") {
+      setNextAvailableStatus("Não foi possível concluir a busca na agenda. Tente novamente em alguns instantes.");
+      return;
+    }
+    if (result.status !== "found" || !result.slot) {
+      setNextAvailableStatus("Não há horários disponíveis nos próximos 30 dias para este procedimento. Tente novamente mais tarde ou fale com o estúdio pelos canais oficiais.");
       return;
     }
 
-    setNextAvailableStatus("Não há horários disponíveis nos próximos 30 dias para este procedimento. Tente novamente mais tarde ou fale com o estúdio pelos canais oficiais.");
+    const idx = UPCOMING_DAYS.findIndex((day) => day.iso === result.slot.dateIso);
+    if (idx < 0) return;
+    state.selectedDateIdx = idx;
+    state.selectedTime = result.slot.time;
+    renderDates();
+    document.querySelector(`[data-date-idx="${idx}"]`)?.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest",
+      inline: "center"
+    });
+    await renderSlots();
+    if (searchId !== nextAvailableSearchId || state.selectedProc !== proc) return;
+    updateScheduleStickyBar();
+    setNextAvailableStatus(`Próximo horário disponível: ${result.slot.day.fullLabel}, às ${result.slot.time}.`);
   } catch {
     if (searchId === nextAvailableSearchId) {
       setNextAvailableStatus("Não foi possível concluir a busca na agenda. Tente novamente em alguns instantes.");
