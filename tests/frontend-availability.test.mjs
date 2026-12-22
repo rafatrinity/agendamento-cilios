@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 
 import {
   fetchProBusyIntervals,
+  fetchCatalog,
   hasBusyOverlap,
   syncToGoogleCalendarAPI,
   createPixOrder,
@@ -18,6 +19,56 @@ import { maskPhone } from "../js/ui.js";
 import { CONFIG, BASE_SLOTS, getUpcomingDays, getSlotUnavailableReason, getEffectiveDurationMin, PROCEDURES } from "../js/data.js";
 
 const originalFetch = globalThis.fetch;
+
+test("fetchCatalog compartilha uma única requisição entre chamadas concorrentes e posteriores", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  CONFIG.FREEBUSY_API_URL = "https://catalog.example.test";
+  let requests = 0;
+  let resolveResponse;
+  globalThis.fetch = async (url) => {
+    requests += 1;
+    assert.equal(url, "https://catalog.example.test/catalog");
+    return new Promise((resolve) => { resolveResponse = resolve; });
+  };
+
+  try {
+    const first = fetchCatalog({ force: true });
+    const second = fetchCatalog();
+    assert.equal(requests, 1);
+    resolveResponse({
+      ok: true,
+      async json() { return { procedures: [{ id: "volume-brasileiro" }] }; }
+    });
+
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+    assert.deepEqual(firstResult, [{ id: "volume-brasileiro" }]);
+    assert.deepEqual(secondResult, firstResult);
+    assert.deepEqual(await fetchCatalog(), firstResult);
+    assert.equal(requests, 1);
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+    await fetchCatalog({ force: true });
+  }
+});
+
+test("fetchCatalog memoiza falha como null sem disparar uma segunda requisição", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  CONFIG.FREEBUSY_API_URL = "https://catalog.example.test";
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests += 1;
+    throw new Error("rede fora");
+  };
+
+  try {
+    assert.equal(await fetchCatalog({ force: true }), null);
+    assert.equal(await fetchCatalog(), null);
+    assert.equal(requests, 1);
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+    await fetchCatalog({ force: true });
+  }
+});
 
 function resetState() {
   state.proBusyCache = {};
