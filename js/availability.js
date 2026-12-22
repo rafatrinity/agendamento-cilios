@@ -37,7 +37,9 @@ export async function findNextAvailableSlot({
     try {
       busyIntervals = await getBusyIntervals(day.iso);
     } catch {
-      return { status: "unavailable", slot: null };
+      return isCurrent()
+        ? { status: "unavailable", slot: null }
+        : { status: "cancelled", slot: null };
     }
     if (!isCurrent()) return { status: "cancelled", slot: null };
     if (!Array.isArray(busyIntervals)) {
