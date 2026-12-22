@@ -620,20 +620,31 @@ test("falha ao criar evento não é apresentada como reserva confirmada", async 
   });
 });
 
-test("issue #179: novo template preserva procId na descrição do Calendar", async () => {
+test("issue #179: novo template preserva procId e verifyPixBooking aceita eventos novos e legados", async () => {
   const previousFlag = process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
   process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = "true";
   let eventDescription = "";
+  let eventDescriptionForVerification = "";
   const fetchMock = async (url, options = {}) => {
     const target = String(url);
     if (target.includes("/freeBusy")) return freeBusyResponse();
     if (target.includes("/events") && options.method === "POST") {
       eventDescription = JSON.parse(options.body).description;
       return {
-        ok: true,
-        status: 200,
+        ok: true, status: 200,
+        async json() { return { id: "evt-template-proc-id", htmlLink: "https://example.com/event" }; },
+      };
+    }
+    if (target.includes("/events/evt-template-proc-id")) {
+      return {
+        ok: true, status: 200,
         async json() {
-          return { id: "evt-template-proc-id", htmlLink: "https://example.com/event" };
+          return {
+            id: "evt-template-proc-id",
+            status: "confirmed",
+            created: new Date(FIXED_NOW - 60_000).toISOString(),
+            description: eventDescriptionForVerification,
+          };
         },
       };
     }
@@ -642,12 +653,31 @@ test("issue #179: novo template preserva procId na descrição do Calendar", asy
 
   try {
     await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
-      const res = await postBooking(baseUrl, validBookingPayload());
-      assert.equal(res.status, 201);
+      const booked = await postBooking(baseUrl, validBookingPayload());
+      assert.equal(booked.status, 201);
+      assert.match(eventDescription, /Procedimento: Volume Brasileiro \\(volume-brasileiro\\)\\nCliente: Maria Silva/);
+
+      const paymentOptions = pixServerOptions({
+        fetchImpl,
+        pixBookingVerifyFn: undefined,
+        mercadoPagoPixCreateFn: async (payload) => pixRawOrder(payload.referenceId),
+      });
+      await withServer(paymentOptions, async (paymentUrl) => {
+        // Exercita o GET real do Calendar dentro de verifyPixBooking.
+        eventDescriptionForVerification = eventDescription;
+        const current = await postPixOrder(paymentUrl, PIX_PAYLOAD);
+        assert.equal(current.status, 201, JSON.stringify(current.body));
+
+        // Evento antigo: mesmo procedimento, mas sem o procId entre parênteses.
+        eventDescriptionForVerification = eventDescription
+          .replace(" (volume-brasileiro)", "");
+        const legacy = await postPixOrder(paymentUrl, {
+          ...PIX_PAYLOAD,
+          bookingEventId: "evt-template-proc-id",
+        });
+        assert.equal(legacy.status, 200, JSON.stringify(legacy.body));
+      });
     });
-    assert.ok(
-      eventDescription.includes("Procedimento: Volume Brasileiro (volume-brasileiro)\nCliente: Maria Silva")
-    );
   } finally {
     if (previousFlag === undefined) delete process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
     else process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = previousFlag;
