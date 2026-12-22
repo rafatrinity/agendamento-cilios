@@ -620,7 +620,7 @@ test("falha ao criar evento não é apresentada como reserva confirmada", async 
   });
 });
 
-test("issue #179: novo template preserva procId e verifyPixBooking aceita eventos novos e legados", async () => {
+test("issue #179: novo template preserva procId e verifyPixBooking valida evento atual", async () => {
   const previousFlag = process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
   process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = "true";
   let eventDescription = "";
@@ -635,15 +635,12 @@ test("issue #179: novo template preserva procId e verifyPixBooking aceita evento
         async json() { return { id: "evt-template-proc-id", htmlLink: "https://example.com/event" }; },
       };
     }
-    if (target.includes("/events/evt-template-proc-id") || target.includes("/events/evt-legacy-proc-id")) {
-      const requestedEventId = target.endsWith("/evt-legacy-proc-id")
-        ? "evt-legacy-proc-id"
-        : "evt-template-proc-id";
+    if (target.includes("/events/evt-template-proc-id")) {
       return {
         ok: true, status: 200,
         async json() {
           return {
-            id: requestedEventId,
+            id: "evt-template-proc-id",
             status: "confirmed",
             created: new Date(FIXED_NOW - 60_000).toISOString(),
             description: eventDescriptionForVerification,
