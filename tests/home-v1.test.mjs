@@ -259,7 +259,8 @@ test("issue #185: home termina no catálogo e mantém apenas a consultoria indep
 
   assert.doesNotMatch(homeCss, /experience-section|experience-v1/);
   assert.match(catalogCss, /\.catalog-v1\s*\{[^}]*padding-bottom:\s*calc\(112px \+ env\(safe-area-inset-bottom\)\)/s);
-  assert.match(catalogCss, /body:has\(\.catalog-bottom-bar\.hidden\) \.catalog-v1\s*\{[^}]*padding-bottom:\s*56px/s);
+  assert.match(catalogCss, /body:has\(\.catalog-bottom-bar\.hidden\) \.catalog-v1\s*\{[^}]*padding-bottom:\s*calc\(var\(--v1-mobile-bar-h\) \+ env\(safe-area-inset-bottom, 0px\)\)/s);
+  assert.doesNotMatch(homeCss, /body\s*\{[^}]*padding-bottom:/s);
   assert.match(mainJs, /consultFloatingBtn/);
   assert.match(mainJs, /consultPanel/);
 });
