@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const indexHtml = await readFile(new URL("../index.html", import.meta.url), "utf8");
+const homologacaoHtml = await readFile(new URL("../homologacao.html", import.meta.url), "utf8");
 const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
 const bookingCss = await readFile(new URL("../css/booking-v1.css", import.meta.url), "utf8");
 
@@ -31,7 +32,8 @@ test("etapa de cuidados (#117): pré-procedimento da base, remoção dinâmica, 
   assert.match(indexHtml, /name="intakeSensitivity" value="no"/);
   assert.match(indexHtml, /name="intakeSensitivity" value="yes"/);
   assert.doesNotMatch(indexHtml, /name="intakeSensitivity" value="unsure"/);
-  assert.match(indexHtml, /não garante segurança nem libera o procedimento automaticamente/i);
+  assert.doesNotMatch(indexHtml, /não garante segurança nem libera o procedimento automaticamente/i);
+  assert.doesNotMatch(homologacaoHtml, /não garante segurança nem libera o procedimento automaticamente/i);
 
   assert.match(indexHtml, /id="intakeNotes"/);
   assert.match(indexHtml, /id="careBackBtn"/);
