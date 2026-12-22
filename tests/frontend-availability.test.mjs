@@ -66,8 +66,9 @@ test("fetchCatalog memoiza falha como null sem disparar uma segunda requisição
     assert.equal(await fetchCatalog(), null);
     assert.equal(requests, 1);
   } finally {
-    CONFIG.FREEBUSY_API_URL = originalUrl;
+    CONFIG.FREEBUSY_API_URL = "";
     await fetchCatalog({ force: true });
+    CONFIG.FREEBUSY_API_URL = originalUrl;
   }
 });
 
