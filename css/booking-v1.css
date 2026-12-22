@@ -230,17 +230,21 @@
 }
 
 .booking-allergy-fieldset legend {
-  padding: 0 4px;
+  float: left;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 0;
   color: var(--v1-ink, #231F1E);
   font-size: .92rem;
   font-weight: 700;
+  line-height: 1.35;
+  box-sizing: border-box;
 }
 
 .booking-allergy-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  margin-top: 10px;
 }
 
 .booking-allergy-option {
