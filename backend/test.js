@@ -636,11 +636,14 @@ test("issue #179: novo template preserva procId e verifyPixBooking aceita evento
       };
     }
     if (target.includes("/events/evt-template-proc-id") || target.includes("/events/evt-legacy-proc-id")) {
+      const requestedEventId = target.endsWith("/evt-legacy-proc-id")
+        ? "evt-legacy-proc-id"
+        : "evt-template-proc-id";
       return {
         ok: true, status: 200,
         async json() {
           return {
-            id: "evt-template-proc-id",
+            id: requestedEventId,
             status: "confirmed",
             created: new Date(FIXED_NOW - 60_000).toISOString(),
             description: eventDescriptionForVerification,
