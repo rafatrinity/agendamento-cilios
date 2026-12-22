@@ -397,7 +397,8 @@ test("interface oferece navegação de 30 dias e busca do próximo horário", as
   assert.match(indexSource, /id="nextAvailableBtn"/);
   assert.match(indexSource, /Ver próximo dia com vaga/);
   assert.match(indexSource, /id="scheduleContinueBtn"/);
-  assert.match(mainSource, /async function findNextAvailableSlot/);
+  assert.match(mainSource, /async function handleFindNextAvailableSlot/);
+  assert.match(mainSource, /isCurrent: \(\) => searchId === nextAvailableSearchId && state\.selectedProc === proc/);
   assert.match(mainSource, /Não há horários disponíveis nos próximos 30 dias/);
 });
 
@@ -1172,4 +1173,47 @@ test("issue #195: agenda e Home delegam a busca à implementação compartilhada
   assert.match(mainSource, /localBookings: state\.bookings/);
   assert.match(mainSource, /maxDays: 30/);
   assert.match(homeSource, /maxDays = MAX_NEXT_SLOT_DAYS_CHECKED/);
+});
+
+
+test("issue #195: busca compartilhada interrompe consultas quando fica obsoleta", async () => {
+  const { findNextAvailableSlot: search } = await import("../js/availability.js");
+  const nowMs = Date.parse("2026-12-19T11:00:00-03:00");
+  const days = getUpcomingDays(5, new Date(nowMs));
+  let current = true;
+  const calls = [];
+
+  const result = await search({
+    days,
+    slots: ["16:00"],
+    durationMin: 60,
+    nowMs,
+    isCurrent: () => current,
+    getBusyIntervals: async (dateIso) => {
+      calls.push(dateIso);
+      current = false;
+      return [];
+    }
+  });
+
+  assert.equal(result.status, "cancelled");
+  assert.equal(result.slot, null);
+  assert.deepEqual(calls, ["2026-12-19"]);
+});
+
+test("issue #195: busca compartilhada mantém indisponibilidade quando a API falha", async () => {
+  const { findNextAvailableSlot: search } = await import("../js/availability.js");
+  const nowMs = Date.parse("2026-12-19T11:00:00-03:00");
+  const days = getUpcomingDays(5, new Date(nowMs));
+
+  const result = await search({
+    days,
+    slots: ["16:00"],
+    durationMin: 60,
+    nowMs,
+    getBusyIntervals: async () => { throw new Error("falha simulada"); }
+  });
+
+  assert.equal(result.status, "unavailable");
+  assert.equal(result.slot, null);
 });
