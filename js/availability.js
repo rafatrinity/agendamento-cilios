@@ -22,7 +22,8 @@ export async function findNextAvailableSlot({
     return { status: "empty", slot: null };
   }
 
-  const candidates = Array.isArray(days) ? days.slice(0, maxDays) : [];
+  const limit = Number.isFinite(maxDays) && maxDays > 0 ? Math.floor(maxDays) : 0;
+  const candidates = Array.isArray(days) ? days.slice(0, limit) : [];
   for (const day of candidates) {
     if (!isCurrent()) return { status: "cancelled", slot: null };
     if (!day?.iso) continue;
