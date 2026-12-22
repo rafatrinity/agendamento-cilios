@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 
 import {
   fetchProBusyIntervals,
+  fetchCatalog,
   hasBusyOverlap,
   syncToGoogleCalendarAPI,
   createPixOrder,
@@ -15,9 +16,231 @@ import {
 } from "../js/api.js";
 import { state } from "../js/state.js";
 import { maskPhone } from "../js/ui.js";
-import { CONFIG, BASE_SLOTS, getUpcomingDays, getSlotUnavailableReason, getEffectiveDurationMin, PROCEDURES } from "../js/data.js";
+import { CONFIG, BASE_SLOTS, getUpcomingDays, getSlotUnavailableReason, getEffectiveDurationMin, PROCEDURES, applyRemoteCatalog } from "../js/data.js";
 
 const originalFetch = globalThis.fetch;
+
+test("fetchCatalog deduplica concorrência e reutiliza somente o sucesso", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  CONFIG.FREEBUSY_API_URL = "https://catalog.example.test";
+  let requests = 0;
+  let resolveResponse;
+  globalThis.fetch = async (url) => {
+    requests += 1;
+    assert.equal(url, "https://catalog.example.test/catalog");
+    return new Promise((resolve) => { resolveResponse = resolve; });
+  };
+  try {
+    const first = fetchCatalog({ force: true });
+    const second = fetchCatalog();
+    assert.equal(requests, 0); // execução agendada em microtask, ainda deduplicada
+    await Promise.resolve();
+    assert.equal(requests, 1);
+    resolveResponse({ ok: true, async json() { return { procedures: [{ id: "volume-brasileiro" }] }; } });
+    const [a, b] = await Promise.all([first, second]);
+    assert.deepEqual(a, [{ id: "volume-brasileiro" }]);
+    assert.deepEqual(b, a);
+    assert.deepEqual(await fetchCatalog(), a);
+    assert.equal(requests, 1);
+  } finally {
+    CONFIG.FREEBUSY_API_URL = "";
+    await fetchCatalog({ force: true });
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+  }
+});
+
+test("fetchCatalog mantém falha no cooldown e permite retry após expirar e via force", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const originalNow = Date.now;
+  let now = 1_000;
+  Date.now = () => now;
+  CONFIG.FREEBUSY_API_URL = "https://catalog.example.test";
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests += 1;
+    if (requests === 1) throw new Error("rede fora");
+    return { ok: true, async json() { return { procedures: [{ id: "volume-brasileiro", price: 121 }] }; } };
+  };
+  try {
+    assert.equal(await fetchCatalog({ force: true }), null);
+    assert.equal(await fetchCatalog(), null);
+    assert.equal(requests, 1, "falha não pode disparar retry imediato no boot");
+    now += 30_001;
+    const retryCallerA = fetchCatalog();
+    const retryCallerB = fetchCatalog();
+    const [recovered, recoveredBySecondCaller] = await Promise.all([retryCallerA, retryCallerB]);
+    assert.equal(recovered[0].price, 121);
+    assert.deepEqual(recoveredBySecondCaller, recovered);
+    assert.equal(requests, 2, "callers após o cooldown devem compartilhar a nova tentativa");
+
+    globalThis.fetch = async () => {
+      requests += 1;
+      return { ok: true, async json() { return { procedures: [{ id: "volume-brasileiro", price: 122 }] }; } };
+    };
+    const forced = await fetchCatalog({ force: true });
+    assert.equal(forced[0].price, 122);
+    assert.equal(requests, 3);
+  } finally {
+    Date.now = originalNow;
+    CONFIG.FREEBUSY_API_URL = "";
+    await fetchCatalog({ force: true });
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+  }
+});
+
+test("fetchCatalog force aborta em voo e ignora resposta antiga que chega depois da nova", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  CONFIG.FREEBUSY_API_URL = "https://catalog.example.test";
+  let requests = 0;
+  let oldSignal;
+  let resolveOldResponse;
+  globalThis.fetch = async (_url, { signal } = {}) => {
+    requests += 1;
+    if (requests === 1) {
+      oldSignal = signal;
+      // Simula transporte/mock que entrega resposta apesar do abort.
+      // A camada fetchCatalog ainda precisa descartar esse resultado obsoleto.
+      return new Promise((resolve) => { resolveOldResponse = resolve; });
+    }
+    return { ok: true, async json() { return { procedures: [{ id: "nova-geracao" }] }; } };
+  };
+  try {
+    const oldRequest = fetchCatalog({ force: true });
+    await Promise.resolve();
+    const newRequest = fetchCatalog({ force: true });
+    assert.equal(oldSignal.aborted, true);
+    const newResult = await newRequest;
+    assert.deepEqual(newResult, [{ id: "nova-geracao" }]);
+
+    resolveOldResponse({ ok: true, async json() { return { procedures: [{ id: "resposta-obsoleta" }] }; } });
+    const oldResult = await oldRequest;
+    assert.equal(oldResult, null);
+    assert.deepEqual(await fetchCatalog(), newResult);
+    assert.equal(requests, 2);
+  } finally {
+    CONFIG.FREEBUSY_API_URL = "";
+    await fetchCatalog({ force: true });
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+  }
+});
+
+test("fetchCatalog aplica cooldown para HTTP não-ok e payload inválido", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  CONFIG.FREEBUSY_API_URL = "https://catalog.example.test";
+  const scenarios = [
+    { label: "HTTP 503", response: { ok: false, status: 503, async json() { return {}; } } },
+    { label: "payload inválido", response: { ok: true, status: 200, async json() { return { procedures: "inválido" }; } } },
+    { label: "JSON inválido", response: { ok: true, status: 200, async json() { throw new Error("JSON inválido"); } } },
+  ];
+  try {
+    for (const scenario of scenarios) {
+      let requests = 0;
+      globalThis.fetch = async () => {
+        requests += 1;
+        return scenario.response;
+      };
+      assert.equal(await fetchCatalog({ force: true }), null, scenario.label);
+      assert.equal(await fetchCatalog(), null, `${scenario.label}: cooldown deve reutilizar falha`);
+      assert.equal(requests, 1, `${scenario.label}: não deve haver retry imediato`);
+    }
+  } finally {
+    CONFIG.FREEBUSY_API_URL = "";
+    await fetchCatalog({ force: true });
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+  }
+});
+
+test("fetchCatalog trata timeout de 4000 ms como falha recuperável", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  let timeoutMs = null;
+  let requests = 0;
+  CONFIG.FREEBUSY_API_URL = "https://catalog.example.test";
+  globalThis.setTimeout = (callback, ms) => {
+    timeoutMs = ms;
+    queueMicrotask(callback);
+    return 99;
+  };
+  globalThis.clearTimeout = () => {};
+  globalThis.fetch = async (_url, { signal } = {}) => {
+    requests += 1;
+    return new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("timeout")), { once: true });
+    });
+  };
+  try {
+    assert.equal(await fetchCatalog({ force: true }), null);
+    assert.equal(timeoutMs, 4000);
+    assert.equal(requests, 1);
+    assert.equal(await fetchCatalog(), null, "timeout deve permanecer memoizado durante o cooldown");
+    assert.equal(requests, 1);
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.clearTimeout = originalClearTimeout;
+    CONFIG.FREEBUSY_API_URL = "";
+    await fetchCatalog({ force: true });
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+  }
+});
+
+test("applyRemoteCatalog é idempotente para a mesma referência e mantém ambos os fluxos atualizáveis", () => {
+  const proc = PROCEDURES.find((item) => item.id === "volume-brasileiro");
+  const original = { price: proc.price, originalPrice: proc.originalPrice, available: proc.available, blockedUntil: proc.blockedUntil };
+  const sameRef = [{ id: "volume-brasileiro", price: 123, available: true }];
+  const nowMs = 1_900_000_000_000;
+  let homeUpdates = 0;
+  let mainUpdates = 0;
+  assert.equal(applyRemoteCatalog(sameRef, nowMs), true);
+  if (applyRemoteCatalog(sameRef, nowMs)) homeUpdates += 1;
+  // Segunda chamada deve retornar true para não impedir a atualização da UI.
+  if (applyRemoteCatalog(sameRef, nowMs)) mainUpdates += 1;
+  assert.equal(homeUpdates, 1);
+  assert.equal(mainUpdates, 1);
+  Object.assign(proc, original);
+});
+
+test("boot integrado: home-v1 e main compartilham um único GET /catalog", async () => {
+  const [homeSource, mainSource] = await Promise.all([
+    readFile(new URL("../js/home-v1.js", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+  ]);
+  assert.match(homeSource, /fetchCatalog\(/);
+  assert.match(mainSource, /fetchCatalog\(/);
+
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const proc = PROCEDURES.find((item) => item.id === "volume-brasileiro");
+  const originalProc = { price: proc.price, originalPrice: proc.originalPrice, available: proc.available, blockedUntil: proc.blockedUntil };
+  CONFIG.FREEBUSY_API_URL = "https://catalog.example.test";
+  let requests = 0;
+  let resolveResponse;
+  globalThis.fetch = async (url) => {
+    assert.equal(url, "https://catalog.example.test/catalog");
+    requests += 1;
+    return new Promise((resolve) => { resolveResponse = resolve; });
+  };
+  try {
+    // Simula os dois consumidores executando seu fetch no mesmo ciclo de boot.
+    const homeConsumer = fetchCatalog().then((remote) => {
+      if (applyRemoteCatalog(remote)) return "home-updated";
+      return "home-static";
+    });
+    const mainConsumer = fetchCatalog().then((remote) => {
+      if (applyRemoteCatalog(remote)) return "main-updated";
+      return "main-static";
+    });
+    await Promise.resolve();
+    assert.equal(requests, 1);
+    resolveResponse({ ok: true, async json() { return { procedures: [{ id: "volume-brasileiro", price: 124 }] }; } });
+    assert.deepEqual(await Promise.all([homeConsumer, mainConsumer]), ["home-updated", "main-updated"]);
+    assert.equal(requests, 1);
+  } finally {
+    Object.assign(proc, originalProc);
+    CONFIG.FREEBUSY_API_URL = "";
+    await fetchCatalog({ force: true });
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+  }
+});
 
 function resetState() {
   state.proBusyCache = {};
@@ -545,8 +768,6 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
 });
 
 // --- Catálogo dinâmico (issue #67) ---
-import { applyRemoteCatalog } from "../js/data.js";
-import { fetchCatalog } from "../js/api.js";
 
 test("frontend aplica catálogo remoto sobre o estático e ignora inválidos", () => {
   const brasileiro = PROCEDURES.find((p) => p.id === "volume-brasileiro");
@@ -574,12 +795,28 @@ test("frontend aplica catálogo remoto sobre o estático e ignora inválidos", (
   }
 });
 
-test("frontend fetchCatalog retorna null em falha e mantém o estático", async () => {
+test("frontend fetchCatalog preserva fallback após falha e permite retry explícito", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  CONFIG.FREEBUSY_API_URL = "https://catalog.example.test";
   globalThis.fetch = async () => { throw new Error("rede fora"); };
-  assert.equal(await fetchCatalog(), null);
-  globalThis.fetch = async () => ({ ok: true, status: 200, async json() { return { procedures: [{ id: "volume-brasileiro", price: 120 }] }; } });
-  const remote = await fetchCatalog();
-  assert.equal(remote[0].price, 120);
+  try {
+    assert.equal(await fetchCatalog({ force: true }), null);
+
+    // A falha é memoizada durante o carregamento; não dispara outra chamada
+    // implicitamente, mas uma tentativa explícita pode recuperar o catálogo.
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      async json() { return { procedures: [{ id: "volume-brasileiro", price: 120 }] }; }
+    });
+    assert.equal(await fetchCatalog(), null);
+    const remote = await fetchCatalog({ force: true });
+    assert.equal(remote[0].price, 120);
+  } finally {
+    CONFIG.FREEBUSY_API_URL = "";
+    await fetchCatalog({ force: true });
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+  }
 });
 
 // --- Pix Mercado Pago (issue #90) ---
