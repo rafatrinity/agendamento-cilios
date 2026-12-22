@@ -222,28 +222,64 @@ export async function fetchGooglePayOrderStatus(orderId) {
 // Catálogo dinâmico (#67): preço/promoção/disponibilidade vêm do backend
 // (Firestore). Falha de rede ou payload inválido retorna null e a página
 // segue com o catálogo estático embutido, sem quebrar o agendamento.
-// A promise compartilhada deduplica chamadas concorrentes de home-v1 e main
-// durante todo o ciclo de vida desta página, inclusive quando a API falha.
+// Compartilha chamadas concorrentes, mantém apenas respostas válidas em cache
+// e segura falhas por um cooldown curto para evitar retry em cascata no boot.
+const CATALOG_TIMEOUT_MS = 4000;
+const CATALOG_FAILURE_COOLDOWN_MS = 30_000;
 let catalogRequestPromise = null;
+let catalogRequestController = null;
+let catalogCache = null;
+let catalogFailedAt = null;
 
 export function fetchCatalog({ force = false } = {}) {
-  if (force || !catalogRequestPromise) {
-    catalogRequestPromise = (async () => {
+  const now = Date.now();
+  if (!force && catalogCache) return Promise.resolve(catalogCache);
+  if (!force && catalogRequestPromise) {
+    if (catalogFailedAt === null || now - catalogFailedAt < CATALOG_FAILURE_COOLDOWN_MS) {
+      return catalogRequestPromise;
+    }
+  }
+
+  if (force && catalogRequestController) {
+    catalogRequestController.abort();
+  }
+
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const requestController = controller;
+  let requestPromise;
+  const execute = async () => {
+    let timeoutId = null;
+    try {
       if (!CONFIG.FREEBUSY_API_URL) return null;
       const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
-      try {
-        const signal = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
-          ? AbortSignal.timeout(4000)
-          : undefined;
-        const res = await fetch(`${base}/catalog`, { signal });
-        if (!res.ok) return null;
-        const data = await res.json().catch(() => null);
-        if (!data || !Array.isArray(data.procedures)) return null;
-        return data.procedures;
-      } catch {
-        return null;
+      const signal = controller?.signal;
+      if (controller) {
+        timeoutId = setTimeout(() => controller.abort(), CATALOG_TIMEOUT_MS);
       }
-    })();
-  }
-  return catalogRequestPromise;
+      const res = await fetch(`${base}/catalog`, { signal });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!data || !Array.isArray(data.procedures)) return null;
+      if (catalogRequestPromise === requestPromise) {
+        catalogCache = data.procedures;
+        catalogFailedAt = null;
+      }
+      return data.procedures;
+    } catch {
+      return null;
+    } finally {
+      if (timeoutId !== null) clearTimeout(timeoutId);
+      // Uma requisição antiga abortada nunca pode limpar/alterar o estado novo.
+      if (catalogRequestPromise === requestPromise) {
+        catalogRequestController = null;
+        if (!catalogCache) catalogFailedAt = Date.now();
+        catalogRequestPromise = null;
+      }
+    }
+  };
+
+  requestPromise = Promise.resolve().then(execute);
+  catalogRequestController = requestController;
+  catalogRequestPromise = requestPromise;
+  return requestPromise;
 }
