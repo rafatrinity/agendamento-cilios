@@ -658,9 +658,9 @@ test("issue #179: novo template preserva procId e verifyPixBooking aceita evento
       assert.match(eventDescription, /Procedimento: Volume Brasileiro \(volume-brasileiro\)\nCliente: Maria Silva/);
 
       const paymentOptions = pixServerOptions({
-        fetchImpl,
+        fetchImpl: fetchMock,
         pixBookingVerifyFn: undefined,
-        mercadoPagoPixCreateFn: async (payload) => pixRawOrder(payload.referenceId),
+        mercadopagoPixCreateFn: async (payload) => pixRawOrder(payload.referenceId),
       });
       await withServer(paymentOptions, async (paymentUrl) => {
         // Exercita o GET real do Calendar dentro de verifyPixBooking.
