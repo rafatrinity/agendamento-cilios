@@ -415,8 +415,7 @@ img {
   line-height: 0.96;
 }
 
-.hero-copy h1 em,
-.experience-copy h2 em {
+.hero-copy h1 em {
   color: var(--accent);
   font-weight: 500;
 }
@@ -1825,14 +1824,6 @@ img {
     right: -10px;
     left: -10px;
   }
-
-  .footer-main {
-    grid-template-columns: 1.25fr 1fr 1.1fr;
-  }
-
-  .footer-detail:last-child {
-    grid-column: 2 / 4;
-  }
 }
 
 @media (max-width: 780px) {
@@ -2012,29 +2003,6 @@ img {
 
   #bookingModal .modal-actions .btn-primary {
     min-height: 56px;
-  }
-
-  .experience-inner {
-    grid-template-columns: 1fr;
-    gap: 34px;
-  }
-
-  .experience-copy h2 {
-    max-width: 580px;
-    font-size: 3.2rem;
-  }
-
-  .footer-main {
-    grid-template-columns: 1fr 1fr;
-    gap: 28px 20px;
-  }
-
-  .footer-brand {
-    grid-column: 1 / -1;
-  }
-
-  .footer-detail:last-child {
-    grid-column: auto;
   }
 }
 
