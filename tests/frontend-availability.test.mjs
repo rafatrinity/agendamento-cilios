@@ -118,6 +118,8 @@ test("fetchCatalog force aborta a requisição em voo e somente a nova geração
 });
 
 test("applyRemoteCatalog é idempotente para a mesma referência e mantém ambos os fluxos atualizáveis", () => {
+  const proc = PROCEDURES.find((item) => item.id === "volume-brasileiro");
+  const original = { price: proc.price, originalPrice: proc.originalPrice, available: proc.available, blockedUntil: proc.blockedUntil };
   const sameRef = [{ id: "volume-brasileiro", price: 123, available: true }];
   const nowMs = 1_900_000_000_000;
   let homeUpdates = 0;
@@ -128,6 +130,7 @@ test("applyRemoteCatalog é idempotente para a mesma referência e mantém ambos
   if (applyRemoteCatalog(sameRef, nowMs)) mainUpdates += 1;
   assert.equal(homeUpdates, 1);
   assert.equal(mainUpdates, 1);
+  Object.assign(proc, original);
 });
 
 test("boot integrado: home-v1 e main compartilham um único GET /catalog", async () => {
@@ -139,6 +142,8 @@ test("boot integrado: home-v1 e main compartilham um único GET /catalog", async
   assert.match(mainSource, /fetchCatalog\(/);
 
   const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const proc = PROCEDURES.find((item) => item.id === "volume-brasileiro");
+  const originalProc = { price: proc.price, originalPrice: proc.originalPrice, available: proc.available, blockedUntil: proc.blockedUntil };
   CONFIG.FREEBUSY_API_URL = "https://catalog.example.test";
   let requests = 0;
   let resolveResponse;
@@ -163,6 +168,7 @@ test("boot integrado: home-v1 e main compartilham um único GET /catalog", async
     assert.deepEqual(await Promise.all([homeConsumer, mainConsumer]), ["home-updated", "main-updated"]);
     assert.equal(requests, 1);
   } finally {
+    Object.assign(proc, originalProc);
     CONFIG.FREEBUSY_API_URL = "";
     await fetchCatalog({ force: true });
     CONFIG.FREEBUSY_API_URL = originalUrl;
