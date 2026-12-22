@@ -381,55 +381,6 @@
   box-shadow: var(--v1-shadow-glow, 0 10px 28px rgba(217, 164, 65, .22));
 }
 
-.booking-dark-summary .booking-review-item {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 6px 0;
-  border-bottom: 1px solid rgba(250, 247, 244, .12);
-}
-
-.booking-dark-summary .booking-review-item:last-child {
-  border-bottom: 0;
-  padding-bottom: 0;
-}
-
-.booking-dark-summary .booking-review-item span {
-  color: rgba(250, 247, 244, .74);
-  font-size: .84rem;
-}
-
-.booking-dark-summary .booking-review-item strong {
-  color: var(--v1-bg, #FAF7F4);
-  font-size: .9rem;
-  font-weight: 600;
-  text-align: right;
-  word-break: break-word;
-}
-
-.booking-dark-summary .booking-review-item.is-addon strong {
-  color: #F0CFA0;
-}
-
-.booking-dark-summary .booking-review-item.is-total {
-  margin-top: 4px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(217, 164, 65, .38);
-  border-bottom: 0;
-}
-
-.booking-dark-summary .booking-review-item.is-total span {
-  color: #F0CFA0;
-  font-weight: 700;
-}
-
-.booking-dark-summary .booking-review-item.is-total strong {
-  color: #FFFFFF;
-  font-size: 1.08rem;
-  font-weight: 700;
-}
-
 /* Seleção de pagamento por radio */
 .booking-payment-methods {
   margin: 16px 0 0;
@@ -678,9 +629,6 @@
     padding-inline: 20px;
   }
 
-  .booking-dark-summary .booking-review-item {
-    gap: 12px;
-  }
 }
 
 /* Respeito a prefers-reduced-motion */
@@ -912,30 +860,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-#bookingModal .booking-dark-summary .booking-review-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 12px;
-  padding: 12px 0 0;
-  border: 0;
-  border-top: 1px solid rgba(226, 184, 107, .28);
-}
-
-#bookingModal .booking-dark-summary .booking-review-item span {
-  color: rgba(250, 247, 244, .78);
-  font-size: .82rem;
-}
-
-#bookingModal .booking-dark-summary .booking-review-item strong {
-  color: #E2B86B;
-  font-size: .9rem;
-  font-weight: 700;
-  text-align: right;
-  white-space: nowrap;
-}
-
 #bookingModal .booking-payment-methods {
   margin: 0;
   padding: 0;
@@ -1121,5 +1045,80 @@
 @media (prefers-reduced-motion: reduce) {
   #bookingModal .modal-card {
     animation: none;
+  }
+}
+
+
+/* Issue #168 — resumo compacto, calendário e total em uma única linha. */
+#bookingModal .booking-dark-summary {
+  gap: 0;
+  padding: 10px 14px;
+}
+
+#bookingModal .booking-review-main {
+  align-items: flex-start;
+  gap: 10px;
+}
+
+#bookingModal .booking-review-details {
+  gap: 3px;
+}
+
+#bookingModal .booking-review-price {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+#bookingModal .booking-review-calendar {
+  display: block;
+  width: 16px;
+  height: 16px;
+  color: rgba(250, 247, 244, .76);
+}
+
+#bookingModal .booking-review-base-price {
+  font-size: .94rem;
+  line-height: 1.2;
+}
+
+#bookingModal .booking-dark-summary .booking-review-total-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(226, 184, 107, .28);
+}
+
+#bookingModal .booking-review-addon-copy {
+  min-width: 0;
+  color: rgba(250, 247, 244, .82);
+  font-size: .82rem;
+  line-height: 1.25;
+}
+
+#bookingModal .booking-review-total {
+  flex: 0 0 auto;
+  color: #E2B86B;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 380px) {
+  #bookingModal .booking-dark-summary {
+    padding: 9px 12px;
+  }
+
+  #bookingModal .booking-review-total-row {
+    gap: 8px;
   }
 }

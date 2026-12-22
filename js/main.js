@@ -149,7 +149,7 @@ function discountPercent(proc) {
 function priceHtml(proc) {
   const pct = discountPercent(proc);
   if (!pct) return `<strong class="catalog-v1-price">${formatBRL(proc.price)}</strong>`;
-  return `<span class="catalog-v1-price-group"><s class="catalog-v1-price-original" aria-label="Preço original ${formatBRL(proc.originalPrice)}">${formatBRL(proc.originalPrice)}</s> <strong class="catalog-v1-price">${formatBRL(proc.price)}</strong> <span class="catalog-v1-discount">-${pct}%</span></span>`;
+  return `<span class="catalog-v1-price-group"><strong class="catalog-v1-price">${formatBRL(proc.price)}</strong> <s class="catalog-v1-price-original" aria-label="Preço original ${formatBRL(proc.originalPrice)}">${formatBRL(proc.originalPrice)}</s> <span class="catalog-v1-discount">-${pct}%</span></span>`;
 }
 
 function sortByOrder(list) {
@@ -191,8 +191,8 @@ function catalogMediaHtml(proc) {
   return `
     <div class="catalog-v1-media">
       <picture>
-        <source type="image/webp" srcset="${baseSrc}-400.webp 400w, ${baseSrc}-800.webp 800w, ${baseSrc}-1152.webp 1152w" sizes="(max-width: 520px) 84px, 104px" />
-        <img src="${escapeHtml(proc.image)}" width="1152" height="864" alt="${escapeHtml(proc.name)}" loading="lazy" />
+        <source type="image/webp" srcset="${baseSrc}-400.webp 400w, ${baseSrc}-800.webp 800w, ${baseSrc}-1152.webp 1152w" sizes="(max-width: 520px) 84px, 96px" />
+        <img src="${escapeHtml(proc.image)}" width="864" height="1152" alt="${escapeHtml(proc.name)}" loading="lazy" />
       </picture>
     </div>
   `;
@@ -267,14 +267,15 @@ function renderCatalog({ focusProcId = null } = {}) {
     const isRecommended = isAvailable && recommendedProcedureId === proc.id;
 
     return `
-      <article class="catalog-v1-card ${isSelected ? "is-selected" : ""} ${isAvailable ? "" : "is-unavailable"}" data-proc-card="${escapeHtml(proc.id)}" data-available="${String(isAvailable)}" tabindex="0" role="${isAvailable ? "button" : "group"}" ${isAvailable ? `aria-pressed="${String(isSelected)}"` : ""} aria-label="${escapeHtml(proc.name)}${isAvailable ? (isSelected ? ", selecionado" : ", selecionar procedimento") : ", indisponível no momento"}">
+      <article class="catalog-v1-card ${isSelected ? "is-selected" : ""} ${isAvailable ? "" : "is-unavailable"}" data-proc-card="${escapeHtml(proc.id)}" data-available="${String(isAvailable)}" tabindex="0" role="button" ${isAvailable ? `aria-pressed="${String(isSelected)}"` : ""} aria-label="${escapeHtml(proc.name)}${isAvailable ? (isSelected ? ", selecionado" : ", ver detalhes do procedimento") : ", indisponível; abrir lista de espera"}">
         ${catalogMediaHtml(proc)}
         <div class="catalog-v1-content">
           <div class="catalog-v1-badges">
             ${isAvailable
               ? `<span class="catalog-v1-badge">${escapeHtml(proc.badge)}</span>`
-              : `<span class="catalog-v1-badge catalog-v1-badge--unavailable">Indisponível no momento</span>`}
+              : `<span class="catalog-v1-badge catalog-v1-badge--unavailable">Indisponível</span>`}
             ${isRecommended ? `<span class="catalog-v1-badge catalog-v1-badge--recommended">✦ Ideal para você</span>` : ""}
+            <span class="catalog-v1-duration"><span aria-hidden="true">◷</span> ${escapeHtml(proc.durationLabel)}</span>
           </div>
           <div class="catalog-v1-copy">
             <h3 class="catalog-v1-title">${escapeHtml(proc.name)}</h3>
@@ -282,13 +283,8 @@ function renderCatalog({ focusProcId = null } = {}) {
           </div>
           <div class="catalog-v1-meta-row">
             ${isAvailable ? priceHtml(proc) : `<strong class="catalog-v1-price">${formatBRL(proc.price)}</strong>`}
-            <span class="catalog-v1-duration">◷ ${escapeHtml(proc.durationLabel)}</span>
           </div>
-          ${isAvailable ? "" : `
-            <div class="catalog-v1-actions">
-              <button class="btn catalog-v1-waitlist-btn waitlist-trigger" type="button" data-proc-id="${escapeHtml(proc.id)}">Me avisar</button>
-            </div>
-          `}
+
         </div>
       </article>
     `;
@@ -599,12 +595,140 @@ let activeModalId = null;
 let modalReturnFocus = null;
 const MODAL_FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+const bottomSheetSwipeResetters = new WeakMap();
+
+function resetBottomSheetSwipe(modal) {
+  const sheet = modal?.querySelector(".waitlist-sheet-card, .details-v1-sheet");
+  if (sheet) bottomSheetSwipeResetters.get(sheet)?.();
+}
+
+function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
+  if (!sheet) return () => {};
+  if (sheet.dataset.swipeBound === "true") return bottomSheetSwipeResetters.get(sheet) || (() => {});
+  sheet.dataset.swipeBound = "true";
+  const scrollContainer = scrollArea || sheet;
+  const interactiveTargetSelector = "input, button, select, textarea, a[href], [contenteditable='true'], [role='button'], [role='link']";
+  let startY = null;
+  let startOnHandle = false;
+  let lastY = 0;
+  let lastMoveAt = 0;
+  let lastMoveY = 0;
+  let recentDownwardVelocity = 0;
+  let finishTimer = null;
+  let settleTimer = null;
+  let transitionEndHandler = null;
+  const prefersReducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+  const clearTimers = () => {
+    if (finishTimer !== null) window.clearTimeout(finishTimer);
+    if (settleTimer !== null) window.clearTimeout(settleTimer);
+    finishTimer = null;
+    settleTimer = null;
+  };
+  const reset = () => {
+    clearTimers();
+    if (transitionEndHandler) {
+      sheet.removeEventListener("transitionend", transitionEndHandler);
+      transitionEndHandler = null;
+    }
+    startY = null;
+    startOnHandle = false;
+    recentDownwardVelocity = 0;
+    sheet.classList.remove("is-dragging", "is-closing");
+    sheet.style.removeProperty("transition");
+    sheet.style.removeProperty("transform");
+  };
+  bottomSheetSwipeResetters.set(sheet, reset);
+  sheet.addEventListener("touchstart", (event) => {
+    if (event.touches.length !== 1 || prefersReducedMotion() || sheet.classList.contains("is-closing")) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const onHandle = Boolean(target?.closest(".details-v1-handle, .pix-sheet-handle"));
+    if (!onHandle && target?.closest(interactiveTargetSelector)) return;
+    if (!onHandle && scrollContainer.scrollTop > 0) return;
+    clearTimers();
+    startOnHandle = onHandle;
+    startY = lastY = event.touches[0].clientY;
+    lastMoveAt = performance.now();
+    lastMoveY = startY;
+    recentDownwardVelocity = 0;
+  }, { passive: true });
+  sheet.addEventListener("touchmove", (event) => {
+    if (startY === null || event.touches.length !== 1) return;
+    if (scrollContainer.scrollTop > 0 && !startOnHandle) {
+      reset();
+      return;
+    }
+    const currentY = event.touches[0].clientY;
+    const deltaY = Math.max(0, currentY - startY);
+    const now = performance.now();
+    const moveDeltaY = currentY - lastMoveY;
+    const moveDuration = Math.max(1, now - lastMoveAt);
+    recentDownwardVelocity = moveDeltaY > 0 ? moveDeltaY / moveDuration : 0;
+    lastMoveY = currentY;
+    lastMoveAt = now;
+    lastY = currentY;
+    if (!deltaY && !sheet.classList.contains("is-dragging")) return;
+    sheet.style.animation = "none";
+    sheet.classList.add("is-dragging");
+    sheet.style.transform = `translate3d(0, ${deltaY}px, 0)`;
+    if (event.cancelable) event.preventDefault();
+  }, { passive: false });
+  const finish = () => {
+    if (startY === null) return;
+    if (!sheet.classList.contains("is-dragging")) {
+      reset();
+      return;
+    }
+    const deltaY = Math.max(0, lastY - startY);
+    const velocity = performance.now() - lastMoveAt <= 100 ? recentDownwardVelocity : 0;
+    const shouldClose = deltaY > sheet.getBoundingClientRect().height * 0.22 || (deltaY > 35 && velocity > 0.55);
+    if (shouldClose) {
+      if (prefersReducedMotion()) {
+        reset();
+        onClose();
+        return;
+      }
+      sheet.classList.remove("is-dragging");
+      sheet.classList.add("is-closing");
+      sheet.style.transition = "transform 300ms cubic-bezier(.22, 1, .36, 1)";
+      sheet.style.transform = "translate3d(0, 100%, 0)";
+      let completed = false;
+      const complete = () => {
+        if (completed) return;
+        completed = true;
+        sheet.removeEventListener("transitionend", done);
+        transitionEndHandler = null;
+        reset();
+        onClose();
+      };
+      const done = (event) => {
+        if (event.target === sheet && event.propertyName === "transform") complete();
+      };
+      transitionEndHandler = done;
+      sheet.addEventListener("transitionend", done);
+      finishTimer = window.setTimeout(complete, 360);
+    } else {
+      sheet.classList.remove("is-dragging");
+      sheet.style.transition = "transform 220ms cubic-bezier(.22, 1, .36, 1)";
+      sheet.style.transform = "translate3d(0, 0, 0)";
+      settleTimer = window.setTimeout(reset, 240);
+    }
+  };
+  sheet.addEventListener("touchend", finish, { passive: true });
+  sheet.addEventListener("touchcancel", reset, { passive: true });
+  return reset;
+}
 function showModal(modalId) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
   if (!activeModalId) modalReturnFocus = document.activeElement;
-  if (activeModalId && activeModalId !== modalId) document.getElementById(activeModalId)?.classList.add("hidden");
+  if (activeModalId && activeModalId !== modalId) {
+    const previousModal = document.getElementById(activeModalId);
+    resetBottomSheetSwipe(previousModal);
+    previousModal?.classList.add("hidden");
+  }
+  resetBottomSheetSwipe(modal);
   activeModalId = modalId;
+  modal.querySelector(".waitlist-sheet-card, .details-v1-sheet")?.style.removeProperty("animation");
   modal.classList.remove("hidden");
   document.getElementById("consultFloatingWidget")?.classList.add("is-modal-open");
   const scrollContainer = modalId === "procedureDetailsModal"
@@ -617,7 +741,9 @@ function showModal(modalId) {
 
 function closeActiveModal(expectedModalId = null) {
   if (!activeModalId || (expectedModalId && activeModalId !== expectedModalId)) return;
-  document.getElementById(activeModalId)?.classList.add("hidden");
+  const modal = document.getElementById(activeModalId);
+  resetBottomSheetSwipe(modal);
+  modal?.classList.add("hidden");
   activeModalId = null;
   const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal", "pixSheetModal", "cardSheetModal", "googlePaySheetModal", "paidSuccessModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
   if (!anotherModalIsOpen) document.getElementById("consultFloatingWidget")?.classList.remove("is-modal-open");
@@ -2996,6 +3122,8 @@ function setBookingReviewStage(isReview) {
 function renderBookingReview(booking) {
   lastReviewBooking = booking;
   const basePrice = booking.proc.basePrice ?? booking.proc.price;
+  const removalPrice = Number(booking.proc.removalAddonPrice) || 0;
+  const totalPrice = booking.proc.price ?? (basePrice + removalPrice);
   const endTime = formatTimeFromMinutes(
     Number(booking.time.slice(0, 2)) * 60 + Number(booking.time.slice(3, 5)) + booking.proc.durationMin
   );
@@ -3016,21 +3144,41 @@ function renderBookingReview(booking) {
   schedule.textContent = `${booking.dayLabel} · ${booking.time}–${endTime}`;
   details.append(procedure, schedule);
 
+  const priceGroup = document.createElement("div");
+  priceGroup.className = "booking-review-price";
+  const calendar = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  calendar.setAttribute("class", "booking-review-calendar");
+  calendar.setAttribute("viewBox", "0 0 24 24");
+  calendar.setAttribute("fill", "none");
+  calendar.setAttribute("stroke", "currentColor");
+  calendar.setAttribute("stroke-width", "1.7");
+  calendar.setAttribute("stroke-linecap", "round");
+  calendar.setAttribute("stroke-linejoin", "round");
+  calendar.setAttribute("aria-hidden", "true");
+  const calendarPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  calendarPath.setAttribute("d", "M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z");
+  calendar.appendChild(calendarPath);
+
   const price = document.createElement("strong");
   price.className = "booking-review-base-price";
   price.textContent = formatBRL(basePrice);
-  mainRow.append(details, price);
+  priceGroup.append(calendar, price);
+  mainRow.append(details, priceGroup);
   summary.appendChild(mainRow);
 
-  if (booking.proc.removalAddonPrice > 0) {
-    const addonRow = document.createElement("div");
-    addonRow.className = "booking-review-item is-addon";
-    const addonLabel = document.createElement("span");
-    addonLabel.textContent = "Remoção";
-    const addonPrice = document.createElement("strong");
-    addonPrice.textContent = `+ ${formatBRL(booking.proc.removalAddonPrice)}`;
-    addonRow.append(addonLabel, addonPrice);
-    summary.appendChild(addonRow);
+  if (removalPrice > 0) {
+    const totalRow = document.createElement("div");
+    totalRow.className = "booking-review-total-row";
+
+    const addonCopy = document.createElement("span");
+    addonCopy.className = "booking-review-addon-copy";
+    addonCopy.textContent = `Remoção + ${formatBRL(removalPrice)}`;
+
+    const total = document.createElement("strong");
+    total.className = "booking-review-total";
+    total.textContent = formatBRL(totalPrice);
+    totalRow.append(addonCopy, total);
+    summary.appendChild(totalRow);
   }
 }
 function validateContactField(fieldName) {
@@ -3373,15 +3521,10 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     catalogSelectedId = proc.id;
     renderCatalog({ focusProcId: proc.id });
+    openDetailsModal(proc.id);
   };
 
   document.getElementById("procedureGrid").addEventListener("click", (event) => {
-    const waitlistButton = event.target.closest(".waitlist-trigger");
-    if (waitlistButton) {
-      openWaitlistSheet(waitlistButton.dataset.procId);
-      return;
-    }
-
     const card = event.target.closest("[data-proc-card]");
     if (card) handleCatalogCardActivate(card);
   });
@@ -3431,27 +3574,10 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("procedureDetailsModal").addEventListener("click", (event) => {
     if (event.target.id === "procedureDetailsModal") closeDetailsModal();
   });
-  const detailsCard = document.querySelector("#procedureDetailsModal .details-v1-sheet");
-  let detailsTouchStartY = null;
-  // O próprio sheet é a região rolável; usa seu scrollTop para só dispensar
-  // o modal quando o gesto começa no topo do conteúdo.
-  const detailsBody = detailsCard;
-  detailsCard?.addEventListener("touchstart", (event) => {
-    detailsTouchStartY = event.touches.length === 1 && (detailsBody?.scrollTop || 0) <= 0
-      ? event.touches[0].clientY
-      : null;
-  }, { passive: true });
-  detailsCard?.addEventListener("touchend", (event) => {
-    const endY = event.changedTouches[0]?.clientY;
-    if (detailsTouchStartY !== null
-      && (detailsBody?.scrollTop || 0) <= 0
-      && Number.isFinite(endY)
-      && endY - detailsTouchStartY > 90) {
-      closeDetailsModal();
-    }
-    detailsTouchStartY = null;
-  }, { passive: true });
-  detailsCard?.addEventListener("touchcancel", () => { detailsTouchStartY = null; }, { passive: true });
+  const detailsSheet = document.querySelector("#procedureDetailsModal .details-v1-sheet");
+  const waitlistSheet = document.querySelector("#waitlistSheetModal .waitlist-sheet-card");
+  bindBottomSheetSwipe(detailsSheet, closeDetailsModal, detailsSheet);
+  bindBottomSheetSwipe(waitlistSheet, closeWaitlistSheet, waitlistSheet?.querySelector(".waitlist-sheet-body"));
 
   document.getElementById("headerGoogleBtn").addEventListener("click", () => {
     if (state.googleUser) {
