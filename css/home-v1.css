@@ -436,10 +436,6 @@ body {
 
 
 @media (min-width: 900px) {
-  body {
-    padding-bottom: 0;
-  }
-
   .topbar-inner {
     min-height: 76px;
     padding-inline: 32px;
