@@ -272,8 +272,12 @@ export function fetchCatalog({ force = false } = {}) {
       // Uma requisição antiga abortada nunca pode limpar/alterar o estado novo.
       if (catalogRequestPromise === requestPromise) {
         catalogRequestController = null;
-        if (!catalogCache) catalogFailedAt = Date.now();
-        catalogRequestPromise = null;
+        if (!catalogCache) {
+          catalogFailedAt = Date.now();
+          // Mantém a promise resolvida com null até o cooldown expirar.
+        } else {
+          catalogRequestPromise = null;
+        }
       }
     }
   };
