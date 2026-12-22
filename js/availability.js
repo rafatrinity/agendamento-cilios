@@ -15,7 +15,8 @@ export async function findNextAvailableSlot({
   getBusyIntervals = fetchProBusyIntervals,
   nowMs = Date.now(),
   maxDays = 30,
-  localBookings = []
+  localBookings = [],
+  isCurrent = () => true
 } = {}) {
   if (!Number.isFinite(durationMin) || durationMin <= 0) {
     return { status: "empty", slot: null };
@@ -23,6 +24,7 @@ export async function findNextAvailableSlot({
 
   const candidates = Array.isArray(days) ? days.slice(0, maxDays) : [];
   for (const day of candidates) {
+    if (!isCurrent()) return { status: "cancelled", slot: null };
     if (!day?.iso) continue;
     const weekday = new Date(`${day.iso}T12:00:00Z`).getUTCDay();
     if (day.isSunday || !Number.isFinite(weekday) || weekday === 0) continue;
@@ -37,6 +39,7 @@ export async function findNextAvailableSlot({
     } catch {
       return { status: "unavailable", slot: null };
     }
+    if (!isCurrent()) return { status: "cancelled", slot: null };
     if (!Array.isArray(busyIntervals)) {
       return { status: "unavailable", slot: null };
     }
@@ -47,6 +50,7 @@ export async function findNextAvailableSlot({
         booking.dateIso === day.iso && booking.time === candidate
       )
     );
+    if (!isCurrent()) return { status: "cancelled", slot: null };
     if (time) {
       return { status: "found", slot: { dateIso: day.iso, time, day } };
     }
