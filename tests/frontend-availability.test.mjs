@@ -599,7 +599,6 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
 
 // --- Catálogo dinâmico (issue #67) ---
 import { applyRemoteCatalog } from "../js/data.js";
-import { fetchCatalog } from "../js/api.js";
 
 test("frontend aplica catálogo remoto sobre o estático e ignora inválidos", () => {
   const brasileiro = PROCEDURES.find((p) => p.id === "volume-brasileiro");
@@ -627,12 +626,28 @@ test("frontend aplica catálogo remoto sobre o estático e ignora inválidos", (
   }
 });
 
-test("frontend fetchCatalog retorna null em falha e mantém o estático", async () => {
+test("frontend fetchCatalog preserva fallback após falha e permite retry explícito", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  CONFIG.FREEBUSY_API_URL = "https://catalog.example.test";
   globalThis.fetch = async () => { throw new Error("rede fora"); };
-  assert.equal(await fetchCatalog(), null);
-  globalThis.fetch = async () => ({ ok: true, status: 200, async json() { return { procedures: [{ id: "volume-brasileiro", price: 120 }] }; } });
-  const remote = await fetchCatalog();
-  assert.equal(remote[0].price, 120);
+  try {
+    assert.equal(await fetchCatalog({ force: true }), null);
+
+    // A falha é memoizada durante o carregamento; não dispara outra chamada
+    // implicitamente, mas uma tentativa explícita pode recuperar o catálogo.
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      async json() { return { procedures: [{ id: "volume-brasileiro", price: 120 }] }; }
+    });
+    assert.equal(await fetchCatalog(), null);
+    const remote = await fetchCatalog({ force: true });
+    assert.equal(remote[0].price, 120);
+  } finally {
+    CONFIG.FREEBUSY_API_URL = "";
+    await fetchCatalog({ force: true });
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+  }
 });
 
 // --- Pix Mercado Pago (issue #90) ---
