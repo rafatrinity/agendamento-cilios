@@ -259,7 +259,8 @@ test("layout responsivo preserva grade desktop, coluna mobile e alvos de toque",
     readFile(new URL("../styles.css", import.meta.url), "utf8"),
   ]);
 
-  assert.match(indexSource, /href="#estudio">Localização<\/a>/);
+  assert.match(indexSource, /href="#catalogo">Procedimentos<\/a>/);
+  assert.doesNotMatch(indexSource, /href="#estudio"|href="#avaliacoes"/);
   assert.match(styleSource, /--anchor-offset:\s*132px/);
   assert.match(styleSource, /scroll-padding-top:\s*var\(--anchor-offset\)/);
   assert.match(styleSource, /\.hero-visual\s*\{[^}]*padding:\s*0 0 116px 22px/s);

@@ -8,7 +8,7 @@
 }
 
 body:has(.catalog-bottom-bar.hidden) .catalog-v1 {
-  padding-bottom: 56px;
+  padding-bottom: calc(var(--v1-mobile-bar-h) + env(safe-area-inset-bottom, 0px));
 }
 
 .catalog-v1-toolbar {
@@ -544,3 +544,10 @@ body:has(#waitlistSheetModal:not(.hidden)) .home-mobile-bar {
   from { transform: translate3d(0, 100%, 0); }
   to { transform: translate3d(0, 0, 0); }
 }
+
+@media (min-width: 900px) {
+  body:has(.catalog-bottom-bar.hidden) .catalog-v1 {
+    padding-bottom: 0;
+  }
+}
+

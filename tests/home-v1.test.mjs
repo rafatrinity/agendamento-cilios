@@ -237,3 +237,30 @@ test('janela de 45 min respeita menor duração disponível e Remoção de 30', 
   });
   assert.equal(result.slot.time, '16:00');
 });
+
+
+test("issue #185: home termina no catálogo e mantém apenas a consultoria independente", async () => {
+  const [index, homolog, homeCss, catalogCss, mainJs] = await Promise.all([
+    readFile(new URL("../index.html", import.meta.url), "utf8"),
+    readFile(new URL("../homologacao.html", import.meta.url), "utf8"),
+    readFile(new URL("../css/home-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../css/catalog-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+  ]);
+
+  for (const html of [index, homolog]) {
+    assert.match(html, /id="procedureGrid" class="catalog-v1-grid"/);
+    assert.doesNotMatch(html, /A experiência Atelier|experience-section|experience-v1|id="avaliacoes"|id="estudio"/i);
+    assert.doesNotMatch(html, /href="#avaliacoes"|href="#estudio"/);
+    assert.doesNotMatch(html, /<footer\b/i);
+    assert.match(html, /id="consultFloatingBtn"/);
+    assert.match(html, /id="consultPanel"/);
+  }
+
+  assert.doesNotMatch(homeCss, /experience-section|experience-v1/);
+  assert.match(catalogCss, /\.catalog-v1\s*\{[^}]*padding-bottom:\s*calc\(112px \+ env\(safe-area-inset-bottom\)\)/s);
+  assert.match(catalogCss, /body:has\(\.catalog-bottom-bar\.hidden\) \.catalog-v1\s*\{[^}]*padding-bottom:\s*calc\(var\(--v1-mobile-bar-h\) \+ env\(safe-area-inset-bottom, 0px\)\)/s);
+  assert.doesNotMatch(homeCss, /^body\s*\{[^}]*padding-bottom:/m);
+  assert.match(mainJs, /consultFloatingBtn/);
+  assert.match(mainJs, /consultPanel/);
+});
