@@ -786,6 +786,7 @@
 }
 
 #bookingModal .booking-step-progress {
+  position: relative;
   display: block;
   margin: 0;
   padding: 0;
@@ -796,11 +797,7 @@
 }
 
 #bookingModal .booking-step-progress li.is-active {
-  position: relative;
-  display: grid;
-  grid-template-rows: auto 4px;
-  gap: 8px;
-  justify-items: stretch;
+  display: block;
   color: #7D5D33;
   font-size: .68rem;
   font-weight: 700;
@@ -808,21 +805,20 @@
   text-align: left;
 }
 
-#bookingModal .booking-step-progress li.is-active::before,
-#bookingModal .booking-step-progress li.is-active::after {
-  content: "";
-  grid-row: 2;
-  grid-column: 1;
-  width: 100%;
+#bookingModal .booking-step-progress-bar {
+  position: relative;
   height: 4px;
+  margin-top: 8px;
   border-radius: 999px;
-}
-
-#bookingModal .booking-step-progress li.is-active::before {
   background: rgba(35, 31, 30, .12);
+  overflow: hidden;
 }
 
-#bookingModal .booking-step-progress li.is-active::after {
+#bookingModal .booking-step-progress-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   background: #A66353;
   transform: scaleX(var(--booking-progress, 0));
   transform-origin: left center;
@@ -1141,7 +1137,7 @@
 
 
 @media (prefers-reduced-motion: reduce) {
-  #bookingModal .booking-step-progress li.is-active::after {
+  #bookingModal .booking-step-progress-bar::after {
     transition: none;
   }
 }
