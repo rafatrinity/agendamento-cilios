@@ -23,13 +23,10 @@
 body {
   background: var(--v1-bg);
   color: var(--v1-ink);
-  padding-bottom: calc(var(--v1-mobile-bar-h) + env(safe-area-inset-bottom, 0px));
 }
 
 .topbar :is(a, button):focus-visible,
 .hero-v1 :is(a, button):focus-visible,
-.experience-v1 :is(a, button):focus-visible,
-.footer-v1 :is(a, button):focus-visible,
 .home-mobile-bar :is(a, button):focus-visible {
   outline: 2.5px solid var(--v1-terracotta-dark);
   outline-offset: 3px;
