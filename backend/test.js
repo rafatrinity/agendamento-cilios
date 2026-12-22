@@ -655,7 +655,7 @@ test("issue #179: novo template preserva procId e verifyPixBooking aceita evento
     await withServer({ fetchImpl: fetchMock }, async (baseUrl) => {
       const booked = await postBooking(baseUrl, validBookingPayload());
       assert.equal(booked.status, 201);
-      assert.match(eventDescription, /Procedimento: Volume Brasileiro \\(volume-brasileiro\\)\\nCliente: Maria Silva/);
+      assert.match(eventDescription, /Procedimento: Volume Brasileiro \(volume-brasileiro\)\nCliente: Maria Silva/);
 
       const paymentOptions = pixServerOptions({
         fetchImpl,
