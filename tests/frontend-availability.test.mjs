@@ -120,6 +120,40 @@ test("fetchCatalog force aborta a requisição em voo e somente a nova geração
   }
 });
 
+test("fetchCatalog trata timeout de 4000 ms como falha recuperável", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  let timeoutMs = null;
+  let requests = 0;
+  CONFIG.FREEBUSY_API_URL = "https://catalog.example.test";
+  globalThis.setTimeout = (callback, ms) => {
+    timeoutMs = ms;
+    queueMicrotask(callback);
+    return 99;
+  };
+  globalThis.clearTimeout = () => {};
+  globalThis.fetch = async (_url, { signal } = {}) => {
+    requests += 1;
+    return new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("timeout")), { once: true });
+    });
+  };
+  try {
+    assert.equal(await fetchCatalog({ force: true }), null);
+    assert.equal(timeoutMs, 4000);
+    assert.equal(requests, 1);
+    assert.equal(await fetchCatalog(), null, "timeout deve permanecer memoizado durante o cooldown");
+    assert.equal(requests, 1);
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.clearTimeout = originalClearTimeout;
+    CONFIG.FREEBUSY_API_URL = "";
+    await fetchCatalog({ force: true });
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+  }
+});
+
 test("applyRemoteCatalog é idempotente para a mesma referência e mantém ambos os fluxos atualizáveis", () => {
   const proc = PROCEDURES.find((item) => item.id === "volume-brasileiro");
   const original = { price: proc.price, originalPrice: proc.originalPrice, available: proc.available, blockedUntil: proc.blockedUntil };
