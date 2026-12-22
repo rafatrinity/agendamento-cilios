@@ -4662,7 +4662,7 @@ test("issue #146 (d): flag on pendente após 30min envia uma única vez (idempot
   }
 });
 
-test("issue #146 (e): description nova sem slug/sem frase final/com link HTML, e link muda ao pagar", async () => {
+test("issue #146 (e): description nova com procId/sem frase final/com link HTML, e link muda ao pagar", async () => {
   const savedFlag = process.env.WHATSAPP_NEW_TEMPLATES_ENABLED;
   process.env.WHATSAPP_NEW_TEMPLATES_ENABLED = "true";
   try {
@@ -4688,8 +4688,8 @@ test("issue #146 (e): description nova sem slug/sem frase final/com link HTML, e
           intakeRemoval: "yes",
         }));
         assert.equal(res.status, 201);
-        assert.match(createdDesc, /Procedimento: Volume Brasileiro \+ Remoção$/m);
-        assert.doesNotMatch(createdDesc, /\(volume-brasileiro\)/);
+        assert.match(createdDesc, /Procedimento: Volume Brasileiro \+ Remoção \(volume-brasileiro\)$/m);
+        assert.match(createdDesc, /Cliente: Maria Silva/);
         assert.doesNotMatch(createdDesc, /Uso: preparo do atendimento/);
         assert.match(createdDesc, /<a href="https:\/\/wa\.me\/5521999998888\?text=.*?">Chamar cliente no WhatsApp<\/a>/);
       });
