@@ -255,8 +255,10 @@ export function fetchCatalog({ force = false } = {}) {
   let requestPromise;
   const execute = async () => {
     let timeoutId = null;
+    let hasConfiguredEndpoint = false;
     try {
       if (!CONFIG.FREEBUSY_API_URL) return null;
+      hasConfiguredEndpoint = true;
       const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
       const signal = controller?.signal;
       if (controller) {
@@ -280,7 +282,12 @@ export function fetchCatalog({ force = false } = {}) {
       // Uma requisição antiga abortada nunca pode limpar/alterar o estado novo.
       if (catalogRequestPromise === requestPromise) {
         catalogRequestController = null;
-        if (!catalogCache) {
+        if (!hasConfiguredEndpoint) {
+          // Sem endpoint não há falha transitória: limpa o estado por completo.
+          catalogCache = null;
+          catalogFailedAt = null;
+          catalogRequestPromise = null;
+        } else if (!catalogCache) {
           catalogFailedAt = Date.now();
           // Mantém a promise resolvida com null até o cooldown expirar.
         } else {
