@@ -1534,3 +1534,9 @@ test("issue #196: callback explícito da desconexão tem precedência sobre o re
     globalThis.clearTimeout = originalClearTimeout;
   }
 });
+
+test("issue #201: links de navegação mantêm alvo de toque mínimo de 44px", async () => {
+  const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.nav-links a\s*\{[^}]*min-height:\s*44px/s);
+});
+
