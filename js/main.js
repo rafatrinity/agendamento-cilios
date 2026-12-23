@@ -6,7 +6,7 @@ import { createPixPaymentModule } from "./payments/pix.js";
 import { createCardPaymentModule } from "./payments/card.js";
 import { createGooglePayPaymentModule } from "./payments/google-pay.js";
 import { createPaymentCommon } from "./payments/common.js";
-import { findNextAvailableSlot as searchAvailableSlot } from "./availability.js";
+import { findNextAvailableSlot as searchAvailableSlot, shouldRefreshBookingModalOnVisibility } from "./availability.js";
 import { showToast, maskPhone } from "./ui.js";
 import { fetchProBusyIntervals, getCachedProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, createCardOrder, fetchCardOrderStatus, createGooglePayOrder, fetchGooglePayOrderStatus, fetchCatalog } from "./api.js";
 import { updateGoogleUI, connectGoogleAccount, disconnectGoogleAccount } from "./auth.js";
@@ -602,11 +602,6 @@ function chooseRecommendation(procId) {
 
 let activeModalId = null;
 
-export function refreshBookingModalOnVisibility({ visibilityState, modalId, renderSlots }) {
-  if (visibilityState !== "visible" || modalId !== "bookingModal") return false;
-  void renderSlots();
-  return true;
-}
 
 // Inicializar os helpers antes de configurar a UI de status, que captura
 // buildAmandaWhatsAppUrl e goHomeFromSheet imediatamente.
@@ -1812,11 +1807,10 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("dateStrip")?.addEventListener("scroll", updateCalendarNav, { passive: true });
 
   document.addEventListener("visibilitychange", () => {
-    refreshBookingModalOnVisibility({
+    if (shouldRefreshBookingModalOnVisibility({
       visibilityState: document.visibilityState,
-      modalId: activeModalId,
-      renderSlots
-    });
+      modalId: activeModalId
+    })) void renderSlots();
   });
   document.getElementById("nextAvailableBtn")?.addEventListener("click", handleFindNextAvailableSlot);
   document.getElementById("scheduleContinueBtn")?.addEventListener("click", () => {
