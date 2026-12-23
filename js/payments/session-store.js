@@ -11,13 +11,23 @@ export function saveSession(key, data) {
   }
 }
 
-export function loadSession(key) {
+export function loadSession(key, { onInvalid } = {}) {
+  let raw;
   try {
     const storage = globalThis.sessionStorage;
     if (!storage) return null;
-    const raw = storage.getItem(key);
-    return raw ? JSON.parse(raw) : null;
+    raw = storage.getItem(key);
   } catch {
+    return null;
+  }
+
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    // Invalid persisted data can be discarded without treating storage access
+    // failures as corruption.
+    try { onInvalid?.(); } catch { /* best-effort cleanup */ }
     return null;
   }
 }
