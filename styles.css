@@ -1389,7 +1389,7 @@ img {
   position: fixed;
   right: max(22px, env(safe-area-inset-right));
   bottom: max(22px, env(safe-area-inset-bottom));
-  z-index: 55;
+  z-index: 50;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -1399,6 +1399,10 @@ img {
 
 .consult-floating-widget > * {
   pointer-events: auto;
+}
+
+.consult-floating-widget[hidden] {
+  display: none !important;
 }
 
 .consult-floating-btn {
@@ -1597,7 +1601,7 @@ img {
   position: fixed;
   right: max(22px, env(safe-area-inset-right));
   bottom: max(22px, env(safe-area-inset-bottom));
-  z-index: 70;
+  z-index: 50;
   flex-direction: column;
   align-items: flex-end;
 }
