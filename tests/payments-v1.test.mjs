@@ -8,6 +8,7 @@ const statusUi = await readFile(new URL("../js/payments/status-ui.js", import.me
 const pix = await readFile(new URL("../js/payments/pix.js", import.meta.url), "utf8");
 const card = await readFile(new URL("../js/payments/card.js", import.meta.url), "utf8");
 const googlePay = await readFile(new URL("../js/payments/google-pay.js", import.meta.url), "utf8");
+const paymentCommon = await readFile(new URL("../js/payments/common.js", import.meta.url), "utf8");
 const css = await readFile(new URL("../css/payments-v1.css", import.meta.url), "utf8");
 const dataJs = await readFile(new URL("../js/data.js", import.meta.url), "utf8");
 
@@ -58,7 +59,7 @@ test("Cartão usa apenas o Brick oficial do Mercado Pago e cobra valor cheio 1x"
 test("Pix mantém janela de 30 min, contagem, QR, copia-e-cola e desconto de 5% só no Pix", () => {
   assert.match(dataJs, /PIX_DISCOUNT_PERCENT:\s*5/);
   assert.match(dataJs, /PIX_PAYMENT_WINDOW_MINUTES:\s*30/);
-  assert.match(pix, /function discountedAmountCents\(price\)/);
+  assert.match(paymentCommon, /function discountedAmountCents\(price\)/);
   assert.match(pix, /pix-qr-image/);
   assert.match(pix, /pix-copy-text/);
   assert.match(pix, /pix-countdown/);
@@ -103,7 +104,7 @@ test("Todos os desfechos existem com saídas claras, sem Meus agendamentos e sem
   assert.match(statusUi, /Falar com a Amanda/);
   assert.match(statusUi, /Voltar ao início/);
 
-  assert.match(pix, /function openStudioSuccessScreen\(/);
+  assert.match(paymentCommon, /function openStudioSuccessScreen\(/);
   assert.match(pix, /method: "studio"/);
   assert.match(statusUi, /Você paga no estúdio no dia do procedimento/);
   assert.match(statusUi, /Pix, cartão ou dinheiro/);
