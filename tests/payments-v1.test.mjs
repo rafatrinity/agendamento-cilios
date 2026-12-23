@@ -102,9 +102,9 @@ test("Todos os desfechos existem com saídas claras, sem Meus agendamentos e sem
 
   assert.match(js, /function openStudioSuccessScreen\(/);
   assert.match(js, /method: "studio"/);
-  assert.match(js, /Você paga no estúdio no dia do procedimento/);
-  assert.match(js, /Pix, cartão ou dinheiro/);
-  assert.match(js, /v1-paid-success-screen--studio/);
+  assert.match(statusUi, /Você paga no estúdio no dia do procedimento/);
+  assert.match(statusUi, /Pix, cartão ou dinheiro/);
+  assert.match(statusUi, /v1-paid-success-screen--studio/);
 
   const successBlock = statusUi.match(/function showPaymentSuccess[\s\S]*?\n\}/);
   assert.ok(successBlock, "showPaymentSuccess não encontrado");
