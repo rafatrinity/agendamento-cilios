@@ -30,9 +30,11 @@ async function isolateExternalServices(page, { allowProductionReads = true, onFr
       localAssetFailures.push(request.url());
     }
   });
+  const productionOrigin = new URL(productionApi).origin;
   page.on("request", request => {
-    if (!request.url().startsWith(productionApi)) return;
-    const pathname = new URL(request.url()).pathname;
+    const requestUrl = new URL(request.url());
+    if (requestUrl.origin !== productionOrigin) return;
+    const pathname = requestUrl.pathname;
     if (!allowProductionReads || request.method() !== "GET" || pathname === "/book" || pathname.includes("/orders")) {
       unsafeProductionRequests.push(request.url());
     }
