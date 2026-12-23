@@ -81,7 +81,7 @@ test("Todos os desfechos existem com saídas claras, sem Meus agendamentos e sem
   assert.match(statusUi, /function showPaymentProcessing\(/);
   assert.match(statusUi, /Enviado/);
   assert.match(statusUi, /Confirmando com o banco/);
-  assert.match(js, /Reservado/);
+  assert.match(statusUi, /Reservado/);
   assert.match(statusUi, /Não feche esta tela/);
 
   assert.match(statusUi, /function showPaymentAwaiting\(/);
@@ -145,13 +145,13 @@ test("tela final paga dedicada preserva os estados pendentes e oferece agenda/Wh
   assert.match(js, /method: "pix"/);
   assert.match(js, /method: "card"/);
   assert.match(js, /method: "google_pay"/);
-  assert.match(js, /Adicionar à agenda/);
-  assert.match(js, /Falar com a Amanda/);
-  assert.match(js, /Voltar ao início/);
+  assert.match(statusUi, /Adicionar à agenda/);
+  assert.match(statusUi, /Falar com a Amanda/);
+  assert.match(statusUi, /Voltar ao início/);
   assert.match(statusUi, /RG Mall · Engenho do Mato, Niterói/);
   assert.match(statusUi, /v1-paid-success-whatsapp-icon/);
   assert.match(statusUi, /v1-paid-success-map-pin/);
-  assert.doesNotMatch(js, /♧|⌖/);
+  assert.doesNotMatch(statusUi, /♧|⌖/);
   assert.match(css, /\.v1-paid-success-actions \.v1-paid-success-calendar:hover/);
   assert.match(css, /\.v1-paid-success-actions \.v1-paid-success-calendar:active/);
   assert.match(css, /\.v1-paid-success-screen--studio \.v1-success-halo/);
