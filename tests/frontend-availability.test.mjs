@@ -1546,6 +1546,7 @@ test("issue #201: links de navegação mantêm alvo de toque mínimo de 44px", a
 
 test("FreeBusy reutiliza cache válido por 45s e consulta novamente após expirar", async () => {
   const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const savedFetch = globalThis.fetch;
   const originalNow = Date.now;
   let now = 10_000;
   let requests = 0;
@@ -1565,11 +1566,13 @@ test("FreeBusy reutiliza cache válido por 45s e consulta novamente após expira
   } finally {
     Date.now = originalNow;
     CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
   }
 });
 
 test("FreeBusy deduplica chamadas concorrentes por data", async () => {
   const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const savedFetch = globalThis.fetch;
   CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
   let requests = 0;
   let resolveResponse;
@@ -1586,11 +1589,13 @@ test("FreeBusy deduplica chamadas concorrentes por data", async () => {
     assert.deepEqual(await Promise.all([first, second]), [[], []]);
   } finally {
     CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
   }
 });
 
 test("FreeBusy não armazena falhas HTTP, de rede ou JSON/payload inválido", async () => {
   const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const savedFetch = globalThis.fetch;
   CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
   const scenarios = [
     async () => ({ ok: false, status: 503, async json() { return {}; } }),
@@ -1607,11 +1612,13 @@ test("FreeBusy não armazena falhas HTTP, de rede ou JSON/payload inválido", as
     }
   } finally {
     CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
   }
 });
 
 test("resposta antiga após invalidação não restaura o cache", async () => {
   const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const savedFetch = globalThis.fetch;
   CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
   let resolveOld;
   let requests = 0;
@@ -1632,29 +1639,44 @@ test("resposta antiga após invalidação não restaura o cache", async () => {
     assert.equal(requests, 2);
   } finally {
     CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
   }
 });
 
-test("sucesso e HTTP 409 invalidam a entrada de FreeBusy", async () => {
+test("sucesso e HTTP 409 invalidam FreeBusy e forçam uma nova consulta", async () => {
   const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const savedFetch = globalThis.fetch;
   CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
-  for (const status of [200, 409]) {
-    resetState();
-    // O cache real é preenchido pela API para também registrar sua expiração.
-    globalThis.fetch = async (url) => url.includes("/freebusy?")
-      ? { ok: true, async json() { return { busy: [] }; } }
-      : { ok: status === 200, status, async json() { return {}; } };
-    await fetchProBusyIntervals("2026-12-15");
-    await syncToGoogleCalendarAPI({
-      proc: { id: "fio-a-fio", name: "Fio a Fio", durationMin: 90, price: 150 },
-      dateIso: "2026-12-15", time: "09:00", clientName: "Teste", clientPhone: "21999998888",
-    });
-    assert.equal(getCachedProBusyIntervals("2026-12-15"), null);
+  try {
+    for (const status of [200, 409]) {
+      resetState();
+      let freeBusyRequests = 0;
+      globalThis.fetch = async (url) => {
+        if (url.includes("/freebusy?")) {
+          freeBusyRequests += 1;
+          return { ok: true, async json() { return { busy: [] }; } };
+        }
+        return { ok: status === 200, status, async json() { return {}; } };
+      };
+      await fetchProBusyIntervals("2026-12-15");
+      assert.equal(freeBusyRequests, 1);
+      await syncToGoogleCalendarAPI({
+        proc: { id: "fio-a-fio", name: "Fio a Fio", durationMin: 90, price: 150 },
+        dateIso: "2026-12-15", time: "09:00", clientName: "Teste", clientPhone: "21999998888",
+      });
+      assert.equal(getCachedProBusyIntervals("2026-12-15"), null);
+      await fetchProBusyIntervals("2026-12-15");
+      assert.equal(freeBusyRequests, 2, `status ${status}: deve consultar novamente após invalidar`);
+    }
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
   }
-  CONFIG.FREEBUSY_API_URL = originalUrl;
 });
 
-test("Home e modal usam o mesmo fetchProBusyIntervals e cache compartilhado", async () => {
+test("Home e modal usam a API/cache FreeBusy compartilhados em execução", async () => {
+  const savedFetch = globalThis.fetch;
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
   const [homeSource, mainSource] = await Promise.all([
     readFile(new URL("../js/home-v1.js", import.meta.url), "utf8"),
     readFile(new URL("../js/main.js", import.meta.url), "utf8"),
@@ -1663,4 +1685,24 @@ test("Home e modal usam o mesmo fetchProBusyIntervals e cache compartilhado", as
   assert.match(mainSource, /await fetchProBusyIntervals\(day\.iso\)/);
   assert.match(mainSource, /getCachedProBusyIntervals\(day\.iso\)/);
   assert.match(mainSource, /document\.addEventListener\("visibilitychange"[\s\S]*?activeModalId === "bookingModal"[\s\S]*?renderSlots\(\)/);
+  try {
+    resetState();
+    CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+    let requests = 0;
+    globalThis.fetch = async () => {
+      requests += 1;
+      return { ok: true, async json() { return { busy: [] }; } };
+    };
+    const { findNextAvailableSlot: findHomeSlot } = await import("../js/home-v1.js");
+    const nowMs = Date.parse("2026-12-19T11:00:00-03:00");
+    const days = getUpcomingDays(1, new Date(nowMs));
+    const result = await findHomeSlot({ days, slots: ["16:00"], minDurationMin: 60, nowMs });
+    assert.equal(result.status, "found");
+    assert.equal(requests, 1, "Home deve consultar a API compartilhada");
+    await fetchProBusyIntervals(days[0].iso);
+    assert.equal(requests, 1, "consulta subsequente deve reutilizar o cache comum");
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
+  }
 });
