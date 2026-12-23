@@ -2202,11 +2202,6 @@ img {
   -webkit-backdrop-filter: blur(16px);
 }
 
-@keyframes v1-card-enter {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
 @keyframes v1-sheet-in {
   from { opacity: .85; transform: translateY(20px); }
   to { opacity: 1; transform: translateY(0); }
@@ -2215,19 +2210,6 @@ img {
 @keyframes v1-backdrop-fade {
   from { opacity: 0; }
   to { opacity: 1; }
-}
-
-@keyframes v1-spin {
-  to { transform: rotate(360deg); }
-}
-
-@keyframes v1-skeleton-shimmer {
-  to { background-position: -220% 0; }
-}
-
-@keyframes v1-progress-indeterminate {
-  from { transform: translateX(0); }
-  to { transform: translateX(165%); }
 }
 
 @media (max-width: 780px) {
