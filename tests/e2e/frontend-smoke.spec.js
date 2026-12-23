@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 
 const productionApi = "https://agendamento-cilios-freebusy-72i374rkrq-rj.a.run.app";
 
-async function isolateExternalServices(page) {
+async function isolateExternalServices(page, { allowProductionReads = true } = {}) {
   const unsafeProductionRequests = [];
   const pageErrors = [];
   const localAssetFailures = [];
@@ -16,7 +16,7 @@ async function isolateExternalServices(page) {
   page.on("request", request => {
     if (!request.url().startsWith(productionApi)) return;
     const pathname = new URL(request.url()).pathname;
-    if (request.method() !== "GET" || pathname === "/book" || pathname.includes("/orders")) {
+    if (!allowProductionReads || request.method() !== "GET" || pathname === "/book" || pathname.includes("/orders")) {
       unsafeProductionRequests.push(request.url());
     }
   });
@@ -161,7 +161,7 @@ for (const width of [360, 390, 1280]) {
 }
 
 test("homologation page exposes noindex and test warning without production calls", async ({ page }) => {
-  const observed = await isolateExternalServices(page);
+  const observed = await isolateExternalServices(page, { allowProductionReads: false });
   await page.goto("/homologacao.html");
 
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
