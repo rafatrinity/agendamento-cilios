@@ -1052,8 +1052,8 @@ function closeBookingModal() {
 // cola. Não pagar nunca cancela nem libera o horário: continua pelo valor
 // cheio, como não pago, para conversa no WhatsApp. Cancelamento é só
 // manual da profissional na agenda. Sem redirecionamento.
-let pixTimers = [];
-let pixSheetState = null; // { booking, apiResult, order, finished }
+let bookingSubmissionInFlight = false;
+let confirmedBookingAttemptKey = null;
 
 function renderPixOffer(proc) {
   const confirmBtn = document.getElementById("confirmBookingBtn");
