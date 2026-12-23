@@ -1126,7 +1126,7 @@ function clearPixSession() {
 }
 
 function loadPixSession() {
-  const saved = loadSession(PIX_SESSION_KEY);
+  const saved = loadSession(PIX_SESSION_KEY, { onInvalid: clearPixSession });
   if (!saved) return null;
   const expiresAtMs = Date.parse(saved?.expiresAt || "");
   // Within the grace period, the backend—not the local clock—decides
