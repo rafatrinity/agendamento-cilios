@@ -205,8 +205,8 @@ test("booking progresses through care, contact and review, validates contact and
   await page.locator("#confirmBookingBtn").click();
   await expect(page.locator("#bookingReviewPanel")).toBeVisible();
   await expect(page.locator("#bookingReviewSummary")).toContainText("Volume Brasileiro");
-  await expect(page.locator("#bookingReviewSummary")).toContainText(/R\\$/);
-  await expect(page.locator("#bookingReviewSummary")).toContainText(/\\d{2}:\\d{2}/);
+  await expect(page.locator("#bookingReviewSummary")).toContainText(/R\$/);
+  await expect(page.locator("#bookingReviewSummary")).toContainText(/\d{2}:\d{2}/);
 
   await page.locator("#reviewBackBtn").click();
   await expect(page.locator("#bookingContactFields")).toBeVisible();
