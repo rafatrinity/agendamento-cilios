@@ -2,18 +2,42 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { saveSession, loadSession, clearSession } from "../js/payments/session-store.js";
 
+function withSessionStorage(run) {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  const values = new Map();
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      setItem(key, value) { values.set(String(key), String(value)); },
+      getItem(key) { return values.get(String(key)) ?? null; },
+      removeItem(key) { values.delete(String(key)); },
+    },
+  });
+  try { run(); }
+  finally {
+    if (descriptor) Object.defineProperty(globalThis, "sessionStorage", descriptor);
+    else delete globalThis.sessionStorage;
+  }
+}
+
 test("session-store round-trips structured payment state", () => {
-  const key = "atelier_test_payment";
-  const data = { orderId: "order-123", status: "PENDING", amountFormatted: "R$ 123,50" };
-  assert.equal(saveSession(key, data), true);
-  assert.deepEqual(loadSession(key), data);
-  assert.equal(clearSession(key), true);
-  assert.equal(loadSession(key), null);
+  withSessionStorage(() => {
+    const key = "atelier_test_payment";
+    const data = { orderId: "order-123", status: "PENDING", amountFormatted: "R$ 123,50" };
+    assert.equal(saveSession(key, data), true);
+    assert.deepEqual(loadSession(key), data);
+    assert.equal(clearSession(key), true);
+    assert.equal(loadSession(key), null);
+  });
 });
 
-test("session-store fails closed when storage is unavailable", () => {
+test("session-store returns safe fallbacks when storage is unavailable or blocked", () => {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
   try {
+    Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: undefined });
+    assert.equal(saveSession("missing", {}), false);
+    assert.equal(loadSession("missing"), null);
+    assert.equal(clearSession("missing"), false);
     Object.defineProperty(globalThis, "sessionStorage", { configurable: true, get() { throw new Error("blocked"); } });
     assert.equal(saveSession("blocked", {}), false);
     assert.equal(loadSession("blocked"), null);
@@ -22,4 +46,11 @@ test("session-store fails closed when storage is unavailable", () => {
     if (descriptor) Object.defineProperty(globalThis, "sessionStorage", descriptor);
     else delete globalThis.sessionStorage;
   }
+});
+
+test("session-store treats malformed JSON as an empty session", () => {
+  withSessionStorage(() => {
+    globalThis.sessionStorage.setItem("malformed", "{");
+    assert.equal(loadSession("malformed"), null);
+  });
 });
