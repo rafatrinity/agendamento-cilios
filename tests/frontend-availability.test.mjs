@@ -397,7 +397,8 @@ test("interface oferece navegação de 30 dias e busca do próximo horário", as
   assert.match(indexSource, /id="nextAvailableBtn"/);
   assert.match(indexSource, /Ver próximo dia com vaga/);
   assert.match(indexSource, /id="scheduleContinueBtn"/);
-  assert.match(mainSource, /async function findNextAvailableSlot/);
+  assert.match(mainSource, /async function handleFindNextAvailableSlot/);
+  assert.match(mainSource, /isCurrent: \(\) => searchId === nextAvailableSearchId && state\.selectedProc === proc/);
   assert.match(mainSource, /Não há horários disponíveis nos próximos 30 dias/);
 });
 
@@ -1157,4 +1158,128 @@ test("Google Identity pré-preenche o e-mail no campo atual sem sobrescrever val
   assert.match(authSource, /if \(emailInput && !emailInput\.value\.trim\(\) && user\.email\)/);
   assert.match(authSource, /prefillSessionFields\(state\.googleUser\)/);
   assert.doesNotMatch(authSource, /pixOfferEmail/);
+});
+
+
+test("issue #195: agenda e Home delegam a busca à implementação compartilhada", async () => {
+  const [mainSource, homeSource] = await Promise.all([
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+    readFile(new URL("../js/home-v1.js", import.meta.url), "utf8"),
+  ]);
+  assert.match(mainSource, /findNextAvailableSlot as searchAvailableSlot/);
+  assert.match(homeSource, /findNextAvailableSlot as searchAvailableSlot/);
+  assert.doesNotMatch(mainSource, /async function findNextAvailableSlot\(/);
+  assert.doesNotMatch(homeSource, /export async function findNextAvailableSlot\(/);
+  assert.match(mainSource, /localBookings: state\.bookings/);
+  assert.match(mainSource, /maxDays: 30/);
+  assert.match(homeSource, /maxDays = MAX_NEXT_SLOT_DAYS_CHECKED/);
+});
+
+
+test("issue #195: busca compartilhada interrompe consultas quando fica obsoleta", async () => {
+  const { findNextAvailableSlot: search } = await import("../js/availability.js");
+  const nowMs = Date.parse("2026-12-19T11:00:00-03:00");
+  const days = getUpcomingDays(5, new Date(nowMs));
+  let current = true;
+  const calls = [];
+
+  const result = await search({
+    days,
+    slots: ["16:00"],
+    durationMin: 60,
+    nowMs,
+    isCurrent: () => current,
+    getBusyIntervals: async (dateIso) => {
+      calls.push(dateIso);
+      current = false;
+      throw new Error("busca ficou obsoleta durante a consulta");
+    }
+  });
+
+  assert.equal(result.status, "cancelled");
+  assert.equal(result.slot, null);
+  assert.deepEqual(calls, ["2026-12-19"]);
+});
+
+test("issue #195: busca compartilhada mantém indisponibilidade quando a API falha", async () => {
+  const { findNextAvailableSlot: search } = await import("../js/availability.js");
+  const nowMs = Date.parse("2026-12-19T11:00:00-03:00");
+  const days = getUpcomingDays(5, new Date(nowMs));
+
+  const result = await search({
+    days,
+    slots: ["16:00"],
+    durationMin: 60,
+    nowMs,
+    getBusyIntervals: async () => { throw new Error("falha simulada"); }
+  });
+
+  assert.equal(result.status, "unavailable");
+  assert.equal(result.slot, null);
+});
+
+
+test("issue #195: limite de dias inválido não consulta a agenda e limite fracionário é truncado", async () => {
+  const { findNextAvailableSlot: search } = await import("../js/availability.js");
+  const nowMs = Date.parse("2026-12-19T11:00:00-03:00");
+  const days = getUpcomingDays(5, new Date(nowMs));
+
+  for (const maxDays of [-1, 0, NaN, Infinity]) {
+    let calls = 0;
+    const result = await search({
+      days,
+      slots: ["16:00"],
+      durationMin: 60,
+      nowMs,
+      maxDays,
+      getBusyIntervals: async () => {
+        calls += 1;
+        return [];
+      }
+    });
+
+    assert.equal(result.status, "empty", `maxDays=${String(maxDays)}`);
+    assert.equal(calls, 0, `maxDays=${String(maxDays)} não deve consultar a API`);
+  }
+
+  let calls = 0;
+  const fractionalResult = await search({
+    days,
+    slots: ["16:00"],
+    durationMin: 60,
+    nowMs,
+    maxDays: 1.9,
+    getBusyIntervals: async () => {
+      calls += 1;
+      return [];
+    }
+  });
+
+  assert.equal(fractionalResult.status, "found");
+  assert.equal(calls, 1, "maxDays=1.9 deve considerar apenas o primeiro dia");
+});
+
+test("issue #195: busca compartilhada interrompe ao ficar obsoleta mesmo quando a consulta resolve", async () => {
+  const { findNextAvailableSlot: search } = await import("../js/availability.js");
+  const nowMs = Date.parse("2026-12-19T11:00:00-03:00");
+  const days = getUpcomingDays(5, new Date(nowMs));
+  let current = true;
+  const calls = [];
+
+  const result = await search({
+    days,
+    slots: ["16:00"],
+    durationMin: 60,
+    nowMs,
+    isCurrent: () => current,
+    getBusyIntervals: async (dateIso) => {
+      calls.push(dateIso);
+      current = false;
+      return [];
+    }
+  });
+
+  assert.equal(result.status, "cancelled");
+  assert.equal(result.slot, null);
+  assert.deepEqual(calls, ["2026-12-19"]);
 });

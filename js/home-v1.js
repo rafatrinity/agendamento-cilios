@@ -6,9 +6,9 @@ import {
   UPCOMING_DAYS,
   applyRemoteCatalog,
   formatBRL,
-  getSlotUnavailableReason
 } from "./data.js";
-import { fetchCatalog, fetchProBusyIntervals, hasBusyOverlap } from "./api.js";
+import { fetchCatalog, fetchProBusyIntervals } from "./api.js";
+import { findNextAvailableSlot as searchAvailableSlot } from "./availability.js";
 
 export function getShortestAvailableDurationMin(procedures = PROCEDURES, nowMs = Date.now()) {
   if (!Array.isArray(procedures)) return null;
@@ -46,11 +46,6 @@ function getIsoDayNumber(dateIso) {
   return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000);
 }
 
-function isSundayIso(dateIso) {
-  const d = new Date(`${dateIso}T12:00:00Z`);
-  return Number.isNaN(d.getTime()) || d.getUTCDay() === 0;
-}
-
 function capitalize(str) {
   if (!str) return "";
   return str.charAt(0).toUpperCase() + str.slice(1);
@@ -70,7 +65,7 @@ export function formatHomeDayLabel(dateIso, dayMeta, nowMs = Date.now()) {
   return { dayLabel: `${capitalize(weekday)} ${dayMonth}`, isToday: false };
 }
 
-export async function findNextAvailableSlot({
+export async function findHomeNextAvailableSlot({
   days = UPCOMING_DAYS,
   slots = BASE_SLOTS,
   getBusyIntervals = fetchProBusyIntervals,
@@ -78,54 +73,34 @@ export async function findNextAvailableSlot({
   minDurationMin = getShortestAvailableDurationMin(PROCEDURES, nowMs),
   maxDays = MAX_NEXT_SLOT_DAYS_CHECKED
 } = {}) {
-  if (!Number.isFinite(minDurationMin) || minDurationMin <= 0) {
-    return { status: "empty", slot: null };
-  }
-  const candidates = Array.isArray(days) ? days.slice(0, maxDays) : [];
-  let checkedAnyDay = false;
+  const result = await searchAvailableSlot({
+    days,
+    slots,
+    durationMin: minDurationMin,
+    getBusyIntervals,
+    nowMs,
+    maxDays
+  });
+  if (result.status !== "found" || !result.slot) return result;
 
-  for (const day of candidates) {
-    if (!day || !day.iso || isSundayIso(day.iso)) continue;
-
-    const eligibleTimes = slots.filter(
-      (time) => getSlotUnavailableReason(day.iso, time, minDurationMin, nowMs) === null
-    );
-    if (eligibleTimes.length === 0) continue;
-
-    checkedAnyDay = true;
-    let busyIntervals;
-    try {
-      busyIntervals = await getBusyIntervals(day.iso);
-    } catch {
-      return { status: "unavailable", slot: null };
+  const { dayLabel, isToday } = formatHomeDayLabel(
+    result.slot.dateIso,
+    result.slot.day,
+    nowMs
+  );
+  return {
+    status: "found",
+    slot: {
+      dateIso: result.slot.dateIso,
+      time: result.slot.time,
+      dayLabel,
+      isToday,
+      label: `${dayLabel}, ${result.slot.time}`
     }
-
-    if (!Array.isArray(busyIntervals)) {
-      return { status: "unavailable", slot: null };
-    }
-
-    for (const time of eligibleTimes) {
-      if (!hasBusyOverlap(day.iso, time, minDurationMin, busyIntervals)) {
-        const { dayLabel, isToday } = formatHomeDayLabel(day.iso, day, nowMs);
-        return {
-          status: "found",
-          slot: {
-            dateIso: day.iso,
-            time,
-            dayLabel,
-            isToday,
-            label: `${dayLabel}, ${time}`
-          }
-        };
-      }
-    }
-  }
-
-  if (!checkedAnyDay) {
-    return { status: "empty", slot: null };
-  }
-  return { status: "empty", slot: null };
+  };
 }
+
+export { findHomeNextAvailableSlot as findNextAvailableSlot };
 
 export function getCheapestMaintenancePrice(procedures = PROCEDURES, nowMs = Date.now()) {
   if (!Array.isArray(procedures)) return null;
@@ -204,7 +179,7 @@ export function initHomeV1() {
     // Fallback estático já exibido; falha de rede não vira rejeição não tratada.
   }).finally(() => {
     if (!card) return;
-    findNextAvailableSlot().then(applyNextSlotCardState).catch(() => {
+    findHomeNextAvailableSlot().then(applyNextSlotCardState).catch(() => {
       applyNextSlotCardState({ status: "unavailable", slot: null });
     });
   });
