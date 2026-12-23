@@ -1546,8 +1546,6 @@ const pixPayments = createPixPaymentModule({
   fetchPixOrderStatus, createPixOrder,
   isCardEnabled: () => paymentBridge.isCardEnabled?.() || false,
   openCardSheet: (...args) => paymentBridge.openCardSheet?.(...args),
-  closeCardSheet: () => paymentBridge.closeCardSheet?.(),
-  closeGooglePaySheet: () => paymentBridge.closeGooglePaySheet?.(),
 });
 const cardPayments = createCardPaymentModule({
   ...paymentCommonDependencies,
