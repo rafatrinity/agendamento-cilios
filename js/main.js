@@ -1804,6 +1804,12 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("calendarPrevBtn")?.addEventListener("click", () => scrollCalendar(-1));
   document.getElementById("calendarNextBtn")?.addEventListener("click", () => scrollCalendar(1));
   document.getElementById("dateStrip")?.addEventListener("scroll", updateCalendarNav, { passive: true });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && activeModalId === "bookingModal") {
+      void renderSlots();
+    }
+  });
   document.getElementById("nextAvailableBtn")?.addEventListener("click", handleFindNextAvailableSlot);
   document.getElementById("scheduleContinueBtn")?.addEventListener("click", () => {
     if (!state.selectedTime || state.availabilityStatus !== "ready") return;
