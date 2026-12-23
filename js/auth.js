@@ -51,6 +51,8 @@ export function updateGoogleUI({ onRenderSlots } = {}) {
   window.dispatchEvent(new Event("google-user-updated"));
 }
 
+let onAuthChangeCallback = null;
+
 function parseJwt(token) {
   const base64Url = token.split(".")[1];
   const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
@@ -64,6 +66,7 @@ function parseJwt(token) {
 }
 
 export function initGoogleIdentity({ onAuthChange } = {}) {
+  if (typeof onAuthChange === "function") onAuthChangeCallback = onAuthChange;
   if (!CONFIG.GOOGLE_CLIENT_ID || !window.google?.accounts?.id || state.gsiInitialized) return;
   google.accounts.id.initialize({
     client_id: CONFIG.GOOGLE_CLIENT_ID,
@@ -77,7 +80,7 @@ export function initGoogleIdentity({ onAuthChange } = {}) {
           email: profile.email || "",
           picture: profile.picture || ""
         };
-        updateGoogleUI({ onRenderSlots: onAuthChange });
+        updateGoogleUI({ onRenderSlots: onAuthChangeCallback });
         showToast("Dados preenchidos com sua conta Google nesta sessão.");
       } catch {
         showToast("Não foi possível ler os dados do Google.");
