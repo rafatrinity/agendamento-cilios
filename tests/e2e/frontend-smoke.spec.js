@@ -9,11 +9,16 @@ async function isolateExternalServices(page) {
 
   page.on("pageerror", error => pageErrors.push(error.message));
   page.on("requestfailed", request => {
-    const url = request.url();
-    if (url.startsWith("http://127.0.0.1:4173/")) localAssetFailures.push(url);
+    if (request.url().startsWith("http://127.0.0.1:4173/")) {
+      localAssetFailures.push(request.url());
+    }
   });
   page.on("request", request => {
-    if (request.url().startsWith(productionApi)) {\n      const pathname = new URL(request.url()).pathname;\n      if (request.method() !== "GET" || pathname === "/book" || pathname.includes("/orders")) unsafeProductionRequests.push(request.url());\n    }
+    if (!request.url().startsWith(productionApi)) return;
+    const pathname = new URL(request.url()).pathname;
+    if (request.method() !== "GET" || pathname === "/book" || pathname.includes("/orders")) {
+      unsafeProductionRequests.push(request.url());
+    }
   });
 
   await page.route("**/*", async route => {
@@ -25,23 +30,41 @@ async function isolateExternalServices(page) {
     if (url.startsWith(productionApi)) {
       const pathname = new URL(url).pathname;
       if (pathname === "/catalog") {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, procedures: [] }) });
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ok: true, procedures: [] })
+        });
       } else if (pathname === "/freebusy") {
-        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ busy: [] }) });
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ busy: [] })
+        });
       } else {
-        await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ ok: false }) });
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ ok: false })
+        });
       }
       return;
     }
-    // Google Identity, fonts, analytics and payment SDKs are deliberately
-    // unavailable in browser tests. No provider script is executed.
-    await route.abort("blockedbyclient").catch(() => {});
+
+    // External identity, font and payment providers stay inert in E2E.
+    const type = route.request().resourceType();
+    const contentType = type === "stylesheet"
+      ? "text/css"
+      : type === "script"
+        ? "text/javascript"
+        : "text/plain";
+    await route.fulfill({ status: 200, contentType, body: "" }).catch(() => {});
   });
 
-  return { unexpectedProductionRequests, pageErrors, localAssetFailures };
+  return { unsafeProductionRequests, pageErrors, localAssetFailures };
 }
 
-test("index loads its ESM graph, local assets and catalog without browser errors", async ({ page }) => {
+test("index loads its ESM graph and local assets without browser errors", async ({ page }) => {
   const observed = await isolateExternalServices(page);
   const badConsole = [];
   page.on("console", message => {
@@ -80,7 +103,16 @@ test("procedure details and waitlist can be opened and dismissed", async ({ page
   await expect(page.locator("#waitlistSheetModal")).toBeHidden();
 });
 
-test("keyboard navigation changes catalog tabs and keeps a visible focus target", async ({ page }) => {\n  await isolateExternalServices(page);\n  await page.goto("/");\n  const placement = page.locator("#catalogTabColocacao");\n  await placement.focus();\n  await page.keyboard.press("ArrowRight");\n  await expect(page.locator("#catalogTabManutencao")).toHaveAttribute("aria-selected", "true");\n  await expect(page.locator("#catalogTabManutencao")).toBeFocused();\n});\n\ntest("booking modal opens from procedure details and supports Escape", async ({ page }) => {
+test("keyboard navigation changes catalog tabs and moves focus", async ({ page }) => {
+  await isolateExternalServices(page);
+  await page.goto("/");
+  await page.locator("#catalogTabColocacao").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#catalogTabManutencao")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#catalogTabManutencao")).toBeFocused();
+});
+
+test("booking modal opens from procedure details and supports Escape", async ({ page }) => {
   await isolateExternalServices(page);
   await page.goto("/");
   await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
@@ -94,7 +126,7 @@ test("keyboard navigation changes catalog tabs and keeps a visible focus target"
 });
 
 for (const width of [360, 390, 1280]) {
-  test(`layout at ${width}px has no horizontal document overflow`, async ({ page }) => {
+  test(\`layout at \${width}px has no horizontal document overflow\`, async ({ page }) => {
     await isolateExternalServices(page);
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
@@ -109,7 +141,7 @@ for (const width of [360, 390, 1280]) {
   });
 }
 
-test("homologation page exposes noindex and the test-environment warning without production calls", async ({ page }) => {
+test("homologation page exposes noindex and test warning without production calls", async ({ page }) => {
   const observed = await isolateExternalServices(page);
   await page.goto("/homologacao.html");
 
