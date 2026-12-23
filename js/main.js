@@ -1,7 +1,7 @@
 import { CONFIG, PROCEDURES, BASE_SLOTS, UPCOMING_DAYS, formatBRL, getSlotUnavailableReason, getEffectiveDurationMin, getEffectivePrice, getRemovalAddon, applyRemoteCatalog } from "./data.js";
 import { state } from "./state.js";
 import { saveSession, loadSession, clearSession } from "./payments/session-store.js";
-import { configurePaymentStatusUI, createOutcomeButton, showPaymentProcessing, showPaymentAwaiting, showPaymentExpired, showPaymentDeclined, showPaymentSuccess, openPaidSuccessScreen } from "./payments/status-ui.js";
+import { configurePaymentStatusUI, showPaymentProcessing, showPaymentAwaiting, showPaymentExpired, showPaymentDeclined, showPaymentSuccess, openPaidSuccessScreen } from "./payments/status-ui.js";
 import { findNextAvailableSlot as searchAvailableSlot } from "./availability.js";
 import { showToast, maskPhone } from "./ui.js";
 import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, createCardOrder, fetchCardOrderStatus, createGooglePayOrder, fetchGooglePayOrderStatus, fetchCatalog } from "./api.js";
