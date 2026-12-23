@@ -1531,8 +1531,6 @@ const paymentBridge = {};
 const paymentCommon = createPaymentCommon({
   CONFIG, openPaidSuccessScreen, buildGoogleCalendarLink, formatBRL,
   closePixSheet: () => paymentBridge.closePixSheet?.(),
-  closeCardSheet: () => paymentBridge.closeCardSheet?.(),
-  closeGooglePaySheet: () => paymentBridge.closeGooglePaySheet?.(),
   closeActiveModal,
 });
 const { buildAmandaWhatsAppUrl, goHomeFromSheet, openStudioSuccessScreen, discountedAmountCents } = paymentCommon;
