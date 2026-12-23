@@ -48,9 +48,38 @@ test("session-store returns safe fallbacks when storage is unavailable or blocke
   }
 });
 
-test("session-store treats malformed JSON as an empty session", () => {
+test("session-store reports malformed JSON so the owning flow can clear it", () => {
   withSessionStorage(() => {
     globalThis.sessionStorage.setItem("malformed", "{");
-    assert.equal(loadSession("malformed"), null);
+    let invalidCalls = 0;
+    assert.equal(loadSession("malformed", {
+      onInvalid: () => {
+        invalidCalls += 1;
+        clearSession("malformed");
+      },
+    }), null);
+    assert.equal(invalidCalls, 1);
+    assert.equal(globalThis.sessionStorage.getItem("malformed"), null);
   });
+});
+
+test("session-store does not report missing or inaccessible storage as malformed data", () => {
+  withSessionStorage(() => {
+    let invalidCalls = 0;
+    assert.equal(loadSession("missing", { onInvalid: () => { invalidCalls += 1; } }), null);
+    assert.equal(invalidCalls, 0);
+  });
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  try {
+    Object.defineProperty(globalThis, "sessionStorage", {
+      configurable: true,
+      get() { throw new Error("blocked"); },
+    });
+    let invalidCalls = 0;
+    assert.equal(loadSession("blocked", { onInvalid: () => { invalidCalls += 1; } }), null);
+    assert.equal(invalidCalls, 0);
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "sessionStorage", descriptor);
+    else delete globalThis.sessionStorage;
+  }
 });
