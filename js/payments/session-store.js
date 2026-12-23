@@ -22,14 +22,23 @@ export function loadSession(key, { onInvalid } = {}) {
   }
 
   if (!raw) return null;
+  let parsed;
   try {
-    return JSON.parse(raw);
+    parsed = JSON.parse(raw);
   } catch {
     // Invalid persisted data can be discarded without treating storage access
     // failures as corruption.
     try { onInvalid?.(); } catch { /* best-effort cleanup */ }
     return null;
   }
+
+  // Payment sessions are objects. Valid JSON primitives, null and arrays
+  // cannot represent a restorable session and must be discarded as well.
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    try { onInvalid?.(); } catch { /* best-effort cleanup */ }
+    return null;
+  }
+  return parsed;
 }
 
 export function clearSession(key) {
