@@ -231,3 +231,46 @@ test("tela final paga dedicada preserva os estados pendentes e oferece agenda/Wh
   assert.doesNotMatch(statusUi.match(/function openPaidSuccessScreen\([\s\S]*?\n\}/)?.[0] || "", /24h|24 horas|sem custo até/i);
   assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.v1-success-check[\s\S]*?stroke-dashoffset:\s*0/);
 });
+
+
+test("Cartão: retry após recusa no polling reinicia o estado da tentativa", () => {
+  const reset = card.match(/const resetForRetry = \(\) => \{([\s\S]*?)\n  \};/)?.[1] || "";
+  assert.match(reset, /stopCardTimers\(\)/);
+  assert.match(reset, /finished = false/);
+  assert.match(reset, /pollAttempts = 0/);
+  assert.match(reset, /order = null/);
+  assert.match(reset, /cardSheetState\.finished = false/);
+  assert.match(reset, /cardSheetState\.paid = false/);
+  assert.match(reset, /cardSheetState\.order = null/);
+  const retryCallback = card.match(/onRetry: \(\) => \{([\s\S]*?)\n      \}/)?.[1] || "";
+  const retryButton = card.match(/retryBtn\.addEventListener\("click", \(\) => \{([\s\S]*?)\n  \}\);/)?.[1] || "";
+  for (const callback of [retryCallback, retryButton]) {
+    assert.match(callback, /resetForRetry\(\)/);
+    assert.match(callback, /showBrickChrome\(\)[\s\S]*void renderBrick\(\)/);
+  }
+  assert.match(card, /if \(!order\?\.orderId \|\| finished\) return/);
+  assert.match(card, /fetchCardOrderStatus\(order\.orderId\)/);
+  assert.match(card, /updated\.status === "PAID"[\s\S]*finishPaid\(\)/);
+  assert.match(card, /\["DECLINED", "CANCELED", "EXPIRED"\][\s\S]*finished = true/);
+});
+
+test("Google Pay: retry após recusa no polling reinicia o estado da tentativa", () => {
+  const reset = googlePay.match(/const resetForRetry = \(\) => \{([\s\S]*?)\n  \};/)?.[1] || "";
+  assert.match(reset, /stopGooglePayTimers\(\)/);
+  assert.match(reset, /finished = false/);
+  assert.match(reset, /pollAttempts = 0/);
+  assert.match(reset, /order = null/);
+  assert.match(reset, /googlePaySheetState\.finished = false/);
+  assert.match(reset, /googlePaySheetState\.paid = false/);
+  assert.match(reset, /googlePaySheetState\.order = null/);
+  const retryCallback = googlePay.match(/onRetry: \(\) => \{([\s\S]*?)\n      \}/)?.[1] || "";
+  const retryButton = googlePay.match(/retryBtn\.addEventListener\("click", \(\) => \{([\s\S]*?)\n  \}\);/)?.[1] || "";
+  for (const callback of [retryCallback, retryButton]) {
+    assert.match(callback, /resetForRetry\(\)/);
+    assert.match(callback, /showChrome\(\)[\s\S]*void renderGooglePay\(\)/);
+  }
+  assert.match(googlePay, /if \(!order\?\.orderId \|\| finished\) return/);
+  assert.match(googlePay, /fetchGooglePayOrderStatus\(order\.orderId\)/);
+  assert.match(googlePay, /updated\.status === "PAID"[\s\S]*finishPaid\(\)/);
+  assert.match(googlePay, /\["DECLINED", "CANCELED", "EXPIRED"\][\s\S]*finished = true/);
+});
