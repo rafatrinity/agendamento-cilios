@@ -1283,3 +1283,21 @@ test("issue #195: busca compartilhada interrompe ao ficar obsoleta mesmo quando 
   assert.equal(result.slot, null);
   assert.deepEqual(calls, ["2026-12-19"]);
 });
+
+
+test("issue #196: auth não importa main e injeta atualização dos slots", async () => {
+  const [authSource, mainSource] = await Promise.all([
+    readFile(new URL("../js/auth.js", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+  ]);
+
+  assert.doesNotMatch(authSource, /from ["']\.\/main\.js["']/);
+  assert.doesNotMatch(authSource, /export function parseJwt/);
+  assert.match(authSource, /export function initGoogleIdentity\(\{ onAuthChange \} = \{\}\)/);
+  assert.match(authSource, /export function disconnectGoogleAccount\(\{ onAuthChange \} = \{\}\)/);
+  assert.match(authSource, /onRenderSlots\?\.\(\)/);
+  assert.match(mainSource, /updateGoogleUI\(\{ onRenderSlots: renderSlots \}\)/);
+  assert.match(mainSource, /connectGoogleAccount\(\{ onAuthChange: renderSlots \}\)/);
+  assert.match(mainSource, /disconnectGoogleAccount\(\{ onAuthChange: renderSlots \}\)/);
+  assert.doesNotMatch(authSource, /(localStorage|sessionStorage)\.(getItem|setItem)\(/);
+});
