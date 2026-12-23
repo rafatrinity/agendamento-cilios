@@ -1756,7 +1756,11 @@ test("Home revalida o card ao retornar à aba e oculta horário antigo durante a
     readyState: "loading",
     visibilityState: "visible",
     addEventListener(name, callback) { listeners[name] = callback; },
-    getElementById(id) { return id === "heroNextSlotCard" ? card : null; },
+    getElementById(id) {
+      if (id === "heroNextSlotCard") return card;
+      if (id === "heroNextSlotValue") return { textContent: "" };
+      return null;
+    },
   };
   try {
     resetState();
@@ -1793,7 +1797,7 @@ test("Home e modal usam a API/cache FreeBusy compartilhados em execução", asyn
   assert.match(homeSource, /getBusyIntervals = fetchProBusyIntervals/);
   assert.match(mainSource, /await fetchProBusyIntervals\(day\.iso\)/);
   assert.match(mainSource, /getCachedProBusyIntervals\(day\.iso\)/);
-  assert.match(mainSource, /document\.addEventListener\("visibilitychange"[\s\S]*?shouldRefreshBookingModalOnVisibility([\s\S]*?renderSlots/);
+  assert.match(mainSource, /document\.addEventListener\("visibilitychange"[\s\S]*?shouldRefreshBookingModalOnVisibility\\([\s\S]*?renderSlots/);
   try {
     resetState();
     CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
