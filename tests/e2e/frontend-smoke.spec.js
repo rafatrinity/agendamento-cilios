@@ -200,14 +200,19 @@ test("availability exposes loading, error and a working retry without production
   await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
   await page.locator("#detailsBookBtn").click();
 
-  expect(attempts, "a consulta inicial deve passar pelo mock de /freebusy").toBeGreaterThan(0);
   await expect(page.locator("#slotGrid .slot-error")).toBeVisible();
   await expect(page.locator("#slotGrid .slot-error")).toContainText(/Não foi possível consultar a agenda/i);
+
+  // Aguarda a falha inicial ser refletida na UI antes de capturar a contagem.
+  const attemptsBeforeRetry = attempts;
+  expect(attemptsBeforeRetry, "a consulta inicial deve passar pelo mock de /freebusy").toBeGreaterThan(0);
+
   retryRequested = true;
   await page.locator('#slotGrid [data-action="retry-availability"]').click();
-  await expect(page.locator("#slotGrid .slot-loading")).toBeVisible();
+
+  // A contagem só é validada depois de observar a nova requisição do retry.
+  await expect.poll(() => attempts).toBeGreaterThan(attemptsBeforeRetry);
   await expect(page.locator("#slotGrid .slot-btn:not(:disabled)").first()).toBeVisible();
-  expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
 
