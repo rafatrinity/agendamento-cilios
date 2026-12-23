@@ -1312,3 +1312,58 @@ test("issue #196: auth não importa main e injeta atualização dos slots", asyn
   assert.match(mainSource, /disconnectGoogleAccount\(\{ onAuthChange: renderSlots \}\)/);
   assert.doesNotMatch(authSource, /(localStorage|sessionStorage)\.(getItem|setItem)\(/);
 });
+
+
+test("issue #196: desconectar sem argumentos executa callback registrado na inicialização", async () => {
+  const { initGoogleIdentity, disconnectGoogleAccount } = await import("../js/auth.js");
+  const originalDocument = globalThis.document;
+  const originalWindow = globalThis.window;
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  const originalGoogleUser = state.googleUser;
+  const originalAccessToken = state.accessToken;
+  let callbackCalls = 0;
+  const toast = {
+    textContent: "",
+    classList: {
+      add() {},
+      remove() {},
+    },
+  };
+
+  globalThis.document = {
+    getElementById(id) {
+      return id === "toast" ? toast : null;
+    },
+  };
+  globalThis.window = {
+    dispatchEvent() {},
+  };
+  globalThis.setTimeout = () => 1;
+  globalThis.clearTimeout = () => {};
+
+  try {
+    state.googleUser = { name: "Cliente", email: "cliente@example.com" };
+    state.accessToken = "token-temporario";
+
+    initGoogleIdentity({
+      onAuthChange() {
+        callbackCalls += 1;
+      },
+    });
+
+    disconnectGoogleAccount();
+
+    assert.equal(callbackCalls, 1, "o callback registrado deve atualizar os slots");
+    assert.equal(state.googleUser, null);
+    assert.equal(state.accessToken, null);
+    assert.equal(toast.textContent, "Dados Google removidos desta sessão.");
+  } finally {
+    state.googleUser = originalGoogleUser;
+    state.accessToken = originalAccessToken;
+    globalThis.document = originalDocument;
+    globalThis.window = originalWindow;
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.clearTimeout = originalClearTimeout;
+  }
+});
