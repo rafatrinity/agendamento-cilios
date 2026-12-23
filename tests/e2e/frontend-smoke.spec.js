@@ -40,7 +40,6 @@ async function isolateExternalServices(page, { allowProductionReads = true, onFr
     }
   });
 
-  const productionOrigin = new URL(productionApi).origin;
   await page.route("**/*", async route => {
     const url = route.request().url();
     if (url.startsWith("http://127.0.0.1:4173/")) {
