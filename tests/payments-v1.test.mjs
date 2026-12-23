@@ -125,7 +125,7 @@ test("Todos os desfechos existem com saídas claras, sem Meus agendamentos e sem
   assert.match(statusUi, /Voltar ao início/);
 
   assert.match(paymentCommon, /function openStudioSuccessScreen\(/);
-  assert.match(pix, /method: "studio"/);
+  assert.match(paymentCommon, /method: "studio"/);
   assert.match(statusUi, /Você paga no estúdio no dia do procedimento/);
   assert.match(statusUi, /Pix, cartão ou dinheiro/);
   assert.match(statusUi, /v1-paid-success-screen--studio/);
