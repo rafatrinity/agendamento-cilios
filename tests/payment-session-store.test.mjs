@@ -50,16 +50,17 @@ test("session-store returns safe fallbacks when storage is unavailable or blocke
 
 test("session-store reports malformed JSON so the owning flow can clear it", () => {
   withSessionStorage(() => {
-    globalThis.sessionStorage.setItem("malformed", "{");
     let invalidCalls = 0;
-    assert.equal(loadSession("malformed", {
-      onInvalid: () => {
-        invalidCalls += 1;
-        clearSession("malformed");
-      },
-    }), null);
-    assert.equal(invalidCalls, 1);
-    assert.equal(globalThis.sessionStorage.getItem("malformed"), null);
+    const clearInvalid = () => {
+      invalidCalls += 1;
+      clearSession("malformed");
+    };
+    for (const raw of ["{", "null", "false", "0", "\"\"", "[]"]) {
+      globalThis.sessionStorage.setItem("malformed", raw);
+      assert.equal(loadSession("malformed", { onInvalid: clearInvalid }), null);
+      assert.equal(globalThis.sessionStorage.getItem("malformed"), null);
+    }
+    assert.equal(invalidCalls, 6);
   });
 });
 
