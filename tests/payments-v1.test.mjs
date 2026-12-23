@@ -4,6 +4,7 @@ import test from "node:test";
 
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const js = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+const statusUi = await readFile(new URL("../js/payments/status-ui.js", import.meta.url), "utf8");
 const css = await readFile(new URL("../css/payments-v1.css", import.meta.url), "utf8");
 const dataJs = await readFile(new URL("../js/data.js", import.meta.url), "utf8");
 
@@ -58,7 +59,7 @@ test("Pix mantém janela de 30 min, contagem, QR, copia-e-cola e desconto de 5% 
   assert.match(js, /pix-qr-image/);
   assert.match(js, /pix-copy-text/);
   assert.match(js, /pix-countdown/);
-  assert.match(js, /Prazo do Pix expirado/);
+  assert.match(statusUi, /Prazo do Pix expirado/);
   assert.match(js, /Gerar novo Pix/);
 });
 
@@ -77,35 +78,35 @@ test("E-mail e CPF ficam só em memória (nunca persistidos em sessionStorage ou
 });
 
 test("Todos os desfechos existem com saídas claras, sem Meus agendamentos e sem política 24h inventada", () => {
-  assert.match(js, /function showPaymentProcessing\(/);
-  assert.match(js, /Enviado/);
-  assert.match(js, /Confirmando com o banco/);
-  assert.match(js, /Reservado/);
-  assert.match(js, /Não feche esta tela/);
+  assert.match(statusUi, /function showPaymentProcessing\(/);
+  assert.match(statusUi, /Enviado/);
+  assert.match(statusUi, /Confirmando com o banco/);
+  assert.match(statusUi, /Reservado/);
+  assert.match(statusUi, /Não feche esta tela/);
 
-  assert.match(js, /function showPaymentAwaiting\(/);
-  assert.match(js, /Não pague de novo — avisaremos no WhatsApp/);
+  assert.match(statusUi, /function showPaymentAwaiting\(/);
+  assert.match(statusUi, /Não pague de novo — avisaremos no WhatsApp/);
 
-  assert.match(js, /function showPaymentExpired\(/);
+  assert.match(statusUi, /function showPaymentExpired\(/);
 
-  assert.match(js, /function showPaymentDeclined\(/);
-  assert.match(js, /Nenhuma cobrança foi feita e seu horário continua reservado/);
-  assert.match(js, /Tentar outro cartão/);
-  assert.match(js, /Pagar com Pix \(−5%\)/);
+  assert.match(statusUi, /function showPaymentDeclined\(/);
+  assert.match(statusUi, /Nenhuma cobrança foi feita e seu horário continua reservado/);
+  assert.match(statusUi, /Tentar outro cartão/);
+  assert.match(statusUi, /Pagar com Pix \(−5%\)/);
 
-  assert.match(js, /function showPaymentSuccess\(/);
-  assert.match(js, /title:\s*"Pagamento confirmado"/);
-  assert.match(js, /Chegue 10 minutinhos antes/);
-  assert.match(js, /Falar com a Amanda/);
-  assert.match(js, /Voltar ao início/);
+  assert.match(statusUi, /function showPaymentSuccess\(/);
+  assert.match(statusUi, /title = "Pagamento confirmado"/);
+  assert.match(statusUi, /Chegue 10 minutinhos antes/);
+  assert.match(statusUi, /Falar com a Amanda/);
+  assert.match(statusUi, /Voltar ao início/);
 
   assert.match(js, /function openStudioSuccessScreen\(/);
   assert.match(js, /method: "studio"/);
-  assert.match(js, /Você paga no estúdio no dia do procedimento/);
-  assert.match(js, /Pix, cartão ou dinheiro/);
-  assert.match(js, /v1-paid-success-screen--studio/);
+  assert.match(statusUi, /Você paga no estúdio no dia do procedimento/);
+  assert.match(statusUi, /Pix, cartão ou dinheiro/);
+  assert.match(statusUi, /v1-paid-success-screen--studio/);
 
-  const successBlock = js.match(/function showPaymentSuccess[\s\S]*?\n\}/);
+  const successBlock = statusUi.match(/function showPaymentSuccess[\s\S]*?\n\}/);
   assert.ok(successBlock, "showPaymentSuccess não encontrado");
   assert.doesNotMatch(successBlock[0], /Meus agendamentos/i);
   assert.doesNotMatch(successBlock[0], /24h|24 horas|sem custo até/i);
@@ -140,17 +141,17 @@ test("Sheet Pix pede e-mail, não CPF", () => {
 test("tela final paga dedicada preserva os estados pendentes e oferece agenda/WhatsApp", () => {
   assert.match(html, /id="paidSuccessModal"/);
   assert.match(html, /v1-sparkle--tl/);
-  assert.match(js, /function openPaidSuccessScreen\(/);
+  assert.match(statusUi, /function openPaidSuccessScreen\(/);
   assert.match(js, /method: "pix"/);
   assert.match(js, /method: "card"/);
   assert.match(js, /method: "google_pay"/);
-  assert.match(js, /Adicionar à agenda/);
-  assert.match(js, /Falar com a Amanda/);
-  assert.match(js, /Voltar ao início/);
-  assert.match(js, /RG Mall · Engenho do Mato, Niterói/);
-  assert.match(js, /v1-paid-success-whatsapp-icon/);
-  assert.match(js, /v1-paid-success-map-pin/);
-  assert.doesNotMatch(js, /♧|⌖/);
+  assert.match(statusUi, /Adicionar à agenda/);
+  assert.match(statusUi, /Falar com a Amanda/);
+  assert.match(statusUi, /Voltar ao início/);
+  assert.match(statusUi, /RG Mall · Engenho do Mato, Niterói/);
+  assert.match(statusUi, /v1-paid-success-whatsapp-icon/);
+  assert.match(statusUi, /v1-paid-success-map-pin/);
+  assert.doesNotMatch(statusUi, /♧|⌖/);
   assert.match(css, /\.v1-paid-success-actions \.v1-paid-success-calendar:hover/);
   assert.match(css, /\.v1-paid-success-actions \.v1-paid-success-calendar:active/);
   assert.match(css, /\.v1-paid-success-screen--studio \.v1-success-halo/);
@@ -159,6 +160,6 @@ test("tela final paga dedicada preserva os estados pendentes e oferece agenda/Wh
   assert.match(css, /@keyframes v1StudioSuccessCircleShimmer/);
   assert.match(css, /\.v1-paid-success-whatsapp \{ color: #231F1E; \}/);
   assert.match(css, /\.v1-paid-success-whatsapp-icon \{[^}]*color: #287A50;/);
-  assert.doesNotMatch(js.match(/function openPaidSuccessScreen\([\s\S]*?\n\}/)?.[0] || "", /24h|24 horas|sem custo até/i);
+  assert.doesNotMatch(statusUi.match(/function openPaidSuccessScreen\([\s\S]*?\n\}/)?.[0] || "", /24h|24 horas|sem custo até/i);
   assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.v1-success-check[\s\S]*?stroke-dashoffset:\s*0/);
 });

@@ -670,8 +670,9 @@ test("Pix Mercado Pago: exige e valida e-mail, sem exigir CPF", async () => {
 
 test("Pix Mercado Pago: fallback da imagem do QR e restauração após reload sem dados sensíveis", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  const sessionStoreSource = await readFile(new URL("../js/payments/session-store.js", import.meta.url), "utf8");
   assert.match(mainSource, /image\.onerror = \(\) => image\.classList\.add\("hidden"\)/);
-  assert.match(mainSource, /sessionStorage\.setItem\(PIX_SESSION_KEY/);
+  assert.match(sessionStoreSource, /storage\.setItem\(key, JSON\.stringify\(data\)\)/);
   assert.match(mainSource, /restorePixPaymentSection\(\);/);
   // Sessão não some ao expirar: graça de 24h após o expiresAt.
   assert.match(mainSource, /PIX_SESSION_GRACE_MS = 24 \* 60 \* 60_000/);
@@ -687,11 +688,12 @@ test("Pix Mercado Pago: fallback da imagem do QR e restauração após reload se
 
 test("pagamento confirmado mostra sucesso animado no sheet Pix", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  const statusUiSource = await readFile(new URL("../js/payments/status-ui.js", import.meta.url), "utf8");
   const styleSource = await readFile(new URL("../styles.css", import.meta.url), "utf8");
   // Polling detecta PAID e o finish pago exibe o painel de sucesso,
   // escondendo QR/campos: estado final inequívoco, não só texto pequeno.
-  assert.match(mainSource, /function showPaymentSuccess/);
-  assert.match(mainSource, /title: "Pagamento confirmado"/);
+  assert.match(statusUiSource, /function showPaymentSuccess/);
+  assert.match(statusUiSource, /title = "Pagamento confirmado"/);
   assert.match(mainSource, /qrBox\?\.classList\.add\("hidden"\)/);
   assert.match(mainSource, /amountFormatted: order\?\.amountFormatted/);
   // Círculo/check verdes subindo, sem animação para quem reduz movimento.
