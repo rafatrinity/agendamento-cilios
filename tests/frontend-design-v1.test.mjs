@@ -45,16 +45,19 @@ test("declara os tokens cromáticos únicos do Olhar Editorial", () => {
 });
 
 test("não declara tokens customizados órfãos e preserva --shadow-soft", () => {
-  const allCss = `${css}\n${homeCss}`;
+  const allCss = css + "\n" + homeCss;
   for (const name of [
     "--ghost", "--primary", "--secondary", "--v1-gold-outline",
     "--warning", "--warning-bg", "--shadow", "--v1-blob-outline",
   ]) {
-    const escaped = name.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
-    assert.doesNotMatch(allCss, new RegExp(`(?:^|[;{])\\\\s*${escaped}\\\\s*:`, "m"), `${name} não deve ser declarado`);
+    assert.doesNotMatch(
+      allCss,
+      new RegExp("(^|[;{])\\s*" + name + "\\s*:", "m"),
+      name + " não deve ser declarado",
+    );
   }
-  assert.match(css, /--shadow-soft:\\s*0 8px 26px/);
-  assert.equal([...css.matchAll(/var\\(\\s*--shadow-soft\\s*(?:,|\\))/g)].length, 3);
+  assert.match(css, /--shadow-soft:\s*0 8px 26px/);
+  assert.equal([...css.matchAll(/var\(\s*--shadow-soft\s*(?:,|\))/g)].length, 3);
 });
 
 test("mantém contraste AA para ações e erros em fundos claros", () => {
@@ -64,11 +67,11 @@ test("mantém contraste AA para ações e erros em fundos claros", () => {
 });
 
 test("define estados dos controles realmente usados na interface", () => {
-  assert.match(css, /\\.btn-primary\\s*\\{/);
-  assert.match(catalogCss, /\\.catalog-v1-tab\\[aria-selected="true"\\]/);
-  assert.match(bookingCss, /\\.booking-payment-option:has\\(input:checked\\)/);
-  assert.match(css, /\\.field input\\[aria-invalid="true"\\]/);
-  assert.match(css, /\\.field-error,/);
+  assert.match(css, /\.btn-primary\s*\{/);
+  assert.match(catalogCss, /\.catalog-v1-tab\[aria-selected="true"\]/);
+  assert.match(bookingCss, /\.booking-payment-option:has\(input:checked\)/);
+  assert.match(css, /\.field input\[aria-invalid="true"\]/);
+  assert.match(css, /\.field-error,/);
 });
 
 test("fornece alvos de toque, foco, barra, sheets e carregamento usados", () => {
@@ -80,12 +83,12 @@ test("fornece alvos de toque, foco, barra, sheets e carregamento usados", () => 
     [paymentsCss, ".pay-v1-steps"],
     [scheduleCss, ".schedule-skeleton"],
   ]) {
-    assert.ok(source.includes(selector), `componente ausente: ${selector}`);
+    assert.ok(source.includes(selector), "componente ausente: " + selector);
   }
-  assert.match(css, /:focus-visible\\s*\\{[^}]*outline:\\s*3px/s);
-  assert.match(css, /\\.btn\\s*\\{[^}]*min-height:\\s*46px/s);
-  assert.match(catalogCss, /\\.catalog-v1-tab\\s*\\{[^}]*min-height:\\s*40px/s);
-  assert.match(homeCss, /\\.home-mobile-bar-cta\\s*\\{[^}]*min-height:\\s*56px/s);
+  assert.match(css, /:focus-visible\s*\{[^}]*outline:\s*3px/s);
+  assert.match(css, /\.btn\s*\{[^}]*min-height:\s*46px/s);
+  assert.match(catalogCss, /\.catalog-v1-tab\s*\{[^}]*min-height:\s*40px/s);
+  assert.match(homeCss, /\.home-mobile-bar-cta\s*\{[^}]*min-height:\s*56px/s);
 });
 
 test("respeita reduced motion com fade curto e sem animação espacial", () => {
