@@ -4,7 +4,9 @@ import { readFile, readdir } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 
 import {
-  fetchProBusyIntervals,\n  getCachedProBusyIntervals,\n  invalidateProBusyIntervals,
+  fetchProBusyIntervals,
+  getCachedProBusyIntervals,
+  invalidateProBusyIntervals,
   fetchCatalog,
   hasBusyOverlap,
   syncToGoogleCalendarAPI,
