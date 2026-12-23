@@ -35,8 +35,6 @@
   --border: rgba(35, 31, 30, 0.11);
   --success: #26734c;
   --success-bg: #eaf5ee;
-  --warning: #916500;
-  --warning-bg: #fff5df;
   --danger: var(--v1-error);
   --danger-bg: var(--v1-error-soft);
   --radius: 22px;
