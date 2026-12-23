@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 
 import {
   fetchProBusyIntervals,
@@ -19,6 +20,27 @@ import { maskPhone } from "../js/ui.js";
 import { CONFIG, BASE_SLOTS, getUpcomingDays, getSlotUnavailableReason, getEffectiveDurationMin, PROCEDURES, applyRemoteCatalog } from "../js/data.js";
 
 const originalFetch = globalThis.fetch;
+const pixSource = await readFile(new URL("../js/payments/pix.js", import.meta.url), "utf8");
+const cardSource = await readFile(new URL("../js/payments/card.js", import.meta.url), "utf8");
+const googlePaySource = await readFile(new URL("../js/payments/google-pay.js", import.meta.url), "utf8");
+const statusUiSource = await readFile(new URL("../js/payments/status-ui.js", import.meta.url), "utf8");
+const paymentSource = `${pixSource}\n${cardSource}\n${googlePaySource}`;
+
+test("módulos de pagamento e ponto de entrada passam na validação sintática do Node", async () => {
+  const files = [
+    "../js/main.js",
+    "../js/payments/common.js",
+    "../js/payments/pix.js",
+    "../js/payments/card.js",
+    "../js/payments/google-pay.js",
+  ];
+
+  for (const file of files) {
+    const fileUrl = new URL(file, import.meta.url);
+    const result = spawnSync(process.execPath, ["--check", fileUrl.pathname], { encoding: "utf8" });
+    assert.equal(result.status, 0, `${file} falhou em node --check:\n${result.stderr}`);
+  }
+});
 
 test("fetchCatalog deduplica concorrência e reutiliza somente o sucesso", async () => {
   const originalUrl = CONFIG.FREEBUSY_API_URL;
@@ -619,17 +641,17 @@ test("Pix Mercado Pago: dados primeiro, cartão de desconto e bottom sheet, sem 
   // Sheet sobe como detalhes, fecha sem cancelar, reabre o mesmo Pix.
   assert.match(indexSource, /id="pixSheetModal"[^>]*role="dialog" aria-modal="true"/);
   assert.match(mainSource, /openPixSheet\(booking, apiResult, null/);
-  assert.match(mainSource, /Fechar o sheet não cancela agendamento nem Pix/);
-  assert.match(mainSource, /Reabrir Pix com desconto/);
+  assert.match(pixSource, /Fechar o sheet não cancela agendamento nem Pix/);
+  assert.match(pixSource, /Reabrir Pix com desconto/);
   assert.match(styleSource, /#pixSheetModal \.pix-sheet-card \{[^}]*animation: detailsSheetRise/s);
   assert.match(styleSource, /prefers-reduced-motion/);
   // Não pago mantém reserva e valor cheio; nenhum cancelamento automático.
-  assert.match(mainSource, /expirou sem confirmação/);
-  assert.match(mainSource, /continua reservado pelo valor cheio/);
+  assert.match(pixSource, /expirou sem confirmação/);
+  assert.match(paymentSource, /continua reservado pelo valor cheio/);
   assert.doesNotMatch(mainSource, /horário foi liberado|liberar o horário|cancelar o agendamento automaticamente/i);
-  assert.match(mainSource, /pix-copy-text/);
-  assert.match(mainSource, /setInterval\(pollStatus, 5000\)/);
-  assert.doesNotMatch(mainSource, /mercadopago\.com\.br\/.*ticket/);
+  assert.match(pixSource, /pix-copy-text/);
+  assert.match(pixSource, /setInterval\(pollStatus, 5000\)/);
+  assert.doesNotMatch(paymentSource, /mercadopago\.com\.br\/.*ticket/);
   assert.match(styleSource, /\.pix-copy\s*\{[^}]*min-height:\s*48px/s);
   // Escape no sheet usa o mesmo caminho do botão/backdrop (foco no
   // botão de reabrir), não o fechamento genérico de modal.
@@ -638,24 +660,24 @@ test("Pix Mercado Pago: dados primeiro, cartão de desconto e bottom sheet, sem 
   assert.match(mainSource, /confirmBtn\?\.classList\.add\("btn-primary"\)/);
   // Reabrir após falha reaproveita somente o e-mail do Pix em memória,
   // sem auto-gerar e sem persistir PII.
-  assert.match(mainSource, /options\.clientEmail = emailInput\.value\.trim\(\)/);
-  assert.match(mainSource, /\.\.\.\(pixSheetState\?\.options \|\| \{\}\), autoGenerate: false/);
-  const pixSetup = mainSource.slice(
-    mainSource.indexOf("function setupPixPaymentSection"),
-    mainSource.indexOf("function openPixSheet")
+  assert.match(pixSource, /options\.clientEmail = emailInput\.value\.trim\(\)/);
+  assert.match(pixSource, /\.\.\.\(pixSheetState\?\.options \|\| \{\}\), autoGenerate: false/);
+  const pixSetup = pixSource.slice(
+    pixSource.indexOf("function setupPixPaymentSection"),
+    pixSource.indexOf("function openPixSheet")
   );
   assert.doesNotMatch(pixSetup, /clientTaxId|taxIdInput|CPF|pix-tax-id/);
-  assert.doesNotMatch(mainSource, /sessionStorage\.setItem\([^)]*(clientEmail|clientTaxId)/);
-  assert.doesNotMatch(mainSource, /localStorage\.setItem\([^)]*(clientEmail|clientTaxId|pixCredentials)/);
+  assert.doesNotMatch(paymentSource, /sessionStorage\.setItem\([^)]*(clientEmail|clientTaxId)/);
+  assert.doesNotMatch(paymentSource, /localStorage\.setItem\([^)]*(clientEmail|clientTaxId|pixCredentials)/);
 });
 
 test("Pix Mercado Pago: exige e valida e-mail, sem exigir CPF", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
-  assert.match(mainSource, /function isValidPixEmail/);
-  assert.match(mainSource, /Informe um e-mail válido para gerar o Pix/);
-  const pixSetup = mainSource.slice(
-    mainSource.indexOf("function setupPixPaymentSection"),
-    mainSource.indexOf("function openPixSheet")
+  assert.match(pixSource, /function isValidPixEmail/);
+  assert.match(pixSource, /Informe um e-mail válido para gerar o Pix/);
+  const pixSetup = pixSource.slice(
+    pixSource.indexOf("function setupPixPaymentSection"),
+    pixSource.indexOf("function openPixSheet")
   );
   assert.doesNotMatch(pixSetup, /isValidPixCpf|maskPixCpf|taxIdInput|clientTaxId|pix-tax-id|CPF/);
   const pixMarkup = pixSetup.slice(pixSetup.indexOf("section.innerHTML"), pixSetup.indexOf("section.querySelector"));
@@ -671,16 +693,16 @@ test("Pix Mercado Pago: exige e valida e-mail, sem exigir CPF", async () => {
 test("Pix Mercado Pago: fallback da imagem do QR e restauração após reload sem dados sensíveis", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
   const sessionStoreSource = await readFile(new URL("../js/payments/session-store.js", import.meta.url), "utf8");
-  assert.match(mainSource, /image\.onerror = \(\) => image\.classList\.add\("hidden"\)/);
+  assert.match(pixSource, /image\.onerror = \(\) => image\.classList\.add\("hidden"\)/);
   assert.match(sessionStoreSource, /storage\.setItem\(key, JSON\.stringify\(data\)\)/);
   assert.match(mainSource, /restorePixPaymentSection\(\);/);
   // Sessão não some ao expirar: graça de 24h após o expiresAt.
-  assert.match(mainSource, /PIX_SESSION_GRACE_MS = 24 \* 60 \* 60_000/);
-  assert.match(mainSource, /expiresAtMs \+ PIX_SESSION_GRACE_MS <= Date\.now\(\)/);
-  assert.match(mainSource, /clearPixSession\(\);/);
-  const saveBlock = mainSource.slice(
-    mainSource.indexOf("function savePixSession"),
-    mainSource.indexOf("function clearPixSession")
+  assert.match(pixSource, /PIX_SESSION_GRACE_MS = 24 \* 60 \* 60_000/);
+  assert.match(pixSource, /expiresAtMs \+ PIX_SESSION_GRACE_MS <= Date\.now\(\)/);
+  assert.match(pixSource, /clearPixSession\(\);/);
+  const saveBlock = pixSource.slice(
+    pixSource.indexOf("function savePixSession"),
+    pixSource.indexOf("function clearPixSession")
   );
   assert.doesNotMatch(saveBlock, /clientTaxId|clientEmail|clientName|clientPhone|cpf/i);
 });
@@ -694,8 +716,8 @@ test("pagamento confirmado mostra sucesso animado no sheet Pix", async () => {
   // escondendo QR/campos: estado final inequívoco, não só texto pequeno.
   assert.match(statusUiSource, /function showPaymentSuccess/);
   assert.match(statusUiSource, /title = "Pagamento confirmado"/);
-  assert.match(mainSource, /qrBox\?\.classList\.add\("hidden"\)/);
-  assert.match(mainSource, /amountFormatted: order\?\.amountFormatted/);
+  assert.match(pixSource, /qrBox\?\.classList\.add\("hidden"\)/);
+  assert.match(pixSource, /amountFormatted: order\?\.amountFormatted/);
   // Círculo/check verdes subindo, sem animação para quem reduz movimento.
   assert.match(styleSource, /\.payment-success \{[^}]*animation: paymentSuccessRise/s);
   assert.match(styleSource, /@keyframes paymentSuccessRise/);
@@ -707,9 +729,9 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
 
   // loadPixSession mantém sessão vencida dentro da graça (inclusive
   // marcada EXPIRED): quem decide o estado é o backend, não o relógio.
-  const loadBlock = mainSource.slice(
-    mainSource.indexOf("function loadPixSession"),
-    mainSource.indexOf("function restorePixPaymentSection")
+  const loadBlock = pixSource.slice(
+    pixSource.indexOf("function loadPixSession"),
+    pixSource.indexOf("function restorePixPaymentSection")
   );
   assert.match(loadBlock, /expiresAtMs \+ PIX_SESSION_GRACE_MS <= Date\.now\(\)/);
   assert.doesNotMatch(loadBlock, /"PAID", "EXPIRED"/);
@@ -717,16 +739,16 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
 
   // Expirar no sheet não apaga a sessão: finish guarda EXPIRED para
   // reabrir/reload reconsultar; pago continua limpando.
-  assert.match(mainSource, /keepSession && order\?\.orderId/);
-  assert.match(mainSource, /savePixSession\(\{ \.\.\.order, status: "EXPIRED" \}, booking\)/);
-  assert.match(mainSource, /keepSession: true/);
+  assert.match(pixSource, /keepSession && order\?\.orderId/);
+  assert.match(pixSource, /savePixSession\(\{ \.\.\.order, status: "EXPIRED" \}, booking\)/);
+  assert.match(pixSource, /keepSession: true/);
 
   // Restauração já vencida: consulta em segundo plano, sem abrir QR;
   // PAID vira painel de sucesso + nota paga, senão nota não pago com
   // botão de verificar.
-  const restoreBlock = mainSource.slice(
-    mainSource.indexOf("function restorePixPaymentSection"),
-    mainSource.indexOf("function setupPixPaymentSection")
+  const restoreBlock = pixSource.slice(
+    pixSource.indexOf("function restorePixPaymentSection"),
+    pixSource.indexOf("function setupPixPaymentSection")
   );
   assert.match(restoreBlock, /fetchPixOrderStatus\(saved\.orderId\)/);
   assert.match(restoreBlock, /updated\.status === "PAID"/);
@@ -738,25 +760,25 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
 
   // Sheet restaurado/reaberto consulta antes de mostrar o QR: o ramo
   // restoredOrder não chama showOrderQr, só pollStatus.
-  const restoredBranch = mainSource.slice(
-    mainSource.indexOf('setStatus("Consultando o status do pagamento Pix…")'),
-    mainSource.indexOf("} else if (options.autoGenerate)")
+  const restoredBranch = pixSource.slice(
+    pixSource.indexOf('setStatus("Consultando o status do pagamento Pix…")'),
+    pixSource.indexOf("} else if (options.autoGenerate)")
   );
   assert.match(restoredBranch, /void pollStatus\(\);/);
   assert.doesNotMatch(restoredBranch, /showOrderQr/);
 
   // pollStatus: PAID sucesso sem QR, EXPIRED não pago sem QR e com
   // sessão guardada; QR só no WAITING dentro do prazo.
-  const pollBlock = mainSource.slice(
-    mainSource.indexOf("const pollStatus = () => {"),
-    mainSource.indexOf('const emailInput = section.querySelector(".pix-email")')
+  const pollBlock = pixSource.slice(
+    pixSource.indexOf("const pollStatus = () => {"),
+    pixSource.indexOf('const emailInput = section.querySelector(".pix-email")')
   );
   assert.match(pollBlock, /updated\.status === "PAID"[\s\S]*finish\([^)]*, true\)/);
   assert.match(pollBlock, /updated\.status === "EXPIRED" \|\| locallyExpired[\s\S]*keepSession: true/);
   assert.match(pollBlock, /showOrderQr\(order\)/);
 
   // Nota de não pago mantém botão de verificar (não some ao expirar).
-  assert.match(mainSource, /button\.textContent = "Verificar se o Pix foi pago"/);
+  assert.match(pixSource, /button\.textContent = "Verificar se o Pix foi pago"/);
 
   // Restauração reflete o status atualizado na UI: PAID salvo mostra
   // sucesso de imediato sem QR/fetch; consulta vencida atualiza todos
@@ -863,8 +885,8 @@ test("Mercado Pago: api cria e consulta Pix nas rotas próprias, sem redirect", 
 
 test("Mercado Pago: único fluxo Pix e paymentIntent próprio", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
-  assert.match(mainSource, /function isPixEnabled\(\)/);
-  assert.match(mainSource, /CONFIG\.MERCADOPAGO_PIX_ENABLED/);
+  assert.match(pixSource, /function isPixEnabled\(\)/);
+  assert.match(pixSource, /CONFIG\.MERCADOPAGO_PIX_ENABLED/);
   assert.match(mainSource, /"mercadopago_pix_advance"/);
   assert.doesNotMatch(mainSource, /mercadopago\.com\.br\/.*ticket/);
 });
@@ -924,45 +946,45 @@ test("Cartão Mercado Pago: Brick tokeniza no navegador, 1x, sem dado bruto", as
   ]);
   assert.doesNotMatch(indexSource, /id="payCardBtn"/);
   assert.match(indexSource, /id="cardSheetModal"/);
-  assert.match(mainSource, /function isCardEnabled\(\)/);
-  assert.match(mainSource, /MERCADOPAGO_PUBLIC_KEY/);
-  assert.match(mainSource, /sdk\.mercadopago\.com\/js\/v2/);
-  assert.match(mainSource, /bricksBuilder\.create\("cardPayment", "cardBrickContainer"/);
-  assert.match(mainSource, /included: \["credit_card"\]/);
-  assert.match(mainSource, /maxInstallments: 1/);
-  assert.match(mainSource, /paymentType: "credit_card"/);
-  assert.match(mainSource, /baseColor: "#A66252"/);
-  assert.match(mainSource, /cardToken: formData\?\.token/);
+  assert.match(cardSource, /function isCardEnabled\(\)/);
+  assert.match(cardSource, /MERCADOPAGO_PUBLIC_KEY/);
+  assert.match(cardSource, /sdk\.mercadopago\.com\/js\/v2/);
+  assert.match(cardSource, /bricksBuilder\.create\("cardPayment", "cardBrickContainer"/);
+  assert.match(cardSource, /included: \["credit_card"\]/);
+  assert.match(cardSource, /maxInstallments: 1/);
+  assert.match(cardSource, /paymentType: "credit_card"/);
+  assert.match(cardSource, /baseColor: "#A66252"/);
+  assert.match(cardSource, /cardToken: formData\?\.token/);
   // Device ID do SDK (#143): capturado no submit, sem persistir.
-  assert.match(mainSource, /window\.MP_DEVICE_SESSION_ID/);
-  assert.match(mainSource, /\.\.\.\(deviceId \? \{ deviceId \} : \{\}\)/);
-  assert.doesNotMatch(mainSource, /(localStorage|sessionStorage)\.setItem\([^)]*device/i);
+  assert.match(cardSource, /window\.MP_DEVICE_SESSION_ID/);
+  assert.match(cardSource, /\.\.\.\(deviceId \? \{ deviceId \} : \{\}\)/);
+  assert.doesNotMatch(cardSource, /(localStorage|sessionStorage)\.setItem\([^)]*device/i);
   assert.match(mainSource, /mercadopago_card_advance/);
   // Cartão é preço cheio: desconto de 5% só no Pix.
   assert.match(indexSource, /id="cardSheetTitle">Pagar com cartão</);
   assert.doesNotMatch(indexSource, /Cartão com 5% de desconto/);
-  assert.doesNotMatch(mainSource, /Pagar no cartão com desconto|cartão confirmado com desconto/);
+  assert.doesNotMatch(cardSource, /Pagar no cartão com desconto|cartão confirmado com desconto/);
   assert.match(mainSource, /Confirmar com cartão · \$\{formatBRL\(effectivePrice\)\}/);
-  assert.match(mainSource, /Fechar o sheet não cancela agendamento nem pagamento/);
-  assert.doesNotMatch(mainSource, /cardNumber|securityCode|expirationDate/);
+  assert.match(cardSource, /Fechar o sheet não cancela agendamento nem pagamento/);
+  assert.doesNotMatch(cardSource, /cardNumber|securityCode|expirationDate/);
 });
 
 test("Cartão Mercado Pago: reabertura restaura IN_ANALYSIS/PAID sem Brick novo", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
-  assert.match(mainSource, /setupCardPaymentSection\(content, booking, apiResult, options, restoredOrder\)/);
-  assert.match(mainSource, /restoredOrder\?\.orderId[\s\S]*?não é preciso pagar de novo/);
-  assert.match(mainSource, /saved\.bookingEventId === apiResult\?\.eventId/);
+  assert.match(cardSource, /setupCardPaymentSection\(content, booking, apiResult, options, restoredOrder\)/);
+  assert.match(cardSource, /restoredOrder\?\.orderId[\s\S]*?não é preciso pagar de novo/);
+  assert.match(cardSource, /saved\.bookingEventId === apiResult\?\.eventId/);
 });
 
 test("Cartão Mercado Pago: restauração pós-refresh faz polling com teto", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
-  const restoreBlock = mainSource.slice(
-    mainSource.indexOf("function restoreCardPaymentSection()"),
-    mainSource.indexOf("// Valor com desconto em centavos")
+  const restoreBlock = cardSource.slice(
+    cardSource.indexOf("function restoreCardPaymentSection()"),
+    cardSource.length
   );
   assert.match(restoreBlock, /setInterval\(\(\) => \{[\s\S]*?attempts > 120/);
   assert.match(restoreBlock, /applyStatus\(updated\)/);
-  assert.match(mainSource, /CARD_POLL_MAX_ATTEMPTS = 120/);
+  assert.match(cardSource, /CARD_POLL_MAX_ATTEMPTS = 120/);
 });
 
 test("Google Pay Mercado Pago: flag desligada, Merchant ID vazio, TEST (fail-closed)", () => {
@@ -1018,30 +1040,30 @@ test("Google Pay Mercado Pago: SDK exibe botão, preço cheio, sem dado bruto", 
   ]);
   assert.doesNotMatch(indexSource, /id="payGooglePayBtn"/);
   assert.match(indexSource, /id="googlePaySheetModal"/);
-  assert.match(mainSource, /function isGooglePayEnabled\(\)/);
-  assert.match(mainSource, /GOOGLE_PAY_MERCHANT_ID/);
-  assert.match(mainSource, /bricksBuilder\.create\("googlePay", "googlePayContainer"/);
+  assert.match(googlePaySource, /function isGooglePayEnabled\(\)/);
+  assert.match(googlePaySource, /GOOGLE_PAY_MERCHANT_ID/);
+  assert.match(googlePaySource, /bricksBuilder\.create\("googlePay", "googlePayContainer"/);
   assert.match(mainSource, /mercadopago_google_pay_advance/);
   assert.match(mainSource, /Confirmar com Google Pay · \$\{formatBRL\(effectivePrice\)\}/);
-  assert.doesNotMatch(mainSource, /Google Pay com desconto|Google Pay confirmado com desconto/);
-  assert.doesNotMatch(mainSource, /cardNumber|securityCode|expirationDate/);
+  assert.doesNotMatch(googlePaySource, /Google Pay com desconto|Google Pay confirmado com desconto/);
+  assert.doesNotMatch(googlePaySource, /cardNumber|securityCode|expirationDate/);
  });
 
 test("Sucesso restaurado: Pix menciona desconto de 5%, cartão preço cheio não", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
-  const pixRestore = mainSource.slice(
-    mainSource.indexOf("function restorePixPaymentSection()"),
-    mainSource.indexOf("function openPixSheet")
+  const pixRestore = pixSource.slice(
+    pixSource.indexOf("function restorePixPaymentSection()"),
+    pixSource.indexOf("function setupPixPaymentSection")
   );
-  const cardRestore = mainSource.slice(
-    mainSource.indexOf("function restoreCardPaymentSection()"),
-    mainSource.indexOf("// Valor com desconto em centavos")
+  const cardRestore = cardSource.slice(
+    cardSource.indexOf("function restoreCardPaymentSection()"),
+    cardSource.length
   );
   assert.match(pixRestore, /note: "Seu horário está reservado e pago com desconto de 5%/);
   assert.doesNotMatch(cardRestore, /pago com desconto/);
   assert.match(cardRestore, /note: "Seu horário está reservado e pago\./);
   // Fallback do sucesso é neutro: desconto só via note explícito do Pix.
-  assert.doesNotMatch(mainSource, /\|\| "Seu horário está reservado e pago com desconto/);
+  assert.doesNotMatch(statusUiSource, /\|\| "Seu horário está reservado e pago com desconto/);
 });
 
 // --- Homologação (#98) ---
