@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { createPaymentCommon } from "../js/payments/common.js";
 
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const js = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
@@ -30,6 +31,49 @@ test("módulos de pagamento mantêm API pública mínima e dependências especí
   assert.doesNotMatch(pix, /function (buildAmandaWhatsAppUrl|goHomeFromSheet|openStudioSuccessScreen|discountedAmountCents)\(/);
   assert.doesNotMatch(js, /\b(savePixSession|clearPixSession|setupPixPaymentSection|updatePixReopenNote|saveCardSession|clearCardSession|unmountCardBrick|setupCardPaymentSection|updateCardReopenNote|saveGooglePaySession|clearGooglePaySession|loadGooglePaySession|unmountGooglePay|extractGooglePayToken|setupGooglePayPaymentSection|updateGooglePayReopenNote)\b/);
   assert.match(card, /loadMercadoPagoSdk/); // API interna consumida pelo Google Pay.
+});
+
+test("helpers de pagamento são inicializados antes da UI e fecham o sheet correto", () => {
+  const bridgeIndex = js.indexOf("const paymentBridge = {};");
+  const helpersIndex = js.indexOf("const { buildAmandaWhatsAppUrl, goHomeFromSheet", bridgeIndex);
+  const configureIndex = js.indexOf("configurePaymentStatusUI({");
+  assert.ok(bridgeIndex >= 0 && helpersIndex > bridgeIndex && configureIndex > helpersIndex,
+    "paymentCommon deve ser inicializado antes de configurePaymentStatusUI");
+  const commonSetup = js.slice(bridgeIndex, configureIndex);
+  for (const dependency of ["closePixSheet", "closeCardSheet", "closeGooglePaySheet"]) {
+    assert.match(commonSetup, new RegExp(dependency + ": \\(\\) => paymentBridge\\."));
+  }
+
+  const originalDocument = globalThis.document;
+  const closed = [];
+  let scrolled = false;
+  globalThis.document = {
+    getElementById(id) {
+      assert.equal(id, "inicio");
+      return { scrollIntoView() { scrolled = true; } };
+    },
+  };
+  try {
+    const common = createPaymentCommon({
+      CONFIG: { PIX_DISCOUNT_PERCENT: 5 },
+      openPaidSuccessScreen() {},
+      buildGoogleCalendarLink() { return ""; },
+      formatBRL() { return ""; },
+      closePixSheet() { closed.push("pix"); },
+      closeCardSheet() { closed.push("card"); },
+      closeGooglePaySheet() { closed.push("google-pay"); },
+      closeActiveModal() { closed.push("other"); },
+    });
+    common.goHomeFromSheet("pixSheetModal");
+    common.goHomeFromSheet("cardSheetModal");
+    common.goHomeFromSheet("googlePaySheetModal");
+    common.goHomeFromSheet("unknown");
+    assert.deepEqual(closed, ["pix", "card", "google-pay", "other"]);
+    assert.equal(scrolled, true);
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
 });
 
 test("index.html carrega css/payments-v1.css e preserva IDs dos sheets", () => {
