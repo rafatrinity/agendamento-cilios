@@ -269,31 +269,6 @@ body:has(.catalog-bottom-bar.hidden) .catalog-v1 {
   white-space: nowrap;
 }
 
-.catalog-v1-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 4px;
-}
-
-.catalog-v1-actions .btn {
-  min-height: 44px;
-  padding: 10px 14px;
-  font-size: 0.88rem;
-}
-
-.catalog-v1-actions .catalog-v1-waitlist-btn {
-  flex: 1 1 auto;
-  min-height: 44px;
-  border: 1px solid rgba(140, 79, 64, 0.35);
-  border-radius: 14px;
-  background: var(--v1-surface);
-  color: var(--v1-terracotta-dark);
-  font-weight: 600;
-}
-
 /* Barra inferior fixa: fica abaixo dos modais (z-index 60) e da consultoria (z-index 80). */
 .catalog-bottom-bar {
   z-index: 45;

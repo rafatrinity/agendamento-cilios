@@ -25,7 +25,7 @@ export function getShortestAvailableDurationMin(procedures = PROCEDURES, nowMs =
   }
   return shortest;
 }
-export const MAX_NEXT_SLOT_DAYS_CHECKED = 14;
+const MAX_NEXT_SLOT_DAYS_CHECKED = 14;
 
 function getCivilDateKey(nowMs) {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -123,7 +123,7 @@ export function getCheapestMaintenancePrice(procedures = PROCEDURES, nowMs = Dat
   return minPrice;
 }
 
-export function updateBottomBarPrice(procedures = PROCEDURES, nowMs = Date.now()) {
+function updateBottomBarPrice(procedures = PROCEDURES, nowMs = Date.now()) {
   const priceEl = document.getElementById("homeBottomBarPrice");
   const labelEl = document.getElementById("homeBottomBarLabel");
   if (!priceEl) return;
@@ -139,7 +139,7 @@ export function updateBottomBarPrice(procedures = PROCEDURES, nowMs = Date.now()
   priceEl.textContent = `${formatBRL(minPrice)} · manutenção`;
 }
 
-export function applyNextSlotCardState(result) {
+function applyNextSlotCardState(result) {
   const card = document.getElementById("heroNextSlotCard");
   const valueEl = document.getElementById("heroNextSlotValue");
   if (!card || !valueEl) return;
@@ -161,7 +161,7 @@ export function applyNextSlotCardState(result) {
   }
 }
 
-export function initHomeV1() {
+function initHomeV1() {
   // Atualiza preço imediatamente com fallback estático (sem preço fixo duplicado no HTML)
   updateBottomBarPrice(PROCEDURES);
 

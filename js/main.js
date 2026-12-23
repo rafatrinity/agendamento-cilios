@@ -90,7 +90,7 @@ let selectedPaymentMethod = "salon";
 let lastReviewBooking = null;
 
 function getClientBookingSection() {
-  return document.getElementById("seuAgendamento") || document.getElementById("meusAgendamentos");
+  return document.getElementById("seuAgendamento");
 }
 
 function isRemovalOnlyProc(proc = state.selectedProc) {
@@ -3750,7 +3750,6 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.getElementById("closeModalBtn").addEventListener("click", closeBookingModal);
-  document.getElementById("cancelModalBtn")?.addEventListener("click", closeBookingModal);
   document.getElementById("bookingModal").addEventListener("click", (event) => {
     if (event.target.id === "bookingModal") closeBookingModal();
   });
