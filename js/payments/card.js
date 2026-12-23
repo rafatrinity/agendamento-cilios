@@ -468,19 +468,5 @@ function restoreCardPaymentSection() {
 }
 
 
-// Google Pay via Mercado Pago (#101): o SDK JS do Mercado Pago
-// verifica a carteira, exibe o botão oficial e gera o token a partir
-// dos dados protegidos do Google Pay (gateway/gatewayMerchantId são
-// automáticos pelo SDK). Flag desligada, sem Public Key ou, em
-// PRODUCTION, sem Merchant ID = nenhum botão e nenhum SDK carregado
-// (fail-closed). Preço cheio: os 5% valem só no Pix. Não pagar/
-// recusar nunca cancela. A forma exata do callback do SDK precisa
-// ser confirmada no sandbox com a conta habilitada; o adaptador
-// abaixo isola essa leitura num único ponto.
-let googlePayTimers = [];
-let googlePaySheetState = null;
-let googlePayController = null;
-
-
   return { isCardEnabled, stopCardTimers, loadMercadoPagoSdk, saveCardSession, clearCardSession, loadCardSession, unmountCardBrick, setupCardPaymentSection, openCardSheet, closeCardSheet, addCardReopenNote, updateCardReopenNote, restoreCardPaymentSection };
 }
