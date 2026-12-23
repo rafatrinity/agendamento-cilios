@@ -63,6 +63,23 @@ export async function findNextAvailableSlot({
 }
 
 
-export function shouldRefreshBookingModalOnVisibility({ visibilityState, modalId }) {
-  return visibilityState === "visible" && modalId === "bookingModal";
+/**
+ * Registra a revalidação da agenda quando a aba volta a ficar visível.
+ * A leitura do modal ativo é feita no momento do evento, não no binding.
+ */
+export function bindBookingModalVisibilityRefresh({
+  documentRef,
+  getActiveModalId,
+  refreshSlots
+} = {}) {
+  if (!documentRef?.addEventListener ||
+      typeof getActiveModalId !== "function" ||
+      typeof refreshSlots !== "function") return;
+
+  documentRef.addEventListener("visibilitychange", () => {
+    if (documentRef.visibilityState === "visible" &&
+        getActiveModalId() === "bookingModal") {
+      void refreshSlots();
+    }
+  });
 }
