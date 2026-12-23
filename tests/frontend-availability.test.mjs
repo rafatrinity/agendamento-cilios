@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 
 import {
   fetchProBusyIntervals,
@@ -24,6 +25,22 @@ const cardSource = await readFile(new URL("../js/payments/card.js", import.meta.
 const googlePaySource = await readFile(new URL("../js/payments/google-pay.js", import.meta.url), "utf8");
 const statusUiSource = await readFile(new URL("../js/payments/status-ui.js", import.meta.url), "utf8");
 const paymentSource = `${pixSource}\n${cardSource}\n${googlePaySource}`;
+
+test("módulos de pagamento e ponto de entrada passam na validação sintática do Node", async () => {
+  const files = [
+    "../js/main.js",
+    "../js/payments/common.js",
+    "../js/payments/pix.js",
+    "../js/payments/card.js",
+    "../js/payments/google-pay.js",
+  ];
+
+  for (const file of files) {
+    const fileUrl = new URL(file, import.meta.url);
+    const result = spawnSync(process.execPath, ["--check", fileUrl.pathname], { encoding: "utf8" });
+    assert.equal(result.status, 0, `${file} falhou em node --check:\n${result.stderr}`);
+  }
+});
 
 test("fetchCatalog deduplica concorrência e reutiliza somente o sucesso", async () => {
   const originalUrl = CONFIG.FREEBUSY_API_URL;
