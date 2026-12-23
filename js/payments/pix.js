@@ -1,6 +1,6 @@
 // Payment flow module. Dependencies are injected by js/main.js.
 export function createPixPaymentModule(deps) {
-  const { CONFIG, saveSession, loadSession, clearSession, showPaymentProcessing, showPaymentExpired, showPaymentDeclined, showPaymentSuccess, openPaidSuccessScreen, getClientBookingSection, showModal, closeActiveModal, buildGoogleCalendarLink, formatBRL, fetchPixOrderStatus, createPixOrder, isCardEnabled, openCardSheet, closeCardSheet, closeGooglePaySheet, openStudioSuccessScreen, discountedAmountCents } = deps;
+  const { CONFIG, saveSession, loadSession, clearSession, showPaymentProcessing, showPaymentExpired, showPaymentDeclined, showPaymentSuccess, openPaidSuccessScreen, getClientBookingSection, showModal, closeActiveModal, buildGoogleCalendarLink, formatBRL, fetchPixOrderStatus, createPixOrder, isCardEnabled, openCardSheet, openStudioSuccessScreen, discountedAmountCents } = deps;
 let pixTimers = [];
   let pixSheetState = null;
 function isPixEnabled() {
