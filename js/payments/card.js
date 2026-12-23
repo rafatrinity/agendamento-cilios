@@ -466,5 +466,5 @@ function restoreCardPaymentSection() {
     cardTimers.push(timer);
   });
 }
-  return { isCardEnabled, stopCardTimers, loadCardSession, openCardSheet, closeCardSheet, addCardReopenNote, restoreCardPaymentSection };
+  return { isCardEnabled, stopCardTimers, loadMercadoPagoSdk, loadCardSession, openCardSheet, closeCardSheet, addCardReopenNote, restoreCardPaymentSection };
 }
