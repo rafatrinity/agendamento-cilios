@@ -271,8 +271,6 @@ function showPaymentSuccess(section, {
   return success;
 }
 
-
-
 function formatPaidSuccessTimeRange(booking) {
   const start = String(booking?.time || "").slice(0, 5);
   const duration = Number(booking?.proc?.durationMin) || 0;
@@ -344,7 +342,6 @@ function openPaidSuccessScreen(booking, {
   }
   getDependencies().showModal("paidSuccessModal");
 }
-
 
 export {
   createOutcomeButton,
