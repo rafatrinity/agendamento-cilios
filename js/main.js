@@ -1706,8 +1706,9 @@ function clearCardSession() {
   clearSession(CARD_SESSION_KEY);
 }
 function loadCardSession() {
-  const saved = loadSession(CARD_SESSION_KEY);
-  if (!saved?.orderId || ["DECLINED", "CANCELED", "EXPIRED"].includes(saved.status)) {
+  const saved = loadSession(CARD_SESSION_KEY, { onInvalid: clearCardSession });
+  if (!saved) return null;
+  if (!saved.orderId || ["DECLINED", "CANCELED", "EXPIRED"].includes(saved.status)) {
     clearCardSession();
     return null;
   }
@@ -2170,8 +2171,9 @@ function clearGooglePaySession() {
   clearSession(GOOGLE_PAY_SESSION_KEY);
 }
 function loadGooglePaySession() {
-  const saved = loadSession(GOOGLE_PAY_SESSION_KEY);
-  if (!saved?.orderId || ["DECLINED", "CANCELED", "EXPIRED"].includes(saved.status)) {
+  const saved = loadSession(GOOGLE_PAY_SESSION_KEY, { onInvalid: clearGooglePaySession });
+  if (!saved) return null;
+  if (!saved.orderId || ["DECLINED", "CANCELED", "EXPIRED"].includes(saved.status)) {
     clearGooglePaySession();
     return null;
   }
