@@ -1,4 +1,3 @@
-import { renderSlots } from "./main.js";
 import { CONFIG } from "./data.js";
 import { state } from "./state.js";
 import { showToast } from "./ui.js";
@@ -15,7 +14,7 @@ function prefillSessionFields(user) {
   }
 }
 
-export function updateGoogleUI() {
+export function updateGoogleUI({ onRenderSlots } = {}) {
   const headerBtn = document.getElementById("headerGoogleBtn");
   const headerLabel = document.getElementById("headerGoogleLabel");
   const discBox = document.getElementById("googleDisconnectedBox");
@@ -48,11 +47,11 @@ export function updateGoogleUI() {
     discBox?.classList.remove("hidden");
     connBox?.classList.add("hidden");
   }
-  renderSlots();
+  onRenderSlots?.();
   window.dispatchEvent(new Event("google-user-updated"));
 }
 
-export function parseJwt(token) {
+function parseJwt(token) {
   const base64Url = token.split(".")[1];
   const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
   const jsonPayload = decodeURIComponent(
@@ -64,7 +63,7 @@ export function parseJwt(token) {
   return JSON.parse(jsonPayload);
 }
 
-export function initGoogleIdentity() {
+export function initGoogleIdentity({ onAuthChange } = {}) {
   if (!CONFIG.GOOGLE_CLIENT_ID || !window.google?.accounts?.id || state.gsiInitialized) return;
   google.accounts.id.initialize({
     client_id: CONFIG.GOOGLE_CLIENT_ID,
@@ -78,7 +77,7 @@ export function initGoogleIdentity() {
           email: profile.email || "",
           picture: profile.picture || ""
         };
-        updateGoogleUI();
+        updateGoogleUI({ onRenderSlots: onAuthChange });
         showToast("Dados preenchidos com sua conta Google nesta sessão.");
       } catch {
         showToast("Não foi possível ler os dados do Google.");
@@ -88,12 +87,12 @@ export function initGoogleIdentity() {
   state.gsiInitialized = true;
 }
 
-export function connectGoogleAccount() {
+export function connectGoogleAccount({ onAuthChange } = {}) {
   if (!CONFIG.GOOGLE_CLIENT_ID || !window.google?.accounts?.id) {
     showToast("Serviço de login Google ainda carregando. Tente novamente.");
     return;
   }
-  initGoogleIdentity();
+  initGoogleIdentity({ onAuthChange });
   google.accounts.id.prompt((notification) => {
     if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
       const discBox = document.getElementById("googleDisconnectedBox");
@@ -109,9 +108,9 @@ export function connectGoogleAccount() {
   });
 }
 
-export function disconnectGoogleAccount() {
+export function disconnectGoogleAccount({ onAuthChange } = {}) {
   state.googleUser = null;
   state.accessToken = null;
-  updateGoogleUI();
+  updateGoogleUI({ onRenderSlots: onAuthChange });
   showToast("Dados Google removidos desta sessão.");
 }
