@@ -144,6 +144,18 @@ function setupGooglePayPaymentSection(content, booking, apiResult, options = {},
     });
   };
 
+  const resetForRetry = () => {
+    stopGooglePayTimers();
+    finished = false;
+    pollAttempts = 0;
+    order = null;
+    if (googlePaySheetState) {
+      googlePaySheetState.finished = false;
+      googlePaySheetState.paid = false;
+      googlePaySheetState.order = null;
+    }
+  };
+
   const showDeclinedState = () => {
     clearOutcomePanels();
     hideChrome();
@@ -156,6 +168,7 @@ function setupGooglePayPaymentSection(content, booking, apiResult, options = {},
       retryLabel: "Tentar de novo",
       canUsePix: isPixEnabled(),
       onRetry: () => {
+        resetForRetry();
         showChrome();
         void renderGooglePay();
       },
@@ -301,6 +314,7 @@ function setupGooglePayPaymentSection(content, booking, apiResult, options = {},
     }
   };
   retryBtn.addEventListener("click", () => {
+    resetForRetry();
     showChrome();
     void renderGooglePay();
   });
