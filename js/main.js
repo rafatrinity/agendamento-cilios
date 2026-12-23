@@ -602,6 +602,18 @@ function chooseRecommendation(procId) {
 
 let activeModalId = null;
 
+// Inicializar os helpers antes de configurar a UI de status, que captura
+// buildAmandaWhatsAppUrl e goHomeFromSheet imediatamente.
+const paymentBridge = {};
+const paymentCommon = createPaymentCommon({
+  CONFIG, openPaidSuccessScreen, buildGoogleCalendarLink, formatBRL,
+  closePixSheet: () => paymentBridge.closePixSheet?.(),
+  closeCardSheet: () => paymentBridge.closeCardSheet?.(),
+  closeGooglePaySheet: () => paymentBridge.closeGooglePaySheet?.(),
+  closeActiveModal,
+});
+const { buildAmandaWhatsAppUrl, goHomeFromSheet, openStudioSuccessScreen, discountedAmountCents } = paymentCommon;
+
 configurePaymentStatusUI({
   buildAmandaWhatsAppUrl,
   goHomeFromSheet,
@@ -1527,13 +1539,6 @@ async function handleBookingSubmit(event, intent = "salon") {
 }
 
 
-const paymentBridge = {};
-const paymentCommon = createPaymentCommon({
-  CONFIG, openPaidSuccessScreen, buildGoogleCalendarLink, formatBRL,
-  closePixSheet: () => paymentBridge.closePixSheet?.(),
-  closeActiveModal,
-});
-const { buildAmandaWhatsAppUrl, goHomeFromSheet, openStudioSuccessScreen, discountedAmountCents } = paymentCommon;
 const paymentCommonDependencies = {
   CONFIG, saveSession, loadSession, clearSession,
   showPaymentProcessing, showPaymentDeclined, showPaymentSuccess, openPaidSuccessScreen,
