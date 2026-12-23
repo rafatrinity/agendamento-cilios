@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const [css, homeCss, catalogCss, bookingCss, paymentsCss, scheduleCss] = await Promise.all([
+const [css, homeCss, catalogCss, bookingCss, paymentsCss, scheduleCss, indexHtml, homologacaoHtml] = await Promise.all([
   readFile(new URL("../styles.css", import.meta.url), "utf8"),
   readFile(new URL("../css/home-v1.css", import.meta.url), "utf8"),
   readFile(new URL("../css/catalog-v1.css", import.meta.url), "utf8"),
   readFile(new URL("../css/booking-v1.css", import.meta.url), "utf8"),
   readFile(new URL("../css/payments-v1.css", import.meta.url), "utf8"),
   readFile(new URL("../css/schedule-v1.css", import.meta.url), "utf8"),
+  readFile(new URL("../index.html", import.meta.url), "utf8"),
+  readFile(new URL("../homologacao.html", import.meta.url), "utf8"),
 ]);
 
 const allCss = [css, homeCss, catalogCss, bookingCss, paymentsCss, scheduleCss].join("\n");
@@ -73,6 +75,24 @@ test("issue #201: keyframes não colidem entre Home e pagamentos", () => {
   for (const name of ["v1-card-enter", "v1-spin", "v1-skeleton-shimmer", "v1-progress-indeterminate"]) {
     assert.doesNotMatch(allCss, new RegExp("@keyframes\\s+" + name + "\\s*\\{"));
   }
+});
+
+
+test("consultoria flutuante permanece preservada, mas desativada e inacessível", () => {
+  for (const html of [indexHtml, homologacaoHtml]) {
+    assert.match(html, /<div id="consultFloatingWidget" class="consult-floating-widget" hidden aria-hidden="true" inert>/);
+    assert.match(html, /<section id="consultPanel"/);
+    assert.match(html, /<button id="consultFloatingBtn"/);
+  }
+  assert.match(css, /\.consult-floating-widget\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
+  const widgetRules = [...css.matchAll(/\.consult-floating-widget\s*\{([^}]*)\}/g)];
+  assert.ok(widgetRules.length >= 2, "as regras do widget devem continuar preservadas");
+  assert.ok(widgetRules.every(([, rule]) => /z-index:\s*50\s*;/.test(rule)), "widget deve ficar abaixo dos modais");
+});
+
+test("animações independentes preservam reduced motion", () => {
+  assert.match(homeCss, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.hero-proof-stars span\s*\{\s*animation:\s*none/);
+  assert.match(paymentsCss, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.v1-success-halo,[\s\S]*?\.v1-sparkle\s*\{\s*animation:\s*none\s*!important/);
 });
 
 test("mantém contraste AA para ações e erros em fundos claros", () => {
