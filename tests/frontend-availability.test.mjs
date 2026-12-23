@@ -1604,6 +1604,7 @@ test("FreeBusy não armazena falhas HTTP, de rede ou JSON/payload inválido", as
     async () => ({ ok: true, async json() { return { busy: [{ start: "bad", end: "bad" }] }; } }),
     async () => ({ ok: true, async json() { return { busy: [{ start: 1790000000000, end: "2026-12-13T11:00:00Z" }] }; } }),
     async () => ({ ok: true, async json() { return { busy: [{ start: "2026-12-13T10:00:00Z", end: null }] }; } }),
+    async () => ({ ok: true, async json() { return { busy: [{ start: "2026-12-13 10:00", end: "2026-12-13 11:00" }] }; } }),
   ];
   try {
     for (const scenario of scenarios) {
