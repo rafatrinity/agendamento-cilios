@@ -67,15 +67,15 @@ test("Pix mantém janela de 30 min, contagem, QR, copia-e-cola e desconto de 5% 
 });
 
 test("E-mail e CPF ficam só em memória (nunca persistidos em sessionStorage ou localStorage)", () => {
-  const savePixBlock = pix.match(/function savePixSession[\s\S]*?\n  }/);
+  const savePixBlock = pix.match(/function savePixSession[\s\S]*?\n}/);
   assert.ok(savePixBlock, "savePixSession não encontrado");
   assert.doesNotMatch(savePixBlock[0], /clientEmail|clientTaxId|cpf/i);
 
-  const saveCardBlock = card.match(/function saveCardSession[\s\S]*?\n  }/);
+  const saveCardBlock = card.match(/function saveCardSession[\s\S]*?\n}/);
   assert.ok(saveCardBlock, "saveCardSession não encontrado");
   assert.doesNotMatch(saveCardBlock[0], /clientEmail|clientTaxId|cpf/i);
 
-  const saveGpBlock = googlePay.match(/function saveGooglePaySession[\s\S]*?\n  }/);
+  const saveGpBlock = googlePay.match(/function saveGooglePaySession[\s\S]*?\n}/);
   assert.ok(saveGpBlock, "saveGooglePaySession não encontrado");
   assert.doesNotMatch(saveGpBlock[0], /clientEmail|clientTaxId|cpf/i);
 });
