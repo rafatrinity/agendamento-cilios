@@ -1662,5 +1662,5 @@ test("Home e modal usam o mesmo fetchProBusyIntervals e cache compartilhado", as
   assert.match(homeSource, /getBusyIntervals = fetchProBusyIntervals/);
   assert.match(mainSource, /await fetchProBusyIntervals\(day\.iso\)/);
   assert.match(mainSource, /getCachedProBusyIntervals\(day\.iso\)/);
-  assert.match(mainSource, /document\\.addEventListener\\("visibilitychange"[\\s\\S]*?activeModalId === "bookingModal"[\\s\\S]*?renderSlots\\(\\)/);
+  assert.match(mainSource, /document\.addEventListener\("visibilitychange"[\s\S]*?activeModalId === "bookingModal"[\s\S]*?renderSlots\(\)/);
 });
