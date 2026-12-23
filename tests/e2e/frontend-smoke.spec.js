@@ -231,7 +231,7 @@ test("waitlist contact validation blocks invalid data and keeps external WhatsAp
 });
 
 for (const width of [360, 390, 1280]) {
-  test(\`layout at \${width}px has no horizontal document overflow\`, async ({ page }) => {
+  test(`layout at ${width}px has no horizontal document overflow`, async ({ page }) => {
     await isolateExternalServices(page);
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
