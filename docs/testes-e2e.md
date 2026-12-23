@@ -7,7 +7,7 @@ Os smoke tests usam Playwright com Chromium e servem o frontend estático localm
 Na raiz do repositório:
 
 ```bash
-npm install
+npm ci
 npx playwright install chromium
 ```
 
@@ -31,7 +31,9 @@ O Playwright inicia automaticamente `scripts/serve-static.mjs` em
 - Chamadas de catálogo e disponibilidade ao endpoint de backend são interceptadas e respondidas por fixtures vazias/determinísticas.
 - Chamadas de agendamento e de criação/consulta de pagamentos nunca chegam ao backend: são respondidas localmente com erro.
 - Google Identity, fontes e SDKs externos recebem respostas inertes; nenhum SDK de pagamento é executado.
+- Os 14 casos (incluindo os três viewports) usam relógio fixo em horário comercial de São Paulo, evitando dependência da hora real do runner.
 - A suíte cobre loading, erro/retry e dia sem horários, além da seleção de horário.
+- Um `afterEach` comum verifica erros JavaScript, falhas de assets locais e requisições inseguras ao backend em todos os cenários.
 - O fluxo de agendamento cobre data, cuidados, contato, validação, resumo e retorno entre etapas.
 - Os cenários de teclado verificam foco visível, contenção de foco no modal e restauração de foco nos sheets.
 - A suíte não usa credenciais, dados pessoais, Google Calendar, Firestore ou serviços externos.
