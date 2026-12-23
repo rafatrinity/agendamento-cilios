@@ -28,11 +28,33 @@ jobs:
         with:
           node-version: 22
 
-      # Os testes injetam auth/fetch mockados; não usam credenciais,
-      # Google Calendar, WhatsApp ou e-mail reais.
       - name: Testes do backend
         working-directory: backend
         run: npm test
 
-      - name: Testes do frontend
-        run: node --test tests/*.test.mjs
+      - name: Testes unitários do frontend
+        run: npm test
+
+  browser-smoke:
+    name: E2E — navegador real
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm install
+
+      - name: Instalar Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Executar testes de navegador
+        run: npm run test:e2e
