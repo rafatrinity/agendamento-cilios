@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+const [css, homeCss, catalogCss, bookingCss, paymentsCss, scheduleCss] = await Promise.all([
+  readFile(new URL("../styles.css", import.meta.url), "utf8"),
+  readFile(new URL("../css/home-v1.css", import.meta.url), "utf8"),
+  readFile(new URL("../css/catalog-v1.css", import.meta.url), "utf8"),
+  readFile(new URL("../css/booking-v1.css", import.meta.url), "utf8"),
+  readFile(new URL("../css/payments-v1.css", import.meta.url), "utf8"),
+  readFile(new URL("../css/schedule-v1.css", import.meta.url), "utf8"),
+]);
 
 const tokens = {
   "--v1-bg": "#FAF7F4",
@@ -13,7 +20,6 @@ const tokens = {
   "--v1-terracotta-dark": "#8C4F40",
   "--v1-gold": "#9E7B4F",
   "--v1-glow": "#D9A441",
-  "--v1-blob-outline": "#C9973F",
   "--v1-error": "#C0392B",
   "--v1-error-soft": "#F0CACA",
   "--v1-error-ink": "#8F2118",
@@ -38,42 +44,48 @@ test("declara os tokens cromáticos únicos do Olhar Editorial", () => {
   }
 });
 
+test("não declara tokens customizados órfãos e preserva --shadow-soft", () => {
+  const allCss = `${css}\n${homeCss}`;
+  for (const name of [
+    "--ghost", "--primary", "--secondary", "--v1-gold-outline",
+    "--warning", "--warning-bg", "--shadow", "--v1-blob-outline",
+  ]) {
+    const escaped = name.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&");
+    assert.doesNotMatch(allCss, new RegExp(`(?:^|[;{])\\\\s*${escaped}\\\\s*:`, "m"), `${name} não deve ser declarado`);
+  }
+  assert.match(css, /--shadow-soft:\\s*0 8px 26px/);
+  assert.equal([...css.matchAll(/var\\(\\s*--shadow-soft\\s*(?:,|\\))/g)].length, 3);
+});
+
 test("mantém contraste AA para ações e erros em fundos claros", () => {
   assert.ok(contrast("#FFFFFF", tokens["--v1-terracotta-dark"]) >= 4.5);
   assert.ok(contrast(tokens["--v1-terracotta-dark"], tokens["--v1-bg"]) >= 4.5);
   assert.ok(contrast(tokens["--v1-error-ink"], tokens["--v1-error-soft"]) >= 4.5);
 });
 
-test("define estados reutilizáveis de botões, abas, campos e pagamento", () => {
-  for (const selector of [
-    ".v1-button--primary",
-    ".v1-button--secondary",
-    '.v1-button[aria-pressed="true"]',
-    ".v1-button:disabled",
-    ".v1-tab[aria-selected=\"true\"]",
-    ".v1-payment-option:has(input:checked)",
-    ".v1-checkbox:has(input:disabled)",
-    ".v1-field[aria-invalid=\"true\"]",
-    ".v1-field-error",
-  ]) {
-    assert.ok(css.includes(selector), `seletor ausente: ${selector}`);
-  }
+test("define estados dos controles realmente usados na interface", () => {
+  assert.match(css, /\\.btn-primary\\s*\\{/);
+  assert.match(catalogCss, /\\.catalog-v1-tab\\[aria-selected="true"\\]/);
+  assert.match(bookingCss, /\\.booking-payment-option:has\\(input:checked\\)/);
+  assert.match(css, /\\.field input\\[aria-invalid="true"\\]/);
+  assert.match(css, /\\.field-error,/);
 });
 
-test("fornece alvos de toque, foco visível, sheet, barra e estados de carregamento", () => {
-  for (const selector of [
-    ".v1-bottom-bar",
-    ".v1-sheet",
-    ".v1-spinner",
-    ".v1-skeleton",
-    ".v1-progress",
-    ".v1-blob-outline",
+test("fornece alvos de toque, foco, barra, sheets e carregamento usados", () => {
+  for (const [source, selector] of [
+    [css, ".v1-bottom-bar"],
+    [css, ".v1-sheet"],
+    [catalogCss, ".catalog-bottom-bar"],
+    [paymentsCss, ".pay-v1-spinner"],
+    [paymentsCss, ".pay-v1-steps"],
+    [scheduleCss, ".schedule-skeleton"],
   ]) {
-    assert.ok(css.includes(selector), `componente ausente: ${selector}`);
+    assert.ok(source.includes(selector), `componente ausente: ${selector}`);
   }
-  assert.match(css, /:focus-visible\s*\{[^}]*outline:\s*3px/s);
-  assert.match(css, /\.v1-button\s*\{[^}]*min-height:\s*44px/s);
-  assert.match(css, /\.v1-button--primary\s*\{[^}]*min-height:\s*56px/s);
+  assert.match(css, /:focus-visible\\s*\\{[^}]*outline:\\s*3px/s);
+  assert.match(css, /\\.btn\\s*\\{[^}]*min-height:\\s*46px/s);
+  assert.match(catalogCss, /\\.catalog-v1-tab\\s*\\{[^}]*min-height:\\s*40px/s);
+  assert.match(homeCss, /\\.home-mobile-bar-cta\\s*\\{[^}]*min-height:\\s*56px/s);
 });
 
 test("respeita reduced motion com fade curto e sem animação espacial", () => {
