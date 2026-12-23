@@ -2,7 +2,24 @@ import { test, expect } from "@playwright/test";
 
 const productionApi = "https://agendamento-cilios-freebusy-72i374rkrq-rj.a.run.app";
 
-async function isolateExternalServices(page, { allowProductionReads = true } = {}) {
+const observationsByPage = new WeakMap();
+
+test.beforeEach(async ({ page }) => {
+  // 09:00 em America/Sao_Paulo (12:00 UTC), antes do limite de antecedência
+  // dos horários matinais. O relógio é instalado antes de qualquer navegação.
+  await page.clock.install({ time: new Date("2026-12-23T12:00:00.000Z") });
+});
+
+test.afterEach(async ({ page }) => {
+  const observed = observationsByPage.get(page);
+  if (!observed) return;
+  expect(observed.pageErrors, "erros JavaScript no browser").toEqual([]);
+  expect(observed.localAssetFailures, "falhas ao carregar assets locais").toEqual([]);
+  expect(observed.unsafeProductionRequests, "requisições inseguras ao backend de produção").toEqual([]);
+  observationsByPage.delete(page);
+});
+
+async function isolateExternalServices(page, { allowProductionReads = true, onFreebusy } = {}) {
   const unsafeProductionRequests = [];
   const pageErrors = [];
   const localAssetFailures = [];
@@ -21,14 +38,16 @@ async function isolateExternalServices(page, { allowProductionReads = true } = {
     }
   });
 
+  const productionOrigin = new URL(productionApi).origin;
   await page.route("**/*", async route => {
     const url = route.request().url();
     if (url.startsWith("http://127.0.0.1:4173/")) {
       await route.continue();
       return;
     }
-    if (url.startsWith(productionApi)) {
-      const pathname = new URL(url).pathname;
+    const parsedUrl = new URL(url);
+    if (parsedUrl.origin === productionOrigin) {
+      const pathname = parsedUrl.pathname;
       if (pathname === "/catalog") {
         await route.fulfill({
           status: 200,
@@ -36,6 +55,10 @@ async function isolateExternalServices(page, { allowProductionReads = true } = {
           body: JSON.stringify({ ok: true, procedures: [] })
         });
       } else if (pathname === "/freebusy") {
+        if (onFreebusy) {
+          await onFreebusy(route, parsedUrl);
+          return;
+        }
         await route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -61,7 +84,9 @@ async function isolateExternalServices(page, { allowProductionReads = true } = {
     await route.fulfill({ status: 200, contentType, body: "" }).catch(() => {});
   });
 
-  return { unsafeProductionRequests, pageErrors, localAssetFailures };
+  const observed = { unsafeProductionRequests, pageErrors, localAssetFailures };
+  observationsByPage.set(page, observed);
+  return observed;
 }
 
 test("index loads its ESM graph and local assets without browser errors", async ({ page }) => {
@@ -152,23 +177,26 @@ test("availability exposes loading, error and a working retry without production
   await page.goto("/");
 
   let attempts = 0;
-  await page.route("**/freebusy**", async route => {
-    attempts += 1;
-    if (attempts === 1) {
+  await isolateExternalServices(page, {
+    onFreebusy: async (route) => {
+      attempts += 1;
+      if (attempts === 1) {
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ ok: false })
+        });
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 250));
       await route.fulfill({
-        status: 503,
+        status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ ok: false })
+        body: JSON.stringify({ busy: [] })
       });
-      return;
     }
-    await new Promise(resolve => setTimeout(resolve, 250));
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ busy: [] })
-    });
   });
+  await page.goto("/");
 
   await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
   await page.locator("#detailsBookBtn").click();
@@ -183,18 +211,19 @@ test("availability exposes loading, error and a working retry without production
 
 
 test("availability clearly reports a day with no free slots", async ({ page }) => {
-  await isolateExternalServices(page);
-  await page.goto("/");
-  await page.route("**/freebusy**", async route => {
-    const date = new URL(route.request().url()).searchParams.get("date");
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        busy: [{ start: date + "T00:00:00.000Z", end: date + "T23:59:59.000Z" }]
-      })
-    });
+  await isolateExternalServices(page, {
+    onFreebusy: async (route, url) => {
+      const date = url.searchParams.get("date");
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          busy: [{ start: date + "T00:00:00.000Z", end: date + "T23:59:59.000Z" }]
+        })
+      });
+    }
   });
+  await page.goto("/");
 
   await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
   await page.locator("#detailsBookBtn").click();
