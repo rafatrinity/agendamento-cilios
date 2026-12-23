@@ -510,15 +510,15 @@ test("layout responsivo usa os componentes atuais da home e do catálogo", async
   assert.match(indexSource, /class="hero hero-v1"/);
   assert.match(indexSource, /class="hero-v1-visual"/);
   assert.match(indexSource, /class="catalog-v1-grid"/);
-  assert.match(styleSource, /--anchor-offset:\\s*132px/);
-  assert.match(styleSource, /scroll-padding-top:\\s*var\\(--anchor-offset\\)/);
-  assert.match(homeCss, /\\.hero-v1-inner\\s*\\{[^}]*grid-template-columns:\\s*1fr/s);
-  assert.match(homeCss, /@media \\(min-width:\\s*900px\\)[\\s\\S]*?\\.hero-v1-inner\\s*\\{[^}]*grid-template-columns:\\s*minmax\\(0,\\s*1\\.05fr\\)\\s+minmax\\(0,\\s*0\\.95fr\\)/s);
-  assert.match(catalogCss, /\\.catalog-v1-grid\\s*\\{[^}]*grid-template-columns:\\s*repeat\\(2,\\s*minmax\\(0,\\s*1fr\\)\\)/s);
-  assert.match(catalogCss, /@media \\(max-width:\\s*780px\\)[\\s\\S]*?\\.catalog-v1-grid\\s*\\{[^}]*grid-template-columns:\\s*minmax\\(0,\\s*1fr\\)/s);
-  assert.match(homeCss, /\\.home-mobile-bar-cta\\s*\\{[^}]*min-height:\\s*56px/s);
-  assert.match(styleSource, /:focus-visible\\s*\\{[^}]*outline:\\s*3px/s);
-  assert.doesNotMatch(styleSource, /scroll-margin-top:\\s*var\\(--anchor-offset\\)/);
+  assert.match(styleSource, /--anchor-offset:\s*132px/);
+  assert.match(styleSource, /scroll-padding-top:\s*var\(--anchor-offset\)/);
+  assert.match(homeCss, /\.hero-v1-inner\s*\{[^}]*grid-template-columns:\s*1fr/s);
+  assert.match(homeCss, /@media \(min-width:\s*900px\)[\s\S]*?\.hero-v1-inner\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.05fr\)\s+minmax\(0,\s*0\.95fr\)/s);
+  assert.match(catalogCss, /\.catalog-v1-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s);
+  assert.match(catalogCss, /@media \(max-width:\s*780px\)[\s\S]*?\.catalog-v1-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s);
+  assert.match(homeCss, /\.home-mobile-bar-cta\s*\{[^}]*min-height:\s*56px/s);
+  assert.match(styleSource, /:focus-visible\s*\{[^}]*outline:\s*3px/s);
+  assert.doesNotMatch(styleSource, /scroll-margin-top:\s*var\(--anchor-offset\)/);
 });
 
 
