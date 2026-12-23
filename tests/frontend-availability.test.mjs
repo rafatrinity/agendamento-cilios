@@ -1296,7 +1296,7 @@ test("issue #196: auth não importa main e injeta atualização dos slots", asyn
     .filter((entry) => entry.isFile() && entry.name.endsWith(".js"))
     .map((entry) => readFile(new URL(`../js/${entry.name}`, import.meta.url), "utf8")));
   for (const source of jsSources) {
-    assert.doesNotMatch(source, /from ["']\.\/main\.js["']/);
+    assert.doesNotMatch(source, /(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)(["'])\.\/main\.js\1/);
   }
 
   assert.doesNotMatch(authSource, /export function parseJwt/);
