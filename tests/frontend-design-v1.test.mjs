@@ -20,6 +20,7 @@ const tokens = {
   "--v1-terracotta-dark": "#8C4F40",
   "--v1-gold": "#9E7B4F",
   "--v1-glow": "#D9A441",
+  "--v1-blob-outline": "#C9973F",
   "--v1-error": "#C0392B",
   "--v1-error-soft": "#F0CACA",
   "--v1-error-ink": "#8F2118",
@@ -48,7 +49,8 @@ test("não declara tokens customizados órfãos e preserva --shadow-soft", () =>
   const allCss = css + "\n" + homeCss;
   for (const name of [
     "--ghost", "--primary", "--secondary", "--v1-gold-outline",
-    "--warning", "--warning-bg", "--shadow", "--v1-blob-outline",
+    "--warning", "--warning-bg", "--shadow", "--v1-stagger-duration",
+    "--v1-shared-duration", "--v1-skeleton-duration",
   ]) {
     assert.doesNotMatch(
       allCss,
@@ -57,7 +59,7 @@ test("não declara tokens customizados órfãos e preserva --shadow-soft", () =>
     );
   }
   assert.match(css, /--shadow-soft:\s*0 8px 26px/);
-  assert.equal([...css.matchAll(/var\(\s*--shadow-soft\s*(?:,|\))/g)].length, 3);
+  assert.equal([...css.matchAll(/var\(\s*--shadow-soft\s*(?:,|\))/g)].length, 2);
 });
 
 test("mantém contraste AA para ações e erros em fundos claros", () => {
