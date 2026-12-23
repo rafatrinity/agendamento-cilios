@@ -6,8 +6,6 @@ let pixTimers = [];
 function isPixEnabled() {
   return Boolean(CONFIG.MERCADOPAGO_PIX_ENABLED);
 }
-let bookingSubmissionInFlight = false;
-let confirmedBookingAttemptKey = null;
 
 function stopPixTimers() {
   pixTimers.forEach((timer) => clearInterval(timer));
