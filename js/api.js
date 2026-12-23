@@ -76,7 +76,12 @@ export async function fetchProBusyIntervals(dateIso, { force = false } = {}) {
 // vencidas quando a aba volta a ficar visível, sem fazer consultas em background.
 if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible") return;
+    if (document.visibilityState !== "visible") {
+      // Uma consulta iniciada antes de a aba ir para background não deve
+      // virar um snapshot "novo" quando resolver depois do retorno.
+      for (const dateIso of [...proBusyInflight.keys()]) invalidateProBusyIntervals(dateIso);
+      return;
+    }
     for (const dateIso of Object.keys(state.proBusyCache)) getCachedProBusyIntervals(dateIso);
   });
 }
