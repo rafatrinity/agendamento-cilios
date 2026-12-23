@@ -23,7 +23,7 @@ const pixSource = await readFile(new URL("../js/payments/pix.js", import.meta.ur
 const cardSource = await readFile(new URL("../js/payments/card.js", import.meta.url), "utf8");
 const googlePaySource = await readFile(new URL("../js/payments/google-pay.js", import.meta.url), "utf8");
 const statusUiSource = await readFile(new URL("../js/payments/status-ui.js", import.meta.url), "utf8");
-const paymentSource = `${pixSource}\\n${cardSource}\\n${googlePaySource}`;
+const paymentSource = `${pixSource}\n${cardSource}\n${googlePaySource}`;
 
 test("fetchCatalog deduplica concorrência e reutiliza somente o sucesso", async () => {
   const originalUrl = CONFIG.FREEBUSY_API_URL;
