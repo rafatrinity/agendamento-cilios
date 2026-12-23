@@ -1,6 +1,6 @@
 // Payment flow module. Dependencies are injected by js/main.js.
 export function createCardPaymentModule(deps) {
-  const { CONFIG, saveSession, loadSession, clearSession, showPaymentProcessing, showPaymentAwaiting, showPaymentExpired, showPaymentDeclined, showPaymentSuccess, openPaidSuccessScreen, getClientBookingSection, showModal, closeActiveModal, buildGoogleCalendarLink, formatBRL, fetchCardOrderStatus, createCardOrder, isPixEnabled, openStudioSuccessScreen, loadPixSession, openPixSheet, discountedAmountCents } = deps;
+  const { CONFIG, saveSession, loadSession, clearSession, showPaymentProcessing, showPaymentAwaiting, showPaymentDeclined, showPaymentSuccess, openPaidSuccessScreen, getClientBookingSection, showModal, closeActiveModal, buildGoogleCalendarLink, formatBRL, fetchCardOrderStatus, createCardOrder, isPixEnabled, openStudioSuccessScreen, loadPixSession, openPixSheet, discountedAmountCents } = deps;
 let cardTimers = [];
   let cardSheetState = null;
   let cardBrickController = null;
@@ -466,7 +466,5 @@ function restoreCardPaymentSection() {
     cardTimers.push(timer);
   });
 }
-
-
-  return { isCardEnabled, stopCardTimers, loadMercadoPagoSdk, saveCardSession, clearCardSession, loadCardSession, unmountCardBrick, setupCardPaymentSection, openCardSheet, closeCardSheet, addCardReopenNote, updateCardReopenNote, restoreCardPaymentSection };
+  return { isCardEnabled, stopCardTimers, loadCardSession, openCardSheet, closeCardSheet, addCardReopenNote, restoreCardPaymentSection };
 }
