@@ -274,3 +274,234 @@ test("Google Pay: retry após recusa no polling reinicia o estado da tentativa",
   assert.match(googlePay, /updated\.status === "PAID"[\s\S]*finishPaid\(\)/);
   assert.match(googlePay, /\["DECLINED", "CANCELED", "EXPIRED"\][\s\S]*finished = true/);
 });
+
+
+class PaymentFlowFakeElement {
+  constructor() {
+    this.children = [];
+    this.listeners = new Map();
+    this.nodes = new Map();
+    this.classes = new Set();
+    this.classList = {
+      add: (...names) => names.forEach((name) => this.classes.add(name)),
+      remove: (...names) => names.forEach((name) => this.classes.delete(name)),
+      toggle: (name, force) => {
+        if (force === undefined ? !this.classes.has(name) : force) this.classes.add(name);
+        else this.classes.delete(name);
+      },
+      contains: (name) => this.classes.has(name),
+    };
+  }
+  set innerHTML(value) { this._innerHTML = value; }
+  get innerHTML() { return this._innerHTML || ""; }
+  appendChild(child) { this.children.push(child); return child; }
+  querySelector(selector) {
+    if (!this.nodes.has(selector)) this.nodes.set(selector, new PaymentFlowFakeElement());
+    return this.nodes.get(selector);
+  }
+  addEventListener(type, callback) { this.listeners.set(type, callback); }
+  remove() { this.removed = true; }
+}
+
+async function exercisePaymentRetryAfterPollingDecline({
+  createModule, openMethod, fetchDependency, createDependency, sessionKey, paymentMethod,
+}) {
+  const originalDocument = globalThis.document;
+  const originalWindow = globalThis.window;
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
+  const content = new PaymentFlowFakeElement();
+  const sessions = new Map();
+  const timers = [];
+  const brickInstances = [];
+  const declinedStates = [];
+  const paidScreens = [];
+  const polledOrderIds = [];
+  const statusQueue = [
+    ...Array.from({ length: 119 }, () => ({ status: "IN_ANALYSIS" })),
+    { status: "DECLINED" },
+    { status: "IN_ANALYSIS" },
+    { status: "PAID" },
+  ];
+  let createdOrderCount = 0;
+
+  class FakeMercadoPago {
+    constructor() {}
+    bricks() {
+      return {
+        create: async (type, containerId, configuration) => {
+          brickInstances.push({ type, containerId, callbacks: configuration.callbacks });
+          return { unmount: async () => {} };
+        },
+      };
+    }
+  }
+
+  globalThis.document = {
+    getElementById(id) {
+      assert.equal(id, paymentMethod === "card" ? "cardSheetContent" : "googlePaySheetContent");
+      return content;
+    },
+    createElement() { return new PaymentFlowFakeElement(); },
+    querySelector() { return null; },
+  };
+  globalThis.window = { MercadoPago: FakeMercadoPago };
+  globalThis.setInterval = (callback, delay) => {
+    const timer = { callback, delay, cleared: false };
+    timers.push(timer);
+    return timer;
+  };
+  globalThis.clearInterval = (timer) => {
+    if (timer) timer.cleared = true;
+  };
+
+  const dependencies = {
+    CONFIG: {
+      MERCADOPAGO_CARD_ENABLED: true,
+      MERCADOPAGO_GOOGLE_PAY_ENABLED: true,
+      MERCADOPAGO_PUBLIC_KEY: "TEST_PUBLIC_KEY",
+      GOOGLE_PAY_ENVIRONMENT: "TEST",
+      GOOGLE_PAY_MERCHANT_NAME: "Atelier Cílios",
+      PIX_DISCOUNT_PERCENT: 5,
+      STUDIO_NAME: "Atelier Cílios",
+    },
+    saveSession(key, value) { sessions.set(key, structuredClone(value)); },
+    loadSession(key) { return sessions.get(key) || null; },
+    clearSession(key) { sessions.delete(key); },
+    showPaymentProcessing() {},
+    showPaymentAwaiting() {},
+    showPaymentDeclined(_section, state) { declinedStates.push(state); },
+    showPaymentSuccess() {},
+    openPaidSuccessScreen(_booking, state) { paidScreens.push(state); },
+    getClientBookingSection() { return null; },
+    showModal() {},
+    closeActiveModal() {},
+    buildGoogleCalendarLink() { return "https://calendar.example.test"; },
+    formatBRL() { return "R$ 100,00"; },
+    isPixEnabled() { return false; },
+    openStudioSuccessScreen() {},
+    loadPixSession() { return null; },
+    openPixSheet() {},
+    loadCardSession() { return null; },
+    loadMercadoPagoSdk: async () => FakeMercadoPago,
+    discountedAmountCents(value) { return Math.round(value * 95); },
+  };
+  dependencies[fetchDependency] = async (orderId) => {
+    polledOrderIds.push(orderId);
+    const next = statusQueue.shift();
+    assert.ok(next, "resposta de status inesperada: a fila de respostas acabou");
+    return next;
+  };
+  dependencies[createDependency] = async () => {
+    createdOrderCount += 1;
+    return {
+      orderId: "order-00" + createdOrderCount,
+      status: "IN_ANALYSIS",
+      amountFormatted: "R$ 100,00",
+    };
+  };
+
+  const booking = {
+    proc: { id: "lash-volume", name: "Volume brasileiro", price: 100 },
+    clientName: "Cliente de teste",
+  };
+  const apiResult = { eventId: "booking-event-001" };
+  const getActiveTimer = () => [...timers].reverse().find((timer) => !timer.cleared);
+  const flushAsync = async () => new Promise((resolve) => setImmediate(resolve));
+  const waitForBrickCount = async (expected) => {
+    for (let attempt = 0; attempt < 20 && brickInstances.length < expected; attempt += 1) {
+      await flushAsync();
+    }
+    assert.equal(brickInstances.length, expected, "Brick " + expected + " não foi inicializado");
+  };
+  const submitPayment = async (instance) => {
+    await instance.callbacks.onSubmit({
+      token: "test-token",
+      payment_method_id: "visa",
+      payer: { email: "cliente@example.test" },
+    }, { token: "test-token", paymentMethodId: "visa" });
+    await flushAsync();
+  };
+
+  try {
+    const module = createModule(dependencies);
+    module[openMethod](booking, apiResult, { clientEmail: "cliente@example.test" });
+    await waitForBrickCount(1);
+    await submitPayment(brickInstances[0]);
+
+    assert.equal(createdOrderCount, 1, "a primeira tentativa deve criar um pedido");
+    assert.equal(sessions.get(sessionKey)?.orderId, "order-001");
+
+    // Leva a primeira tentativa ao limite de 120 consultas e então recebe DECLINED.
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      const timer = getActiveTimer();
+      assert.ok(timer, "polling da primeira tentativa parou antes da consulta " + (attempt + 1));
+      assert.equal(timer.delay, 5000);
+      timer.callback();
+      await flushAsync();
+    }
+
+    assert.equal(polledOrderIds.length, 120);
+    assert.ok(polledOrderIds.every((id) => id === "order-001"));
+    assert.equal(declinedStates.length, 1, "a recusa deve ser apresentada");
+    assert.equal(sessions.has(sessionKey), false, "a sessão da tentativa recusada deve ser limpa");
+    assert.equal(getActiveTimer(), undefined, "o polling terminal deve ser interrompido");
+
+    // Executa o callback real entregue à UI de recusa, não o helper interno de reset.
+    declinedStates[0].onRetry();
+    await waitForBrickCount(2);
+    await submitPayment(brickInstances[1]);
+
+    assert.equal(createdOrderCount, 2, "o retry deve criar uma segunda tentativa");
+    assert.equal(sessions.get(sessionKey)?.orderId, "order-002");
+
+    // Sem zerar pollAttempts, este tick seria o 121º e não consultaria o servidor.
+    const retryTimer = getActiveTimer();
+    assert.ok(retryTimer, "o retry deve iniciar um novo polling");
+    retryTimer.callback();
+    await flushAsync();
+    assert.equal(polledOrderIds.at(-1), "order-002",
+      "o primeiro polling do retry deve consultar o novo orderId");
+
+    const paidTimer = getActiveTimer();
+    assert.ok(paidTimer, "o polling deve continuar enquanto a segunda tentativa está em análise");
+    paidTimer.callback();
+    await flushAsync();
+
+    assert.deepEqual(polledOrderIds.slice(-2), ["order-002", "order-002"]);
+    assert.equal(paidScreens.length, 1, "PAID deve abrir a tela de sucesso");
+    assert.equal(paidScreens[0].method, paymentMethod);
+    assert.equal(sessions.has(sessionKey), false, "a sessão deve ser limpa após PAID");
+    assert.equal(getActiveTimer(), undefined, "o polling deve parar após PAID");
+  } finally {
+    globalThis.document = originalDocument;
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+    globalThis.setInterval = originalSetInterval;
+    globalThis.clearInterval = originalClearInterval;
+  }
+}
+
+test("Cartão: retry comportamental após DECLINED no 120º polling permite nova tentativa e PAID", async () => {
+  const { createCardPaymentModule } = await import("../js/payments/card.js");
+  await exercisePaymentRetryAfterPollingDecline({
+    createModule: createCardPaymentModule,
+    openMethod: "openCardSheet",
+    fetchDependency: "fetchCardOrderStatus",
+    createDependency: "createCardOrder",
+    sessionKey: "atelier_card_pending",
+    paymentMethod: "card",
+  });
+});
+
+test("Google Pay: retry comportamental após DECLINED no 120º polling permite nova tentativa e PAID", async () => {
+  const { createGooglePayPaymentModule } = await import("../js/payments/google-pay.js");
+  await exercisePaymentRetryAfterPollingDecline({
+    createModule: createGooglePayPaymentModule,
+    openMethod: "openGooglePaySheet",
+    fetchDependency: "fetchGooglePayOrderStatus",
+    createDependency: "createGooglePayOrder",
+    sessionKey: "atelier_google_pay_pending",
+    paymentMethod: "google_pay",
+  });
+});
