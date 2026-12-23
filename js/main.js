@@ -8,7 +8,7 @@ import { createGooglePayPaymentModule } from "./payments/google-pay.js";
 import { createPaymentCommon } from "./payments/common.js";
 import { findNextAvailableSlot as searchAvailableSlot } from "./availability.js";
 import { showToast, maskPhone } from "./ui.js";
-import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, createCardOrder, fetchCardOrderStatus, createGooglePayOrder, fetchGooglePayOrderStatus, fetchCatalog } from "./api.js";
+import { fetchProBusyIntervals, getCachedProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, createCardOrder, fetchCardOrderStatus, createGooglePayOrder, fetchGooglePayOrderStatus, fetchCatalog } from "./api.js";
 import { updateGoogleUI, connectGoogleAccount, disconnectGoogleAccount } from "./auth.js";
 
 const PROCEDURE_PRESENTATION = {
@@ -1902,7 +1902,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const nextDuration = getSelectedDuration(state.selectedProc);
         const reason = getSlotUnavailableReason(day.iso, previousTime, nextDuration);
         if (!reason) {
-          const intervals = state.proBusyCache[day.iso] || [];
+          const intervals = getCachedProBusyIntervals(day.iso) || [];
           if (!hasBusyOverlap(day.iso, previousTime, nextDuration, intervals)) {
             conflictNotice?.classList.add("hidden");
             updateScheduleStickyBar();
