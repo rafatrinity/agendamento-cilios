@@ -1,28 +1,94 @@
 import { CONFIG, formatBRL } from "./data.js";
 import { state } from "./state.js";
 
-export async function fetchProBusyIntervals(dateIso) {
-  if (!CONFIG.FREEBUSY_API_URL) return null;
-  if (state.proBusyCache[dateIso]) return state.proBusyCache[dateIso];
+const FREEBUSY_CACHE_TTL_MS = 45_000;
+const proBusyInflight = new Map();
+const proBusyGenerations = new Map();
+const proBusyCacheExpiry = new Map();
+const FREEBUSY_ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
+export function getCachedProBusyIntervals(dateIso) {
+  const cached = state.proBusyCache[dateIso];
+  const expiresAt = proBusyCacheExpiry.get(dateIso);
+  if (!cached || !Number.isFinite(expiresAt) || Date.now() >= expiresAt) {
+    if (cached) delete state.proBusyCache[dateIso];
+    proBusyCacheExpiry.delete(dateIso);
+    return null;
+  }
+  return cached;
+}
+
+export function invalidateProBusyIntervals(dateIso) {
+  if (!dateIso) return;
+  proBusyGenerations.set(dateIso, (proBusyGenerations.get(dateIso) || 0) + 1);
+  delete state.proBusyCache[dateIso];
+  proBusyCacheExpiry.delete(dateIso);
+  proBusyInflight.delete(dateIso);
+}
+
+export async function fetchProBusyIntervals(dateIso, { force = false } = {}) {
+  if (!CONFIG.FREEBUSY_API_URL) return null;
+  if (!force) {
+    const cached = getCachedProBusyIntervals(dateIso);
+    if (cached) return cached;
+    const pending = proBusyInflight.get(dateIso);
+    if (pending) return pending.promise;
+  } else {
+    invalidateProBusyIntervals(dateIso);
+  }
+
+  const generation = proBusyGenerations.get(dateIso) || 0;
   const base = CONFIG.FREEBUSY_API_URL.replace(/\/$/, "");
-  const res = await fetch(`${base}/freebusy?date=${encodeURIComponent(dateIso)}`);
-  if (!res.ok) throw new Error("Falha ao consultar disponibilidade");
-  const data = await res.json().catch(() => null);
-  if (!data || !Array.isArray(data.busy)) {
-    throw new Error("Resposta inválida ao consultar disponibilidade");
+  const request = (async () => {
+    const res = await fetch(`${base}/freebusy?date=${encodeURIComponent(dateIso)}`);
+    if (!res.ok) throw new Error("Falha ao consultar disponibilidade");
+    const data = await res.json().catch(() => null);
+    if (!data || !Array.isArray(data.busy)) {
+      throw new Error("Resposta inválida ao consultar disponibilidade");
+    }
+    const intervals = data.busy.filter((item) => {
+      if (!item || typeof item.start !== "string" || typeof item.end !== "string" ||
+          !FREEBUSY_ISO_DATETIME.test(item.start) || !FREEBUSY_ISO_DATETIME.test(item.end)) return false;
+      const startMs = Date.parse(item.start);
+      const endMs = Date.parse(item.end);
+      return Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs;
+    });
+    if (intervals.length !== data.busy.length) {
+      throw new Error("Resposta inválida ao consultar disponibilidade");
+    }
+    if ((proBusyGenerations.get(dateIso) || 0) === generation &&
+        proBusyInflight.get(dateIso)?.promise === requestPromise) {
+      state.proBusyCache[dateIso] = intervals;
+      proBusyCacheExpiry.set(dateIso, Date.now() + FREEBUSY_CACHE_TTL_MS);
+    }
+    return intervals;
+  })();
+  const requestPromise = request;
+  proBusyInflight.set(dateIso, { promise: requestPromise, generation });
+  try {
+    return await requestPromise;
+  } finally {
+    if (proBusyInflight.get(dateIso)?.promise === requestPromise) {
+      proBusyInflight.delete(dateIso);
+    }
   }
-  const intervals = data.busy.filter((item) =>
-    item &&
-    Number.isFinite(Date.parse(item.start)) &&
-    Number.isFinite(Date.parse(item.end)) &&
-    Date.parse(item.end) > Date.parse(item.start)
-  );
-  if (intervals.length !== data.busy.length) {
-    throw new Error("Resposta inválida ao consultar disponibilidade");
-  }
-  state.proBusyCache[dateIso] = intervals;
-  return intervals;
+}
+
+// Expiração é verificada também em cada leitura; este listener remove entradas
+// vencidas quando a aba volta a ficar visível, sem fazer consultas em background.
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") {
+      // Uma consulta iniciada antes de a aba ir para background não deve
+      // virar um snapshot "novo" quando resolver depois do retorno.
+      for (const dateIso of [...proBusyInflight.keys()]) {
+        proBusyGenerations.set(dateIso, (proBusyGenerations.get(dateIso) || 0) + 1);
+        proBusyInflight.delete(dateIso);
+      }
+      return;
+    }
+    for (const dateIso of Object.keys(state.proBusyCache)) getCachedProBusyIntervals(dateIso);
+  });
 }
 
 export function hasBusyOverlap(dateIso, timeStr, durationMin, busyIntervals) {
@@ -75,10 +141,10 @@ export async function syncToGoogleCalendarAPI(booking) {
     });
     const result = await res.json().catch(() => ({}));
     if (res.ok) {
-      delete state.proBusyCache[booking.dateIso];
+      invalidateProBusyIntervals(booking.dateIso);
       return result;
     }
-    if (res.status === 409) delete state.proBusyCache[booking.dateIso];
+    if (res.status === 409) invalidateProBusyIntervals(booking.dateIso);
     return {
       ok: false,
       status: res.status,

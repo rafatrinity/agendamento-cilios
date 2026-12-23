@@ -5,6 +5,8 @@ import { spawnSync } from "node:child_process";
 
 import {
   fetchProBusyIntervals,
+  getCachedProBusyIntervals,
+  invalidateProBusyIntervals,
   fetchCatalog,
   hasBusyOverlap,
   syncToGoogleCalendarAPI,
@@ -498,7 +500,6 @@ test("detalhes mostram preço e duração e horário selecionado é anunciado", 
   assert.doesNotMatch(mainSource, /timeline-slot-badge" aria-hidden="true"/);
 });
 
-
 test("layout responsivo usa os componentes atuais da home e do catálogo", async () => {
   const [indexSource, styleSource, homeCss, catalogCss] = await Promise.all([
     readFile(new URL("../index.html", import.meta.url), "utf8"),
@@ -520,7 +521,6 @@ test("layout responsivo usa os componentes atuais da home e do catálogo", async
   assert.match(styleSource, /:focus-visible\s*\{[^}]*outline:\s*3px/s);
   assert.doesNotMatch(styleSource, /scroll-margin-top:\s*var\(--anchor-offset\)/);
 });
-
 
 test("revisão oculta etapa de dados e mantém total e CTA em uma linha", async () => {
   const [indexSource, mainSource, styleSource] = await Promise.all([
@@ -707,7 +707,6 @@ test("Pix Mercado Pago: fallback da imagem do QR e restauração após reload se
   );
   assert.doesNotMatch(saveBlock, /clientTaxId|clientEmail|clientName|clientPhone|cpf/i);
 });
-
 
 test("pagamento confirmado mostra sucesso animado no sheet Pix", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
@@ -1134,7 +1133,6 @@ test("homologação: página gerada tem banner, noindex e está em sincronia", a
   assert.doesNotMatch(page, /rel="canonical"/);
 });
 
-
 test("duração efetiva inclui 30 minutos de remoção e preserva procedimento de remoção", () => {
   const russian = PROCEDURES.find((proc) => proc.id === "volume-russo");
   assert.equal(getEffectiveDurationMin(russian, "no"), 150);
@@ -1161,7 +1159,6 @@ test("issue 116: datas e seleção têm estados acessíveis e layout dedicado", 
   assert.match(cssSource, /min-height: 44px/);
 });
 
-
 test('revisão Gemini #116: contraste, especificidade, sheet e gesto', async () => {
   const css = await readFile(new URL('../css/schedule-v1.css', import.meta.url), 'utf8');
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
@@ -1185,7 +1182,6 @@ test("Google Identity pré-preenche o e-mail no campo atual sem sobrescrever val
   assert.doesNotMatch(authSource, /pixOfferEmail/);
 });
 
-
 test("issue #195: agenda e Home delegam a busca à implementação compartilhada", async () => {
   const [mainSource, homeSource] = await Promise.all([
     readFile(new URL("../js/main.js", import.meta.url), "utf8"),
@@ -1199,7 +1195,6 @@ test("issue #195: agenda e Home delegam a busca à implementação compartilhada
   assert.match(mainSource, /maxDays: 30/);
   assert.match(homeSource, /maxDays = MAX_NEXT_SLOT_DAYS_CHECKED/);
 });
-
 
 test("issue #195: busca compartilhada interrompe consultas quando fica obsoleta", async () => {
   const { findNextAvailableSlot: search } = await import("../js/availability.js");
@@ -1242,7 +1237,6 @@ test("issue #195: busca compartilhada mantém indisponibilidade quando a API fal
   assert.equal(result.status, "unavailable");
   assert.equal(result.slot, null);
 });
-
 
 test("issue #195: limite de dias inválido não consulta a agenda e limite fracionário é truncado", async () => {
   const { findNextAvailableSlot: search } = await import("../js/availability.js");
@@ -1309,7 +1303,6 @@ test("issue #195: busca compartilhada interrompe ao ficar obsoleta mesmo quando 
   assert.deepEqual(calls, ["2026-12-19"]);
 });
 
-
 test("issue #196: auth não importa main e injeta atualização dos slots", async () => {
   const [authSource, mainSource] = await Promise.all([
     readFile(new URL("../js/auth.js", import.meta.url), "utf8"),
@@ -1337,7 +1330,6 @@ test("issue #196: auth não importa main e injeta atualização dos slots", asyn
   assert.match(mainSource, /disconnectGoogleAccount\(\{ onAuthChange: renderSlots \}\)/);
   assert.doesNotMatch(authSource, /(localStorage|sessionStorage)\.(getItem|setItem)\(/);
 });
-
 
 test("issue #196: desconectar sem argumentos executa callback registrado na inicialização", async () => {
   const { initGoogleIdentity, disconnectGoogleAccount } = await import("../js/auth.js");
@@ -1392,7 +1384,6 @@ test("issue #196: desconectar sem argumentos executa callback registrado na inic
     globalThis.clearTimeout = originalClearTimeout;
   }
 });
-
 
 test("issue #196: login GSI usa callback atualizado mesmo após inicialização única", async () => {
   const { initGoogleIdentity } = await import("../js/auth.js");
@@ -1540,3 +1531,295 @@ test("issue #201: links de navegação mantêm alvo de toque mínimo de 44px", a
   assert.match(css, /\.nav-links a\s*\{[^}]*min-height:\s*44px/s);
 });
 
+test("FreeBusy reutiliza cache válido por 45s e consulta novamente após expirar", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const savedFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  let now = 10_000;
+  let requests = 0;
+  Date.now = () => now;
+  CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+  globalThis.fetch = async () => {
+    requests += 1;
+    return { ok: true, async json() { return { busy: [] }; } };
+  };
+  try {
+    await fetchProBusyIntervals("2026-12-11");
+    await fetchProBusyIntervals("2026-12-11");
+    assert.equal(requests, 1);
+    now += 45_001;
+    await fetchProBusyIntervals("2026-12-11");
+    assert.equal(requests, 2);
+  } finally {
+    Date.now = originalNow;
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
+  }
+});
+
+test("FreeBusy deduplica chamadas concorrentes por data", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const savedFetch = globalThis.fetch;
+  CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+  let requests = 0;
+  let resolveResponse;
+  globalThis.fetch = async () => {
+    requests += 1;
+    return new Promise((resolve) => { resolveResponse = resolve; });
+  };
+  try {
+    const first = fetchProBusyIntervals("2026-12-12");
+    const second = fetchProBusyIntervals("2026-12-12");
+    await Promise.resolve();
+    assert.equal(requests, 1);
+    resolveResponse({ ok: true, async json() { return { busy: [] }; } });
+    assert.deepEqual(await Promise.all([first, second]), [[], []]);
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
+  }
+});
+
+test("FreeBusy não armazena falhas HTTP, de rede ou JSON/payload inválido", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const savedFetch = globalThis.fetch;
+  CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+  const scenarios = [
+    async () => ({ ok: false, status: 503, async json() { return {}; } }),
+    async () => { throw new Error("offline"); },
+    async () => ({ ok: true, async json() { throw new Error("bad json"); } }),
+    async () => ({ ok: true, async json() { return { busy: [{ start: "bad", end: "bad" }] }; } }),
+    async () => ({ ok: true, async json() { return { busy: [{ start: 1790000000000, end: "2026-12-13T11:00:00Z" }] }; } }),
+    async () => ({ ok: true, async json() { return { busy: [{ start: "2026-12-13T10:00:00Z", end: null }] }; } }),
+    async () => ({ ok: true, async json() { return { busy: [{ start: "2026-12-13 10:00", end: "2026-12-13 11:00" }] }; } }),
+  ];
+  try {
+    for (const scenario of scenarios) {
+      resetState();
+      globalThis.fetch = scenario;
+      await assert.rejects(() => fetchProBusyIntervals("2026-12-13"));
+      assert.equal(state.proBusyCache["2026-12-13"], undefined);
+    }
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
+  }
+});
+
+test("FreeBusy invalida consultas em voo ao entrar em background", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const savedFetch = globalThis.fetch;
+  const originalDocument = globalThis.document;
+  const listeners = {};
+  globalThis.document = {
+    visibilityState: "visible",
+    addEventListener(name, callback) { listeners[name] = callback; },
+  };
+  try {
+    CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+    const api = await import("../js/api.js?background-invalidation-test");
+    let requests = 0;
+    let resolveOld;
+    globalThis.fetch = async () => {
+      requests += 1;
+      if (requests === 1) return new Promise((resolve) => { resolveOld = resolve; });
+      return { ok: true, async json() {
+        return { busy: [{ start: "2026-12-22T10:00:00Z", end: "2026-12-22T11:00:00Z" }] };
+      } };
+    };
+
+    const oldRequest = api.fetchProBusyIntervals("2026-12-22");
+    await Promise.resolve();
+    globalThis.document.visibilityState = "hidden";
+    listeners.visibilitychange();
+    globalThis.document.visibilityState = "visible";
+    listeners.visibilitychange();
+
+    const fresh = await api.fetchProBusyIntervals("2026-12-22");
+    resolveOld({ ok: true, async json() { return { busy: [] }; } });
+    await oldRequest;
+    assert.equal(requests, 2);
+    assert.deepEqual(api.getCachedProBusyIntervals("2026-12-22"), fresh);
+    assert.equal(fresh.length, 1);
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
+    globalThis.document = originalDocument;
+  }
+});
+
+test("resposta antiga após invalidação não restaura o cache", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const savedFetch = globalThis.fetch;
+  CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+  let resolveOld;
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests += 1;
+    if (requests === 1) return new Promise((resolve) => { resolveOld = resolve; });
+    return { ok: true, async json() { return { busy: [{ start: "2026-12-14T10:00:00Z", end: "2026-12-14T11:00:00Z" }] }; } };
+  };
+  try {
+    const oldRequest = fetchProBusyIntervals("2026-12-14");
+    await Promise.resolve();
+    invalidateProBusyIntervals("2026-12-14");
+    const fresh = await fetchProBusyIntervals("2026-12-14");
+    resolveOld({ ok: true, async json() { return { busy: [] }; } });
+    await oldRequest;
+    assert.deepEqual(getCachedProBusyIntervals("2026-12-14"), fresh);
+    assert.equal(fresh.length, 1);
+    assert.equal(requests, 2);
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
+  }
+});
+
+test("sucesso e HTTP 409 invalidam FreeBusy e forçam uma nova consulta", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const savedFetch = globalThis.fetch;
+  CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+  try {
+    for (const status of [200, 409]) {
+      resetState();
+      let freeBusyRequests = 0;
+      globalThis.fetch = async (url) => {
+        if (url.includes("/freebusy?")) {
+          freeBusyRequests += 1;
+          return { ok: true, async json() { return { busy: [] }; } };
+        }
+        return { ok: status === 200, status, async json() { return {}; } };
+      };
+      await fetchProBusyIntervals("2026-12-15");
+      assert.equal(freeBusyRequests, 1);
+      await syncToGoogleCalendarAPI({
+        proc: { id: "fio-a-fio", name: "Fio a Fio", durationMin: 90, price: 150 },
+        dateIso: "2026-12-15", time: "09:00", clientName: "Teste", clientPhone: "21999998888",
+      });
+      assert.equal(getCachedProBusyIntervals("2026-12-15"), null);
+      await fetchProBusyIntervals("2026-12-15");
+      assert.equal(freeBusyRequests, 2, `status ${status}: deve consultar novamente após invalidar`);
+    }
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
+  }
+});
+
+test("modal de agendamento revalida slots pelo evento real de visibilidade somente quando está aberto", async () => {
+  const { bindBookingModalVisibilityRefresh } = await import("../js/availability.js");
+  const listeners = new Map();
+  const documentRef = {
+    visibilityState: "hidden",
+    addEventListener(type, callback) { listeners.set(type, callback); },
+    dispatch(type) { listeners.get(type)?.(); },
+  };
+  let activeModalId = null;
+  let refreshCalls = 0;
+  bindBookingModalVisibilityRefresh({
+    documentRef,
+    getActiveModalId: () => activeModalId,
+    refreshSlots: () => { refreshCalls += 1; }
+  });
+
+  assert.equal(typeof listeners.get("visibilitychange"), "function");
+  activeModalId = "bookingModal";
+  documentRef.visibilityState = "hidden";
+  documentRef.dispatch("visibilitychange");
+  assert.equal(refreshCalls, 0, "não revalida enquanto a aba está oculta");
+
+  documentRef.visibilityState = "visible";
+  documentRef.dispatch("visibilitychange");
+  assert.equal(refreshCalls, 1, "revalida quando a aba volta com o modal de agendamento aberto");
+
+  activeModalId = "pixSheetModal";
+  documentRef.dispatch("visibilitychange");
+  assert.equal(refreshCalls, 1, "não revalida quando outro modal está aberto");
+
+  activeModalId = null;
+  documentRef.dispatch("visibilitychange");
+  assert.equal(refreshCalls, 1, "não revalida quando nenhum modal está aberto");
+});
+
+test("Home revalida o card ao retornar à aba e oculta horário antigo durante a consulta", async () => {
+  const savedFetch = globalThis.fetch;
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const originalDocument = globalThis.document;
+  const listeners = {};
+  const card = {
+    dataset: { status: "ready", dateIso: "2026-12-01", time: "10:00" },
+    attributes: {},
+    classList: {
+      add(name) { this.hidden = name === "hidden"; },
+      remove(name) { if (name === "hidden") this.hidden = false; },
+    },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    getAttribute(name) { return this.attributes[name]; },
+  };
+  globalThis.document = {
+    readyState: "loading",
+    visibilityState: "visible",
+    addEventListener(name, callback) { listeners[name] = callback; },
+    getElementById(id) {
+      if (id === "heroNextSlotCard") return card;
+      if (id === "heroNextSlotValue") return { textContent: "" };
+      return null;
+    },
+  };
+  try {
+    resetState();
+    CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+    let requests = 0;
+    globalThis.fetch = async () => {
+      requests += 1;
+      return { ok: true, async json() { return { busy: [] }; } };
+    };
+    await import("../js/home-v1.js?visibility-revalidation-test");
+    assert.equal(typeof listeners.visibilitychange, "function");
+    listeners.visibilitychange();
+    assert.equal(card.classList.hidden, true, "o horário anterior deve sumir durante a revalidação");
+    for (let i = 0; i < 20 && card.getAttribute("aria-busy") !== "false"; i += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.equal(requests > 0, true, "a Home deve consultar FreeBusy ao voltar à aba");
+    assert.equal(card.getAttribute("aria-busy"), "false");
+    assert.equal(card.dataset.status, "ready");
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
+    globalThis.document = originalDocument;
+  }
+});
+
+test("Home e modal usam a API/cache FreeBusy compartilhados em execução", async () => {
+  const savedFetch = globalThis.fetch;
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const [homeSource, mainSource] = await Promise.all([
+    readFile(new URL("../js/home-v1.js", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+  ]);
+  assert.match(homeSource, /getBusyIntervals = fetchProBusyIntervals/);
+  assert.match(mainSource, /await fetchProBusyIntervals\(day\.iso\)/);
+  assert.match(mainSource, /getCachedProBusyIntervals\(day\.iso\)/);
+  assert.match(mainSource, /bindBookingModalVisibilityRefresh\([\s\S]*?getActiveModalId: \(\) => activeModalId[\s\S]*?refreshSlots: renderSlots/);
+  try {
+    resetState();
+    CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+    let requests = 0;
+    globalThis.fetch = async () => {
+      requests += 1;
+      return { ok: true, async json() { return { busy: [] }; } };
+    };
+    const { findNextAvailableSlot: findHomeSlot } = await import("../js/home-v1.js");
+    const nowMs = Date.parse("2026-12-19T11:00:00-03:00");
+    const days = getUpcomingDays(1, new Date(nowMs));
+    const result = await findHomeSlot({ days, slots: ["16:00"], minDurationMin: 60, nowMs });
+    assert.equal(result.status, "found");
+    assert.equal(requests, 1, "Home deve consultar a API compartilhada");
+    await fetchProBusyIntervals(days[0].iso);
+    assert.equal(requests, 1, "consulta subsequente deve reutilizar o cache comum");
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
+  }
+});

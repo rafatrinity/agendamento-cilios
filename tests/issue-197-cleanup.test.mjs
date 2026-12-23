@@ -33,5 +33,6 @@ test("issue #197: restringe exports de home-v1 aos contratos usados externamente
   assert.match(home, /function applyNextSlotCardState\(/);
   assert.match(home, /function initHomeV1\(/);
   assert.match(home, /updateBottomBarPrice\(PROCEDURES\)/);
-  assert.match(home, /\.then\(applyNextSlotCardState\)/);
+  assert.match(home, /void refreshHomeNextSlotCard\(\)/);
+  assert.match(home, /applyNextSlotCardState\(result\)/);
 });

@@ -142,9 +142,10 @@ function updateBottomBarPrice(procedures = PROCEDURES, nowMs = Date.now()) {
 function applyNextSlotCardState(result) {
   const card = document.getElementById("heroNextSlotCard");
   const valueEl = document.getElementById("heroNextSlotValue");
-  if (!card || !valueEl) return;
+  if (!card) return;
 
   card.setAttribute("aria-busy", "false");
+  if (!valueEl) return;
   if (result?.status === "found" && result.slot?.label) {
     valueEl.textContent = result.slot.label;
     card.dataset.status = "ready";
@@ -158,6 +159,30 @@ function applyNextSlotCardState(result) {
     delete card.dataset.dateIso;
     delete card.dataset.time;
     card.classList.add("hidden");
+  }
+}
+
+let homeAvailabilityRequestId = 0;
+
+async function refreshHomeNextSlotCard() {
+  const card = document.getElementById("heroNextSlotCard");
+  if (!card || !CONFIG.FREEBUSY_API_URL) {
+    if (card) applyNextSlotCardState({ status: "unavailable", slot: null });
+    return;
+  }
+
+  const requestId = ++homeAvailabilityRequestId;
+  // Nunca mantenha um horário antigo visível enquanto a agenda é revalidada.
+  card.setAttribute("aria-busy", "true");
+  card.classList.add("hidden");
+  try {
+    const result = await findHomeNextAvailableSlot();
+    if (requestId !== homeAvailabilityRequestId || document.visibilityState === "hidden") return;
+    applyNextSlotCardState(result);
+  } catch {
+    if (requestId === homeAvailabilityRequestId) {
+      applyNextSlotCardState({ status: "unavailable", slot: null });
+    }
   }
 }
 
@@ -178,14 +203,15 @@ function initHomeV1() {
   }).catch(() => {
     // Fallback estático já exibido; falha de rede não vira rejeição não tratada.
   }).finally(() => {
-    if (!card) return;
-    findHomeNextAvailableSlot().then(applyNextSlotCardState).catch(() => {
-      applyNextSlotCardState({ status: "unavailable", slot: null });
-    });
+    void refreshHomeNextSlotCard();
   });
 }
 
 if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void refreshHomeNextSlotCard();
+    else homeAvailabilityRequestId += 1;
+  });
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initHomeV1);
   } else {

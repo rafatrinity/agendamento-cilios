@@ -6,9 +6,9 @@ import { createPixPaymentModule } from "./payments/pix.js";
 import { createCardPaymentModule } from "./payments/card.js";
 import { createGooglePayPaymentModule } from "./payments/google-pay.js";
 import { createPaymentCommon } from "./payments/common.js";
-import { findNextAvailableSlot as searchAvailableSlot } from "./availability.js";
+import { findNextAvailableSlot as searchAvailableSlot, bindBookingModalVisibilityRefresh } from "./availability.js";
 import { showToast, maskPhone } from "./ui.js";
-import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, createCardOrder, fetchCardOrderStatus, createGooglePayOrder, fetchGooglePayOrderStatus, fetchCatalog } from "./api.js";
+import { fetchProBusyIntervals, getCachedProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, createCardOrder, fetchCardOrderStatus, createGooglePayOrder, fetchGooglePayOrderStatus, fetchCatalog } from "./api.js";
 import { updateGoogleUI, connectGoogleAccount, disconnectGoogleAccount } from "./auth.js";
 
 const PROCEDURE_PRESENTATION = {
@@ -1236,7 +1236,6 @@ function renderLastBooking(booking, gcalUrl, apiResult, options = {}) {
   }
 }
 
-
 function setBookingReviewStage(isReview) {
   bookingReviewStage = isReview;
   const showCare = bookingCareStage && !bookingContactStage && !isReview;
@@ -1538,7 +1537,6 @@ async function handleBookingSubmit(event, intent = "salon") {
 
 }
 
-
 const paymentCommonDependencies = {
   CONFIG, saveSession, loadSession, clearSession,
   showPaymentProcessing, showPaymentDeclined, showPaymentSuccess, openPaidSuccessScreen,
@@ -1804,6 +1802,12 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("calendarPrevBtn")?.addEventListener("click", () => scrollCalendar(-1));
   document.getElementById("calendarNextBtn")?.addEventListener("click", () => scrollCalendar(1));
   document.getElementById("dateStrip")?.addEventListener("scroll", updateCalendarNav, { passive: true });
+
+  bindBookingModalVisibilityRefresh({
+    documentRef: document,
+    getActiveModalId: () => activeModalId,
+    refreshSlots: renderSlots
+  });
   document.getElementById("nextAvailableBtn")?.addEventListener("click", handleFindNextAvailableSlot);
   document.getElementById("scheduleContinueBtn")?.addEventListener("click", () => {
     if (!state.selectedTime || state.availabilityStatus !== "ready") return;
@@ -1902,7 +1906,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const nextDuration = getSelectedDuration(state.selectedProc);
         const reason = getSlotUnavailableReason(day.iso, previousTime, nextDuration);
         if (!reason) {
-          const intervals = state.proBusyCache[day.iso] || [];
+          const intervals = getCachedProBusyIntervals(day.iso) || [];
           if (!hasBusyOverlap(day.iso, previousTime, nextDuration, intervals)) {
             conflictNotice?.classList.add("hidden");
             updateScheduleStickyBar();
