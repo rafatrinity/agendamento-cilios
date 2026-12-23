@@ -602,6 +602,12 @@ function chooseRecommendation(procId) {
 
 let activeModalId = null;
 
+export function refreshBookingModalOnVisibility({ visibilityState, modalId, renderSlots }) {
+  if (visibilityState !== "visible" || modalId !== "bookingModal") return false;
+  void renderSlots();
+  return true;
+}
+
 // Inicializar os helpers antes de configurar a UI de status, que captura
 // buildAmandaWhatsAppUrl e goHomeFromSheet imediatamente.
 const paymentBridge = {};
@@ -1806,9 +1812,11 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("dateStrip")?.addEventListener("scroll", updateCalendarNav, { passive: true });
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && activeModalId === "bookingModal") {
-      void renderSlots();
-    }
+    refreshBookingModalOnVisibility({
+      visibilityState: document.visibilityState,
+      modalId: activeModalId,
+      renderSlots
+    });
   });
   document.getElementById("nextAvailableBtn")?.addEventListener("click", handleFindNextAvailableSlot);
   document.getElementById("scheduleContinueBtn")?.addEventListener("click", () => {
