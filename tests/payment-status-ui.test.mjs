@@ -24,9 +24,9 @@ class FakeElement {
     this.className = "";
     this.href = "";
     this.classList = {
-      add: (...names) => { this.className = [...new Set([...this.className.split(/\\s+/).filter(Boolean), ...names])].join(" "); },
-      remove: (...names) => { this.className = this.className.split(/\\s+/).filter((name) => name && !names.includes(name)).join(" "); },
-      contains: (name) => this.className.split(/\\s+/).includes(name),
+      add: (...names) => { this.className = [...new Set([...this.className.split(/\s+/).filter(Boolean), ...names])].join(" "); },
+      remove: (...names) => { this.className = this.className.split(/\s+/).filter((name) => name && !names.includes(name)).join(" "); },
+      contains: (name) => this.className.split(/\s+/).includes(name),
       toggle: (name, force) => {
         const enabled = force === undefined ? !this.classList.contains(name) : Boolean(force);
         if (enabled) this.classList.add(name);
@@ -40,7 +40,7 @@ class FakeElement {
     this._text = "";
     this.children = [];
     const stack = [this];
-    const tokens = this._innerHTML.match(/<!--[\\s\\S]*?-->|<[^>]+>|[^<]+/g) || [];
+    const tokens = this._innerHTML.match(/<!--[\s\S]*?-->|<[^>]+>|[^<]+/g) || [];
     const voidTags = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr", "path", "circle", "line"]);
     for (const token of tokens) {
       if (token.startsWith("<!--")) continue;
@@ -49,11 +49,11 @@ class FakeElement {
         continue;
       }
       if (token.startsWith("<")) {
-        const match = token.match(/^<([a-zA-Z][\\w:-]*)([\\s\\S]*?)\\s*\\/?>$/);
+        const match = token.match(/^<([a-zA-Z][\w:-]*)([\s\S]*?)\s*\/?>$/);
         if (!match) continue;
         const element = new FakeElement(match[1]);
         const attrs = match[2];
-        for (const attr of attrs.matchAll(/([\\w:-]+)(?:="([^"]*)")?/g)) {
+        for (const attr of attrs.matchAll(/([\w:-]+)(?:="([^"]*)")?/g)) {
           const name = attr[1];
           const value = attr[2] ?? "";
           element.setAttribute(name, value);
@@ -144,7 +144,7 @@ test("status UI renders awaiting actions and routes the home action through its 
     const actions = result.querySelector(".pay-v1-actions").children;
     assert.equal(actions.length, 2);
     assert.equal(actions[0].tagName, "a");
-    assert.match(actions[0].href, /^https:\\/\\/wa\\.me\\//);
+    assert.match(actions[0].href, /^https:\/\/wa\.me\//);
     actions[1].listeners.click();
     assert.equal(homeCalls, 1);
   });
@@ -258,7 +258,7 @@ test("paid success screen renders studio payment details, links, closes the sour
     assert.equal(content.querySelector(".v1-paid-success-date").textContent, "23/12/2026 · 14:30–16:00");
     assert.equal(content.querySelector(".v1-paid-success-amount").textContent, "R$ 200.00 · valor integral a pagar no dia");
     assert.equal(content.querySelector(".v1-paid-success-calendar").href, "https://calendar.example/event");
-    assert.match(content.querySelector(".v1-paid-success-whatsapp").href, /^https:\\/\\/wa\\.me\\//);
+    assert.match(content.querySelector(".v1-paid-success-whatsapp").href, /^https:\/\/wa\.me\//);
     assert.equal(modal.querySelector(".v1-paid-success-screen").classList.contains("v1-paid-success-screen--studio"), true);
     assert.equal(sourceSheet.classList.contains("hidden"), true);
     assert.equal(resetActiveModal, null);
