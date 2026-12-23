@@ -61,3 +61,8 @@ export async function findNextAvailableSlot({
 
   return { status: "empty", slot: null };
 }
+
+
+export function shouldRefreshBookingModalOnVisibility({ visibilityState, modalId }) {
+  return visibilityState === "visible" && modalId === "bookingModal";
+}
