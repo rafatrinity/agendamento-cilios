@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { findNextAvailableSlot as searchAvailableSlot } from "./availability.js";
 import { showToast, maskPhone } from "./ui.js";
 import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, createCardOrder, fetchCardOrderStatus, createGooglePayOrder, fetchGooglePayOrderStatus, fetchCatalog } from "./api.js";
-import { updateGoogleUI, initGoogleIdentity, connectGoogleAccount, disconnectGoogleAccount } from "./auth.js";
+import { updateGoogleUI, connectGoogleAccount, disconnectGoogleAccount } from "./auth.js";
 
 const PROCEDURE_PRESENTATION = {
   "fio-a-fio": {
@@ -3434,7 +3434,7 @@ document.addEventListener("DOMContentLoaded", () => {
   restorePixPaymentSection();
   restoreCardPaymentSection();
   restoreGooglePayPaymentSection();
-  updateGoogleUI();
+  updateGoogleUI({ onRenderSlots: renderSlots });
 
   const consultWidget = document.getElementById("consultFloatingWidget");
   const consultToggle = document.getElementById("consultFloatingBtn");
@@ -3597,12 +3597,12 @@ document.addEventListener("DOMContentLoaded", () => {
     if (state.googleUser) {
       showToast(`Conectada como ${state.googleUser.email}`);
     } else {
-      connectGoogleAccount();
+      connectGoogleAccount({ onAuthChange: renderSlots });
     }
   });
 
-  document.getElementById("modalGoogleBtn").addEventListener("click", connectGoogleAccount);
-  document.getElementById("disconnectGoogleBtn").addEventListener("click", disconnectGoogleAccount);
+  document.getElementById("modalGoogleBtn").addEventListener("click", () => connectGoogleAccount({ onAuthChange: renderSlots }));
+  document.getElementById("disconnectGoogleBtn").addEventListener("click", () => disconnectGoogleAccount({ onAuthChange: renderSlots }));
 
   document.getElementById("dateStrip").addEventListener("click", (event) => {
     const chip = event.target.closest(".date-chip");
