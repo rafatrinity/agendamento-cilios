@@ -175,10 +175,11 @@ test("booking modal opens from procedure details and supports Escape", async ({ 
 
 test("availability exposes loading, error and a working retry without production writes", async ({ page }) => {
   let attempts = 0;
+  let retryRequested = false;
   await isolateExternalServices(page, {
     onFreebusy: async (route) => {
       attempts += 1;
-      if (attempts === 1) {
+      if (!retryRequested) {
         await route.fulfill({
           status: 503,
           contentType: "application/json",
@@ -199,8 +200,10 @@ test("availability exposes loading, error and a working retry without production
   await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
   await page.locator("#detailsBookBtn").click();
 
+  expect(attempts, "a consulta inicial deve passar pelo mock de /freebusy").toBeGreaterThan(0);
   await expect(page.locator("#slotGrid .slot-error")).toBeVisible();
   await expect(page.locator("#slotGrid .slot-error")).toContainText(/Não foi possível consultar a agenda/i);
+  retryRequested = true;
   await page.locator('#slotGrid [data-action="retry-availability"]').click();
   await expect(page.locator("#slotGrid .slot-loading")).toBeVisible();
   await expect(page.locator("#slotGrid .slot-btn:not(:disabled)").first()).toBeVisible();
