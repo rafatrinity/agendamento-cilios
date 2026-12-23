@@ -11,6 +11,8 @@ const [css, homeCss, catalogCss, bookingCss, paymentsCss, scheduleCss] = await P
   readFile(new URL("../css/schedule-v1.css", import.meta.url), "utf8"),
 ]);
 
+const allCss = [css, homeCss, catalogCss, bookingCss, paymentsCss, scheduleCss].join("\n");
+
 const tokens = {
   "--v1-bg": "#FAF7F4",
   "--v1-surface": "#FFFFFF",
@@ -46,7 +48,6 @@ test("declara os tokens cromáticos únicos do Olhar Editorial", () => {
 });
 
 test("não declara tokens customizados órfãos e preserva --shadow-soft", () => {
-  const allCss = [css, homeCss, catalogCss, bookingCss, paymentsCss, scheduleCss].join("\n");
   for (const name of [
     "--ghost", "--primary", "--secondary", "--v1-gold-outline",
     "--warning", "--warning-bg", "--shadow", "--v1-stagger-duration",
