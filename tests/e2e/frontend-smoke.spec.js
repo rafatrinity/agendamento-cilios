@@ -255,7 +255,7 @@ test("booking modal traps keyboard focus within the active dialog", async ({ pag
   await page.locator("#detailsBookBtn").click();
 
   const closeButton = page.locator("#closeModalBtn");
-  const lastFocusable = page.locator("#nextAvailableBtn");
+  const lastFocusable = page.locator("#slotGrid .slot-btn:not(:disabled)").last();
   await expect(page.locator("#bookingModal")).toBeVisible();
   await expect(closeButton).toBeFocused();
   await page.keyboard.press("Shift+Tab");
