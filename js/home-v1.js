@@ -142,9 +142,10 @@ function updateBottomBarPrice(procedures = PROCEDURES, nowMs = Date.now()) {
 function applyNextSlotCardState(result) {
   const card = document.getElementById("heroNextSlotCard");
   const valueEl = document.getElementById("heroNextSlotValue");
-  if (!card || !valueEl) return;
+  if (!card) return;
 
   card.setAttribute("aria-busy", "false");
+  if (!valueEl) return;
   if (result?.status === "found" && result.slot?.label) {
     valueEl.textContent = result.slot.label;
     card.dataset.status = "ready";
@@ -163,7 +164,7 @@ function applyNextSlotCardState(result) {
 
 let homeAvailabilityRequestId = 0;
 
-export async function refreshHomeNextSlotCard() {
+async function refreshHomeNextSlotCard() {
   const card = document.getElementById("heroNextSlotCard");
   if (!card || !CONFIG.FREEBUSY_API_URL) {
     if (card) applyNextSlotCardState({ status: "unavailable", slot: null });
