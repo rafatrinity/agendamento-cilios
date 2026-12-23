@@ -46,7 +46,7 @@ export async function fetchProBusyIntervals(dateIso, { force = false } = {}) {
       throw new Error("Resposta inválida ao consultar disponibilidade");
     }
     const intervals = data.busy.filter((item) => {
-      const isoDateTime = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/;
+      const isoDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
       if (!item || typeof item.start !== "string" || typeof item.end !== "string" ||
           !isoDateTime.test(item.start) || !isoDateTime.test(item.end)) return false;
       const startMs = Date.parse(item.start);
