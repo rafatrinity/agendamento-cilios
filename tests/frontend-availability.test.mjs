@@ -1305,6 +1305,7 @@ test("issue #196: auth não importa main e injeta atualização dos slots", asyn
   assert.match(authSource, /export function disconnectGoogleAccount\(\{ onAuthChange \} = \{\}\)/);
   assert.match(authSource, /if \(typeof onAuthChange === "function"\) onAuthChangeCallback = onAuthChange/);
   assert.match(authSource, /updateGoogleUI\(\{ onRenderSlots: onAuthChangeCallback \}\)/);
+  assert.match(authSource, /updateGoogleUI\(\{ onRenderSlots: onAuthChange \?\? onAuthChangeCallback \}\)/);
   assert.match(authSource, /onRenderSlots\?\.\(\)/);
   assert.match(mainSource, /updateGoogleUI\(\{ onRenderSlots: renderSlots \}\)/);
   assert.match(mainSource, /connectGoogleAccount\(\{ onAuthChange: renderSlots \}\)/);
