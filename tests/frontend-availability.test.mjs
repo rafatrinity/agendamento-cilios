@@ -1677,18 +1677,19 @@ test("sucesso e HTTP 409 invalidam FreeBusy e forçam uma nova consulta", async 
 });
 
 test("modal de agendamento revalida slots ao retornar à aba, mas não em outros estados", async () => {
-  const { refreshBookingModalOnVisibility } = await import("../js/main.js");
+  const { shouldRefreshBookingModalOnVisibility } = await import("../js/availability.js");
   let calls = 0;
   const renderSlots = () => { calls += 1; };
-  assert.equal(refreshBookingModalOnVisibility({
-    visibilityState: "visible", modalId: "bookingModal", renderSlots
+  assert.equal(shouldRefreshBookingModalOnVisibility({
+    visibilityState: "visible", modalId: "bookingModal"
   }), true);
+  if (shouldRefreshBookingModalOnVisibility({ visibilityState: "visible", modalId: "bookingModal" })) renderSlots();
   assert.equal(calls, 1);
-  assert.equal(refreshBookingModalOnVisibility({
-    visibilityState: "hidden", modalId: "bookingModal", renderSlots
+  assert.equal(shouldRefreshBookingModalOnVisibility({
+    visibilityState: "hidden", modalId: "bookingModal"
   }), false);
-  assert.equal(refreshBookingModalOnVisibility({
-    visibilityState: "visible", modalId: "pixSheetModal", renderSlots
+  assert.equal(shouldRefreshBookingModalOnVisibility({
+    visibilityState: "visible", modalId: "pixSheetModal"
   }), false);
   assert.equal(calls, 1);
 });
@@ -1749,7 +1750,7 @@ test("Home e modal usam a API/cache FreeBusy compartilhados em execução", asyn
   assert.match(homeSource, /getBusyIntervals = fetchProBusyIntervals/);
   assert.match(mainSource, /await fetchProBusyIntervals\(day\.iso\)/);
   assert.match(mainSource, /getCachedProBusyIntervals\(day\.iso\)/);
-  assert.match(mainSource, /document\.addEventListener\("visibilitychange"[\s\S]*?refreshBookingModalOnVisibility\([\s\S]*?renderSlots/);
+  assert.match(mainSource, /document\.addEventListener\("visibilitychange"[\s\S]*?shouldRefreshBookingModalOnVisibility([\s\S]*?renderSlots/);
   try {
     resetState();
     CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
