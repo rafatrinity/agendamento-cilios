@@ -173,7 +173,7 @@ test("booking modal opens from procedure details and supports Escape", async ({ 
 });
 
 
-test("availability exposes loading, error and a working retry without production writes", async ({ page }) => {
+test("availability reports errors and supports retry without production writes", async ({ page }) => {
   let attempts = 0;
   let retryRequested = false;
   await isolateExternalServices(page, {
