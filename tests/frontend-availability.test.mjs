@@ -1367,3 +1367,145 @@ test("issue #196: desconectar sem argumentos executa callback registrado na inic
     globalThis.clearTimeout = originalClearTimeout;
   }
 });
+
+
+test("issue #196: login GSI usa callback atualizado mesmo após inicialização única", async () => {
+  const { initGoogleIdentity } = await import("../js/auth.js");
+  const originalDocument = globalThis.document;
+  const originalWindow = globalThis.window;
+  const originalGoogle = globalThis.google;
+  const originalEvent = globalThis.Event;
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  const originalClientId = CONFIG.GOOGLE_CLIENT_ID;
+  const originalGoogleUser = state.googleUser;
+  const hadGsiInitialized = Object.hasOwn(state, "gsiInitialized");
+  const originalGsiInitialized = state.gsiInitialized;
+  let initializeCalls = 0;
+  let gsiCallback;
+  let firstCallbackCalls = 0;
+  let secondCallbackCalls = 0;
+  const toast = {
+    textContent: "",
+    classList: { add() {}, remove() {} },
+  };
+  const googleMock = {
+    accounts: {
+      id: {
+        initialize(options) {
+          initializeCalls += 1;
+          gsiCallback = options.callback;
+        },
+      },
+    },
+  };
+
+  CONFIG.GOOGLE_CLIENT_ID = "client-id.test";
+  state.gsiInitialized = false;
+  globalThis.google = googleMock;
+  globalThis.window = {
+    google: googleMock,
+    dispatchEvent() {},
+  };
+  globalThis.Event = class TestEvent {};
+  globalThis.document = {
+    getElementById(id) {
+      return id === "toast" ? toast : null;
+    },
+  };
+  globalThis.setTimeout = () => 1;
+  globalThis.clearTimeout = () => {};
+
+  try {
+    initGoogleIdentity({
+      onAuthChange() {
+        firstCallbackCalls += 1;
+      },
+    });
+    initGoogleIdentity({
+      onAuthChange() {
+        secondCallbackCalls += 1;
+      },
+    });
+
+    assert.equal(initializeCalls, 1, "GSI deve ser inicializado somente uma vez");
+    assert.equal(typeof gsiCallback, "function");
+
+    const payload = btoa(JSON.stringify({
+      name: "Cliente Atual",
+      email: "cliente@example.com",
+    }));
+    gsiCallback({ credential: `header.${payload}.signature` });
+
+    assert.equal(firstCallbackCalls, 0, "callback antigo não deve permanecer ativo");
+    assert.equal(secondCallbackCalls, 1, "callback da segunda chamada deve ser usado no login");
+    assert.equal(state.googleUser.email, "cliente@example.com");
+  } finally {
+    CONFIG.GOOGLE_CLIENT_ID = originalClientId;
+    state.googleUser = originalGoogleUser;
+    if (hadGsiInitialized) state.gsiInitialized = originalGsiInitialized;
+    else delete state.gsiInitialized;
+    globalThis.document = originalDocument;
+    globalThis.window = originalWindow;
+    globalThis.google = originalGoogle;
+    globalThis.Event = originalEvent;
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.clearTimeout = originalClearTimeout;
+  }
+});
+
+test("issue #196: callback explícito da desconexão tem precedência sobre o registrado", async () => {
+  const { initGoogleIdentity, disconnectGoogleAccount } = await import("../js/auth.js");
+  const originalDocument = globalThis.document;
+  const originalWindow = globalThis.window;
+  const originalSetTimeout = globalThis.setTimeout;
+  const originalClearTimeout = globalThis.clearTimeout;
+  const originalGoogleUser = state.googleUser;
+  const originalAccessToken = state.accessToken;
+  let registeredCallbackCalls = 0;
+  let explicitCallbackCalls = 0;
+  const toast = {
+    textContent: "",
+    classList: { add() {}, remove() {} },
+  };
+
+  globalThis.document = {
+    getElementById(id) {
+      return id === "toast" ? toast : null;
+    },
+  };
+  globalThis.window = {
+    dispatchEvent() {},
+  };
+  globalThis.setTimeout = () => 1;
+  globalThis.clearTimeout = () => {};
+
+  try {
+    initGoogleIdentity({
+      onAuthChange() {
+        registeredCallbackCalls += 1;
+      },
+    });
+    state.googleUser = { name: "Cliente", email: "cliente@example.com" };
+    state.accessToken = "token-temporario";
+
+    disconnectGoogleAccount({
+      onAuthChange() {
+        explicitCallbackCalls += 1;
+      },
+    });
+
+    assert.equal(explicitCallbackCalls, 1, "callback explícito deve ser executado");
+    assert.equal(registeredCallbackCalls, 0, "callback registrado não deve substituir o explícito");
+    assert.equal(state.googleUser, null);
+    assert.equal(state.accessToken, null);
+    assert.equal(toast.textContent, "Dados Google removidos desta sessão.");
+  } finally {
+    state.googleUser = originalGoogleUser;
+    state.accessToken = originalAccessToken;
+    globalThis.document = originalDocument;
+    globalThis.window = originalWindow;
+    globalThis.setTimeout = originalSetTimeout;
+    globalThis.clearTimeout = originalClearTimeout;
+  }
+});
