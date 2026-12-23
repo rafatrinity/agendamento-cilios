@@ -604,17 +604,6 @@ function updatePixReopenNote(paid = false) {
 }
 
 
-// Cartão transparente Mercado Pago (#100): Brick oficial tokeniza no
-// navegador (campos PCI do SDK); nosso backend recebe só o token de
-// uso único. Flag desligada ou sem Public Key = nenhum botão e
-// nenhum SDK carregado (fail-closed). À vista até decisão de
-// parcelamento (#43/#50). Não pagar/recusar nunca cancela.
-let cardTimers = [];
-let cardSheetState = null;
-let cardBrickController = null;
-let mercadoPagoSdkPromise = null;
-
-
 function discountedAmountCents(price) {
   return Math.round(Number(price) * 100 * (100 - CONFIG.PIX_DISCOUNT_PERCENT) / 100);
 }
