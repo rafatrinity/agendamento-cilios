@@ -634,7 +634,7 @@ test("Pix Mercado Pago: dados primeiro, cartão de desconto e bottom sheet, sem 
   assert.doesNotMatch(mainSource, /horário foi liberado|liberar o horário|cancelar o agendamento automaticamente/i);
   assert.match(pixSource, /pix-copy-text/);
   assert.match(pixSource, /setInterval\(pollStatus, 5000\)/);
-  assert.doesNotMatch(mainSource, /mercadopago\.com\.br\/.*ticket/);
+  assert.doesNotMatch(paymentSource, /mercadopago\.com\.br\/.*ticket/);
   assert.match(styleSource, /\.pix-copy\s*\{[^}]*min-height:\s*48px/s);
   // Escape no sheet usa o mesmo caminho do botão/backdrop (foco no
   // botão de reabrir), não o fechamento genérico de modal.
@@ -659,8 +659,8 @@ test("Pix Mercado Pago: exige e valida e-mail, sem exigir CPF", async () => {
   assert.match(pixSource, /function isValidPixEmail/);
   assert.match(pixSource, /Informe um e-mail válido para gerar o Pix/);
   const pixSetup = pixSource.slice(
-    mainSource.indexOf("function setupPixPaymentSection"),
-    mainSource.indexOf("function openPixSheet")
+    pixSource.indexOf("function setupPixPaymentSection"),
+    pixSource.indexOf("function openPixSheet")
   );
   assert.doesNotMatch(pixSetup, /isValidPixCpf|maskPixCpf|taxIdInput|clientTaxId|pix-tax-id|CPF/);
   const pixMarkup = pixSetup.slice(pixSetup.indexOf("section.innerHTML"), pixSetup.indexOf("section.querySelector"));
