@@ -658,7 +658,7 @@ test("Pix Mercado Pago: exige e valida e-mail, sem exigir CPF", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
   assert.match(pixSource, /function isValidPixEmail/);
   assert.match(pixSource, /Informe um e-mail válido para gerar o Pix/);
-  const pixSetup = mainSource.slice(
+  const pixSetup = pixSource.slice(
     mainSource.indexOf("function setupPixPaymentSection"),
     mainSource.indexOf("function openPixSheet")
   );
@@ -744,8 +744,8 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
   // Sheet restaurado/reaberto consulta antes de mostrar o QR: o ramo
   // restoredOrder não chama showOrderQr, só pollStatus.
   const restoredBranch = pixSource.slice(
-    mainSource.indexOf('setStatus("Consultando o status do pagamento Pix…")'),
-    mainSource.indexOf("} else if (options.autoGenerate)")
+    pixSource.indexOf('setStatus("Consultando o status do pagamento Pix…")'),
+    pixSource.indexOf("} else if (options.autoGenerate)")
   );
   assert.match(restoredBranch, /void pollStatus\(\);/);
   assert.doesNotMatch(restoredBranch, /showOrderQr/);
@@ -753,8 +753,8 @@ test("Pix expirado dentro da graça restaura consultando status antes do QR; PAI
   // pollStatus: PAID sucesso sem QR, EXPIRED não pago sem QR e com
   // sessão guardada; QR só no WAITING dentro do prazo.
   const pollBlock = pixSource.slice(
-    mainSource.indexOf("const pollStatus = () => {"),
-    mainSource.indexOf('const emailInput = section.querySelector(".pix-email")')
+    pixSource.indexOf("const pollStatus = () => {"),
+    pixSource.indexOf('const emailInput = section.querySelector(".pix-email")')
   );
   assert.match(pollBlock, /updated\.status === "PAID"[\s\S]*finish\([^)]*, true\)/);
   assert.match(pollBlock, /updated\.status === "EXPIRED" \|\| locallyExpired[\s\S]*keepSession: true/);
@@ -929,19 +929,19 @@ test("Cartão Mercado Pago: Brick tokeniza no navegador, 1x, sem dado bruto", as
   ]);
   assert.doesNotMatch(indexSource, /id="payCardBtn"/);
   assert.match(indexSource, /id="cardSheetModal"/);
-  assert.match(mainSource, /function isCardEnabled\(\)/);
-  assert.match(mainSource, /MERCADOPAGO_PUBLIC_KEY/);
-  assert.match(mainSource, /sdk\.mercadopago\.com\/js\/v2/);
-  assert.match(mainSource, /bricksBuilder\.create\("cardPayment", "cardBrickContainer"/);
-  assert.match(mainSource, /included: \["credit_card"\]/);
-  assert.match(mainSource, /maxInstallments: 1/);
-  assert.match(mainSource, /paymentType: "credit_card"/);
-  assert.match(mainSource, /baseColor: "#A66252"/);
-  assert.match(mainSource, /cardToken: formData\?\.token/);
+  assert.match(cardSource, /function isCardEnabled\(\)/);
+  assert.match(cardSource, /MERCADOPAGO_PUBLIC_KEY/);
+  assert.match(cardSource, /sdk\.mercadopago\.com\/js\/v2/);
+  assert.match(cardSource, /bricksBuilder\.create\("cardPayment", "cardBrickContainer"/);
+  assert.match(cardSource, /included: \["credit_card"\]/);
+  assert.match(cardSource, /maxInstallments: 1/);
+  assert.match(cardSource, /paymentType: "credit_card"/);
+  assert.match(cardSource, /baseColor: "#A66252"/);
+  assert.match(cardSource, /cardToken: formData\?\.token/);
   // Device ID do SDK (#143): capturado no submit, sem persistir.
-  assert.match(mainSource, /window\.MP_DEVICE_SESSION_ID/);
-  assert.match(mainSource, /\.\.\.\(deviceId \? \{ deviceId \} : \{\}\)/);
-  assert.doesNotMatch(mainSource, /(localStorage|sessionStorage)\.setItem\([^)]*device/i);
+  assert.match(cardSource, /window\.MP_DEVICE_SESSION_ID/);
+  assert.match(cardSource, /\.\.\.\(deviceId \? \{ deviceId \} : \{\}\)/);
+  assert.doesNotMatch(cardSource, /(localStorage|sessionStorage)\.setItem\([^)]*device/i);
   assert.match(mainSource, /mercadopago_card_advance/);
   // Cartão é preço cheio: desconto de 5% só no Pix.
   assert.match(indexSource, /id="cardSheetTitle">Pagar com cartão</);
