@@ -1,6 +1,6 @@
 // Payment flow module. Dependencies are injected by js/main.js.
 export function createGooglePayPaymentModule(deps) {
-  const { CONFIG, saveSession, loadSession, clearSession, showPaymentProcessing, showPaymentAwaiting, showPaymentExpired, showPaymentDeclined, showPaymentSuccess, openPaidSuccessScreen, getClientBookingSection, showModal, closeActiveModal, buildGoogleCalendarLink, formatBRL, fetchGooglePayOrderStatus, createGooglePayOrder, isPixEnabled, openStudioSuccessScreen, loadPixSession, openPixSheet, loadCardSession, loadMercadoPagoSdk, discountedAmountCents } = deps;
+  const { CONFIG, saveSession, loadSession, clearSession, showPaymentProcessing, showPaymentAwaiting, showPaymentDeclined, showPaymentSuccess, openPaidSuccessScreen, getClientBookingSection, showModal, closeActiveModal, buildGoogleCalendarLink, formatBRL, fetchGooglePayOrderStatus, createGooglePayOrder, isPixEnabled, openStudioSuccessScreen, loadPixSession, openPixSheet, loadCardSession, loadMercadoPagoSdk, discountedAmountCents } = deps;
 let googlePayTimers = [];
   let googlePaySheetState = null;
   let googlePayController = null;
@@ -443,9 +443,5 @@ function restoreGooglePayPaymentSection() {
   });
 }
 
-// Valor com desconto em centavos inteiros, mesma fórmula do backend
-// (calculatePixAmountCents): o valor exibido nunca diverge 1 centavo
-// da cobrança por ponto flutuante.
+  return { isGooglePayEnabled, stopGooglePayTimers, openGooglePaySheet, closeGooglePaySheet, restoreGooglePayPaymentSection };
 
-  return { isGooglePayEnabled, stopGooglePayTimers, saveGooglePaySession, clearGooglePaySession, loadGooglePaySession, unmountGooglePay, extractGooglePayToken, setupGooglePayPaymentSection, openGooglePaySheet, closeGooglePaySheet, addGooglePayReopenNote, updateGooglePayReopenNote, restoreGooglePayPaymentSection };
-}
