@@ -242,9 +242,27 @@ for (const width of [360, 390, 1280]) {
       viewportWidth: document.documentElement.clientWidth
     }));
     expect(dimensions.documentWidth).toBeLessThanOrEqual(dimensions.viewportWidth);
-    await expect(page.locator("#catalogContinueBtn")).toBeAttached();
+    await expect(page.locator("#catalogContinueBtn")).toBeVisible();
+    await expect(page.locator("#catalogContinueBtn")).toBeEnabled();
   });
 }
+
+
+test("booking modal traps keyboard focus within the active dialog", async ({ page }) => {
+  await isolateExternalServices(page);
+  await page.goto("/");
+  await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
+  await page.locator("#detailsBookBtn").click();
+
+  const closeButton = page.locator("#closeModalBtn");
+  const lastFocusable = page.locator("#nextAvailableBtn");
+  await expect(page.locator("#bookingModal")).toBeVisible();
+  await expect(closeButton).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(lastFocusable).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(closeButton).toBeFocused();
+});
 
 test("homologation page exposes noindex and test warning without production calls", async ({ page }) => {
   const observed = await isolateExternalServices(page, { allowProductionReads: false });
