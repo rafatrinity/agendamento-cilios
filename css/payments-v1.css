@@ -773,7 +773,7 @@
 .v1-success-circle { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(145deg,#348E67 0%,#24664A 100%); box-shadow: 0 10px 28px rgba(46,125,91,.28); animation: v1SuccessCircleShimmer 2.4s ease-in-out infinite; }
 .v1-success-circle svg { width: 52px; height: 52px; }
 .v1-success-check { stroke: #fff; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 48; stroke-dashoffset: 48; animation: payStrokeDraw 460ms cubic-bezier(.22,.61,.36,1) 180ms forwards; }
-.v1-sparkle { position: absolute; width: 16px; height: 16px; transform-origin: center; will-change: transform,opacity; animation: v1StarTwinkle 2.2s ease-in-out infinite; }
+.v1-sparkle { position: absolute; width: 16px; height: 16px; transform-origin: center; will-change: transform,opacity; animation: v1PayStarTwinkle 2.2s ease-in-out infinite; }
 .v1-sparkle--tl { top:18px;left:18px;width:14px;height:14px;fill:#C9973F;animation-delay:0s; }
 .v1-sparkle--tr { top:34px;right:14px;width:13px;height:13px;fill:#A66353;animation-delay:.65s; }
 .v1-sparkle--bl { bottom:32px;left:38px;width:12px;height:12px;fill:#A66353;animation-delay:1.2s; }
@@ -799,7 +799,7 @@
   0%,100% { filter: brightness(1); box-shadow: 0 10px 26px rgba(201,151,63,.25); }
   50% { filter: brightness(1.08); box-shadow: 0 12px 34px rgba(217,161,59,.42); }
 }
-@keyframes v1StarTwinkle { 0%,100%{opacity:.22;transform:scale(.72) rotate(0)} 45%{opacity:1;transform:scale(1.22) rotate(12deg);filter:drop-shadow(0 0 6px rgba(201,151,63,.65))} 70%{opacity:.45;transform:scale(.9) rotate(4deg)} }
+@keyframes v1PayStarTwinkle { 0%,100%{opacity:.22;transform:scale(.72) rotate(0)} 45%{opacity:1;transform:scale(1.22) rotate(12deg);filter:drop-shadow(0 0 6px rgba(201,151,63,.65))} 70%{opacity:.45;transform:scale(.9) rotate(4deg)} }
 .v1-paid-success-content { width: 100%; display: grid; justify-items: center; gap: 10px; }
 .v1-paid-success-title { margin: 0; font: 700 2.25rem/1.05 var(--v1-font-display,"Cormorant Garamond",Georgia,serif); color: var(--v1-ink,#231F1E); }
 .v1-paid-success-subtitle,.v1-paid-success-greeting { margin: 0; color: var(--text-muted,#5F5651); font-size: .9rem; line-height: 1.4; }

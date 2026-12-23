@@ -499,24 +499,25 @@ test("detalhes mostram preço e duração e horário selecionado é anunciado", 
 });
 
 
-test("layout responsivo preserva grade desktop, coluna mobile e alvos de toque", async () => {
-  const [indexSource, styleSource] = await Promise.all([
+test("layout responsivo usa os componentes atuais da home e do catálogo", async () => {
+  const [indexSource, styleSource, homeCss, catalogCss] = await Promise.all([
     readFile(new URL("../index.html", import.meta.url), "utf8"),
     readFile(new URL("../styles.css", import.meta.url), "utf8"),
+    readFile(new URL("../css/home-v1.css", import.meta.url), "utf8"),
+    readFile(new URL("../css/catalog-v1.css", import.meta.url), "utf8"),
   ]);
 
-  assert.match(indexSource, /href="#catalogo">Procedimentos<\/a>/);
-  assert.doesNotMatch(indexSource, /href="#estudio"|href="#avaliacoes"/);
+  assert.match(indexSource, /class="hero hero-v1"/);
+  assert.match(indexSource, /class="hero-v1-visual"/);
+  assert.match(indexSource, /class="catalog-v1-grid"/);
   assert.match(styleSource, /--anchor-offset:\s*132px/);
   assert.match(styleSource, /scroll-padding-top:\s*var\(--anchor-offset\)/);
-  assert.match(styleSource, /\.hero-visual\s*\{[^}]*padding:\s*0 0 116px 22px/s);
-  assert.match(styleSource, /\.procedure-grid\s*\{[^}]*grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/s);
-  assert.match(styleSource, /@media \(max-width: 520px\)[\s\S]*?\.filter-btn \{[\s\S]*?min-height:\s*44px;[\s\S]*?\.procedure-grid \{\s*grid-template-columns:\s*minmax\(0, 1fr\)/);
-  assert.match(styleSource, /\.nav-links a\s*\{[^}]*min-height:\s*44px/s);
-  assert.match(styleSource, /\.filter-btn\s*\{[^}]*min-height:\s*44px/s);
-  assert.match(styleSource, /\.product-actions \.btn\s*\{[^}]*min-height:\s*44px/s);
-  assert.match(styleSource, /\.product-desc\s*\{\s*min-height:\s*0/);
-  assert.match(styleSource, /\.card-mode-btn\s*\{[^}]*min-height:\s*44px/s);
+  assert.match(homeCss, /\.hero-v1-inner\s*\{[^}]*grid-template-columns:\s*1fr/s);
+  assert.match(homeCss, /@media \(min-width:\s*900px\)[\s\S]*?\.hero-v1-inner\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.05fr\)\s+minmax\(0,\s*0\.95fr\)/s);
+  assert.match(catalogCss, /\.catalog-v1-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/s);
+  assert.match(catalogCss, /@media \(max-width:\s*780px\)[\s\S]*?\.catalog-v1-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s);
+  assert.match(homeCss, /\.home-mobile-bar-cta\s*\{[^}]*min-height:\s*56px/s);
+  assert.match(styleSource, /:focus-visible\s*\{[^}]*outline:\s*3px/s);
   assert.doesNotMatch(styleSource, /scroll-margin-top:\s*var\(--anchor-offset\)/);
 });
 
@@ -1533,3 +1534,9 @@ test("issue #196: callback explícito da desconexão tem precedência sobre o re
     globalThis.clearTimeout = originalClearTimeout;
   }
 });
+
+test("issue #201: links de navegação mantêm alvo de toque mínimo de 44px", async () => {
+  const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.nav-links a\s*\{[^}]*min-height:\s*44px/s);
+});
+

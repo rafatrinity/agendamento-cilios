@@ -33,7 +33,7 @@ body:has(.catalog-bottom-bar.hidden) .catalog-v1 {
 
 .catalog-v1-tab {
   min-width: 132px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 16px;
   border: 0;
   border-radius: 999px;
@@ -493,7 +493,7 @@ body:has(#waitlistSheetModal:not(.hidden)) .home-mobile-bar {
 @media (max-width: 520px) {
   .catalog-v1-toolbar { margin-bottom: 10px; }
   .catalog-v1-tabs { padding: 3px; }
-  .catalog-v1-tab { min-height: 38px; padding: 7px 12px; font-size: 0.88rem; }
+  .catalog-v1-tab { min-height: 44px; padding: 7px 12px; font-size: 0.88rem; }
   .catalog-v1-grid { gap: 9px; }
   .catalog-v1-card { min-height: 0; }
   .catalog-v1-badges { flex-wrap: nowrap; }

@@ -157,7 +157,7 @@ test("issue #170: catálogo compacto usa miniaturas 3:4, duração no cabeçalho
     "card selecionado deve manter glow dourado"
   );
   assert.ok(metaRule && !/border-top\s*:/.test(metaRule[1]), "linha de preço não deve ter divisória superior");
-  assert.ok(mobileTabRule && /min-height:\s*38px/.test(mobileTabRule[1]), "seletor mobile deve manter altura visual compacta");
+  assert.ok(mobileTabRule && /min-height:\s*44px/.test(mobileTabRule[1]), "seletor mobile deve manter altura visual compacta");
   assert.ok(
     durationRule &&
       /flex-shrink:\s*0/.test(durationRule[1]) &&
