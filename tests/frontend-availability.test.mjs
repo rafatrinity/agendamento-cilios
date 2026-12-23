@@ -4,7 +4,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 
 import {
-  fetchProBusyIntervals,
+  fetchProBusyIntervals,\n  getCachedProBusyIntervals,\n  invalidateProBusyIntervals,
   fetchCatalog,
   hasBusyOverlap,
   syncToGoogleCalendarAPI,
@@ -1540,3 +1540,124 @@ test("issue #201: links de navegação mantêm alvo de toque mínimo de 44px", a
   assert.match(css, /\.nav-links a\s*\{[^}]*min-height:\s*44px/s);
 });
 
+
+
+test("FreeBusy reutiliza cache válido por 45s e consulta novamente após expirar", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const originalNow = Date.now;
+  let now = 10_000;
+  let requests = 0;
+  Date.now = () => now;
+  CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+  globalThis.fetch = async () => {
+    requests += 1;
+    return { ok: true, async json() { return { busy: [] }; } };
+  };
+  try {
+    await fetchProBusyIntervals("2026-12-11");
+    await fetchProBusyIntervals("2026-12-11");
+    assert.equal(requests, 1);
+    now += 45_001;
+    await fetchProBusyIntervals("2026-12-11");
+    assert.equal(requests, 2);
+  } finally {
+    Date.now = originalNow;
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+  }
+});
+
+test("FreeBusy deduplica chamadas concorrentes por data", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+  let requests = 0;
+  let resolveResponse;
+  globalThis.fetch = async () => {
+    requests += 1;
+    return new Promise((resolve) => { resolveResponse = resolve; });
+  };
+  try {
+    const first = fetchProBusyIntervals("2026-12-12");
+    const second = fetchProBusyIntervals("2026-12-12");
+    await Promise.resolve();
+    assert.equal(requests, 1);
+    resolveResponse({ ok: true, async json() { return { busy: [] }; } });
+    assert.deepEqual(await Promise.all([first, second]), [[], []]);
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+  }
+});
+
+test("FreeBusy não armazena falhas HTTP, de rede ou JSON/payload inválido", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+  const scenarios = [
+    async () => ({ ok: false, status: 503, async json() { return {}; } }),
+    async () => { throw new Error("offline"); },
+    async () => ({ ok: true, async json() { throw new Error("bad json"); } }),
+    async () => ({ ok: true, async json() { return { busy: [{ start: "bad", end: "bad" }] }; } }),
+  ];
+  try {
+    for (const scenario of scenarios) {
+      resetState();
+      globalThis.fetch = scenario;
+      await assert.rejects(() => fetchProBusyIntervals("2026-12-13"));
+      assert.equal(state.proBusyCache["2026-12-13"], undefined);
+    }
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+  }
+});
+
+test("resposta antiga após invalidação não restaura o cache", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+  let resolveOld;
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests += 1;
+    if (requests === 1) return new Promise((resolve) => { resolveOld = resolve; });
+    return { ok: true, async json() { return { busy: [{ start: "2026-12-14T10:00:00Z", end: "2026-12-14T11:00:00Z" }] }; } };
+  };
+  try {
+    const oldRequest = fetchProBusyIntervals("2026-12-14");
+    await Promise.resolve();
+    invalidateProBusyIntervals("2026-12-14");
+    const fresh = await fetchProBusyIntervals("2026-12-14");
+    resolveOld({ ok: true, async json() { return { busy: [] }; } });
+    await oldRequest;
+    assert.deepEqual(getCachedProBusyIntervals("2026-12-14"), fresh);
+    assert.equal(fresh.length, 1);
+    assert.equal(requests, 2);
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+  }
+});
+
+test("sucesso e HTTP 409 invalidam a entrada de FreeBusy", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+  for (const status of [200, 409]) {
+    resetState();
+    // O cache real é preenchido pela API para também registrar sua expiração.
+    globalThis.fetch = async (url) => url.includes("/freebusy?")
+      ? { ok: true, async json() { return { busy: [] }; } }
+      : { ok: status === 200, status, async json() { return {}; } };
+    await fetchProBusyIntervals("2026-12-15");
+    await syncToGoogleCalendarAPI({
+      proc: { id: "fio-a-fio", name: "Fio a Fio", durationMin: 90, price: 150 },
+      dateIso: "2026-12-15", time: "09:00", clientName: "Teste", clientPhone: "21999998888",
+    });
+    assert.equal(getCachedProBusyIntervals("2026-12-15"), null);
+  }
+  CONFIG.FREEBUSY_API_URL = originalUrl;
+});
+
+test("Home e modal usam o mesmo fetchProBusyIntervals e cache compartilhado", async () => {
+  const [homeSource, mainSource] = await Promise.all([
+    readFile(new URL("../js/home-v1.js", import.meta.url), "utf8"),
+    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
+  ]);
+  assert.match(homeSource, /getBusyIntervals = fetchProBusyIntervals/);
+  assert.match(mainSource, /await fetchProBusyIntervals\(day\.iso\)/);
+  assert.match(mainSource, /getCachedProBusyIntervals\(day\.iso\)/);
+});
