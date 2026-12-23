@@ -103,6 +103,7 @@ test("procedure details and waitlist can be opened and dismissed", async ({ page
   await expect(page.locator("#waitlistSheetModal")).toBeVisible();
   await page.locator("#closeWaitlistSheetBtn").click();
   await expect(page.locator("#waitlistSheetModal")).toBeHidden();
+  await expect(unavailableProcedure).toBeFocused();
 });
 
 test("date navigation loads mocked availability and allows selecting a time", async ({ page }) => {
@@ -129,6 +130,7 @@ test("keyboard navigation changes catalog tabs and moves focus", async ({ page }
   await page.keyboard.press("ArrowRight");
   await expect(page.locator("#catalogTabManutencao")).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#catalogTabManutencao")).toBeFocused();
+  expect(await page.locator("#catalogTabManutencao").evaluate(element => element.matches(":focus-visible"))).toBe(true);
 });
 
 test("booking modal opens from procedure details and supports Escape", async ({ page }) => {
@@ -142,6 +144,90 @@ test("booking modal opens from procedure details and supports Escape", async ({ 
   await expect(modal.locator("#bookingStepProgress")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(modal).toBeHidden();
+});
+
+
+test("availability exposes loading, error and a working retry without production writes", async ({ page }) => {
+  await isolateExternalServices(page);
+  await page.goto("/");
+
+  let attempts = 0;
+  await page.route("**/freebusy**", async route => {
+    attempts += 1;
+    if (attempts === 1) {
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: false })
+      });
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ busy: [] })
+    });
+  });
+
+  await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
+  await page.locator("#detailsBookBtn").click();
+
+  await expect(page.locator("#slotGrid .slot-error")).toBeVisible();
+  await expect(page.locator("#slotGrid .slot-error")).toContainText(/Não foi possível consultar a agenda/i);
+  await page.locator('#slotGrid [data-action="retry-availability"]').click();
+  await expect(page.locator("#slotGrid .slot-loading")).toBeVisible();
+  await expect(page.locator("#slotGrid .slot-btn:not(:disabled)").first()).toBeVisible();
+  expect(attempts).toBeGreaterThanOrEqual(2);
+});
+
+test("booking progresses through care, contact and review, validates contact and supports returning", async ({ page }) => {
+  await isolateExternalServices(page);
+  await page.goto("/");
+  await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
+  await page.locator("#detailsBookBtn").click();
+
+  const availableSlot = page.locator("#slotGrid .slot-btn:not(:disabled)").first();
+  await expect(availableSlot).toBeVisible();
+  await availableSlot.click();
+  await page.locator("#scheduleContinueBtn").click();
+  await expect(page.locator("#bookingCareStep")).toBeVisible();
+
+  await page.locator("#careContinueBtn").click();
+  await expect(page.locator("#bookingContactFields")).toBeVisible();
+  await page.locator("#clientName").fill("Maria Silva");
+  await page.locator("#clientPhone").fill("123");
+  await page.locator("#confirmBookingBtn").click();
+  await expect(page.locator("#clientPhone")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#clientPhoneError")).toContainText(/celular brasileiro válido|faltam dígitos/i);
+
+  await page.locator("#clientPhone").fill("21999999999");
+  await page.locator("#confirmBookingBtn").click();
+  await expect(page.locator("#bookingReviewPanel")).toBeVisible();
+  await expect(page.locator("#bookingReviewSummary")).toContainText("Volume Brasileiro");
+  await expect(page.locator("#bookingReviewSummary")).toContainText(/R\\$/);
+  await expect(page.locator("#bookingReviewSummary")).toContainText(/\\d{2}:\\d{2}/);
+
+  await page.locator("#reviewBackBtn").click();
+  await expect(page.locator("#bookingContactFields")).toBeVisible();
+  await page.locator("#bookingDateBackBtn").click();
+  await expect(page.locator("#bookingCareStep")).toBeVisible();
+  await page.locator("#careBackBtn").click();
+  await expect(page.locator("#bookingDateStep")).toBeVisible();
+});
+
+test("waitlist contact validation blocks invalid data and keeps external WhatsApp unopened", async ({ page }) => {
+  await isolateExternalServices(page);
+  await page.goto("/");
+  await page.locator('#procedureGrid [data-proc-card="fio-a-fio"]').click();
+  await expect(page.locator("#waitlistSheetModal")).toBeVisible();
+
+  await page.locator("#waitlistPhone").fill("123");
+  await page.locator("#waitlistSubmitBtn").click();
+  await expect(page.locator("#waitlistPhone")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#waitlistPhoneError")).toBeVisible();
+  await expect(page.locator("#waitlistSheetModal")).toBeVisible();
+  await expect(page.locator("#waitlistPhone")).toBeFocused();
 });
 
 for (const width of [360, 390, 1280]) {
