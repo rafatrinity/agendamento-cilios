@@ -5,6 +5,10 @@ import test from "node:test";
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const js = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
 const statusUi = await readFile(new URL("../js/payments/status-ui.js", import.meta.url), "utf8");
+const pix = await readFile(new URL("../js/payments/pix.js", import.meta.url), "utf8");
+const card = await readFile(new URL("../js/payments/card.js", import.meta.url), "utf8");
+const googlePay = await readFile(new URL("../js/payments/google-pay.js", import.meta.url), "utf8");
+const paymentModules = `${pix}\\n${card}\\n${googlePay}`;
 const css = await readFile(new URL("../css/payments-v1.css", import.meta.url), "utf8");
 const dataJs = await readFile(new URL("../js/data.js", import.meta.url), "utf8");
 
@@ -45,34 +49,34 @@ test("Google Pay segue desligado em produção e sem G colorido na opção", () 
 });
 
 test("Cartão usa apenas o Brick oficial do Mercado Pago e cobra valor cheio 1x", () => {
-  assert.match(js, /bricksBuilder\.create\("cardPayment",\s*"cardBrickContainer"/);
-  assert.match(js, /maxInstallments:\s*1/);
-  assert.doesNotMatch(js, /name="cardNumber"|id="cardNumber"|id="cardCvv"|placeholder="0000 0000 0000 0000"/i);
-  assert.match(js, /Valor cheio, à vista \(1x\)\. O desconto de \$\{CONFIG\.PIX_DISCOUNT_PERCENT\}% vale só no Pix\./);
-  assert.match(js, /tokenizados no seu navegador pelo Brick oficial do Mercado Pago/);
+  assert.match(card, /bricksBuilder\.create\("cardPayment",\s*"cardBrickContainer"/);
+  assert.match(card, /maxInstallments:\s*1/);
+  assert.doesNotMatch(card, /name="cardNumber"|id="cardNumber"|id="cardCvv"|placeholder="0000 0000 0000 0000"/i);
+  assert.match(card, /Valor cheio, à vista \(1x\)\. O desconto de \$\{CONFIG\.PIX_DISCOUNT_PERCENT\}% vale só no Pix\./);
+  assert.match(card, /tokenizados no seu navegador pelo Brick oficial do Mercado Pago/);
 });
 
 test("Pix mantém janela de 30 min, contagem, QR, copia-e-cola e desconto de 5% só no Pix", () => {
   assert.match(dataJs, /PIX_DISCOUNT_PERCENT:\s*5/);
   assert.match(dataJs, /PIX_PAYMENT_WINDOW_MINUTES:\s*30/);
-  assert.match(js, /function discountedAmountCents\(price\)/);
-  assert.match(js, /pix-qr-image/);
-  assert.match(js, /pix-copy-text/);
-  assert.match(js, /pix-countdown/);
+  assert.match(pix, /function discountedAmountCents\(price\)/);
+  assert.match(pix, /pix-qr-image/);
+  assert.match(pix, /pix-copy-text/);
+  assert.match(pix, /pix-countdown/);
   assert.match(statusUi, /Prazo do Pix expirado/);
-  assert.match(js, /Gerar novo Pix/);
+  assert.match(pix, /Gerar novo Pix/);
 });
 
 test("E-mail e CPF ficam só em memória (nunca persistidos em sessionStorage ou localStorage)", () => {
-  const savePixBlock = js.match(/function savePixSession[\s\S]*?\n\}/);
+  const savePixBlock = pix.match(/function savePixSession[\s\S]*?\n  }/);
   assert.ok(savePixBlock, "savePixSession não encontrado");
   assert.doesNotMatch(savePixBlock[0], /clientEmail|clientTaxId|cpf/i);
 
-  const saveCardBlock = js.match(/function saveCardSession[\s\S]*?\n\}/);
+  const saveCardBlock = card.match(/function saveCardSession[\s\S]*?\n  }/);
   assert.ok(saveCardBlock, "saveCardSession não encontrado");
   assert.doesNotMatch(saveCardBlock[0], /clientEmail|clientTaxId|cpf/i);
 
-  const saveGpBlock = js.match(/function saveGooglePaySession[\s\S]*?\n\}/);
+  const saveGpBlock = googlePay.match(/function saveGooglePaySession[\s\S]*?\n  }/);
   assert.ok(saveGpBlock, "saveGooglePaySession não encontrado");
   assert.doesNotMatch(saveGpBlock[0], /clientEmail|clientTaxId|cpf/i);
 });
@@ -100,7 +104,7 @@ test("Todos os desfechos existem com saídas claras, sem Meus agendamentos e sem
   assert.match(statusUi, /Falar com a Amanda/);
   assert.match(statusUi, /Voltar ao início/);
 
-  assert.match(js, /function openStudioSuccessScreen\(/);
+  assert.match(pix, /function openStudioSuccessScreen\(/);
   assert.match(js, /method: "studio"/);
   assert.match(statusUi, /Você paga no estúdio no dia do procedimento/);
   assert.match(statusUi, /Pix, cartão ou dinheiro/);
@@ -129,9 +133,9 @@ test("Escape e closeActiveModal reconhecem todos os sheets e a tela final paga",
 });
 
 test("Sheet Pix pede e-mail, não CPF", () => {
-  const pixSetup = js.slice(
-    js.indexOf("function setupPixPaymentSection"),
-    js.indexOf("function openPixSheet")
+  const pixSetup = pix.slice(
+    pix.indexOf("function setupPixPaymentSection"),
+    pix.indexOf("function openPixSheet")
   );
   assert.match(pixSetup, /pix-email/);
   assert.doesNotMatch(pixSetup, /pix-tax-id|taxIdInput|isValidPixCpf|maskPixCpf|CPF para gerar a cobrança/);
@@ -142,9 +146,9 @@ test("tela final paga dedicada preserva os estados pendentes e oferece agenda/Wh
   assert.match(html, /id="paidSuccessModal"/);
   assert.match(html, /v1-sparkle--tl/);
   assert.match(statusUi, /function openPaidSuccessScreen\(/);
-  assert.match(js, /method: "pix"/);
-  assert.match(js, /method: "card"/);
-  assert.match(js, /method: "google_pay"/);
+  assert.match(pix, /method: "pix"/);
+  assert.match(card, /method: "card"/);
+  assert.match(googlePay, /method: "google_pay"/);
   assert.match(statusUi, /Adicionar à agenda/);
   assert.match(statusUi, /Falar com a Amanda/);
   assert.match(statusUi, /Voltar ao início/);
