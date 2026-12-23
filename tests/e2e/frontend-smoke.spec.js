@@ -88,12 +88,14 @@ test("procedure details and waitlist can be opened and dismissed", async ({ page
 
   const availableProcedure = page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]');
   await expect(availableProcedure).toBeVisible();
+  await availableProcedure.focus();
   await availableProcedure.click();
   await expect(page.locator("#procedureDetailsModal")).toBeVisible();
   await expect(page.locator("#detailsTitle")).not.toBeEmpty();
 
   await page.locator("#closeDetailsModalBtn").click();
   await expect(page.locator("#procedureDetailsModal")).toBeHidden();
+  await expect(availableProcedure).toBeFocused();
 
   const unavailableProcedure = page.locator('#procedureGrid [data-proc-card="fio-a-fio"]');
   await expect(unavailableProcedure).toBeVisible();
@@ -101,6 +103,23 @@ test("procedure details and waitlist can be opened and dismissed", async ({ page
   await expect(page.locator("#waitlistSheetModal")).toBeVisible();
   await page.locator("#closeWaitlistSheetBtn").click();
   await expect(page.locator("#waitlistSheetModal")).toBeHidden();
+});
+
+test("date navigation loads mocked availability and allows selecting a time", async ({ page }) => {
+  await isolateExternalServices(page);
+  await page.goto("/");
+  await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
+  await page.locator("#detailsBookBtn").click();
+
+  const dates = page.locator("#dateStrip .date-chip:not(:disabled)");
+  await expect(dates.last()).toBeVisible();
+  await dates.last().click();
+
+  const availableSlot = page.locator("#slotGrid .slot-btn:not(:disabled)").first();
+  await expect(availableSlot).toBeVisible({ timeout: 10_000 });
+  await availableSlot.click();
+  await expect(availableSlot).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#scheduleContinueBtn")).toBeEnabled();
 });
 
 test("keyboard navigation changes catalog tabs and moves focus", async ({ page }) => {
