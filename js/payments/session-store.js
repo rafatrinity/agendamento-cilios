@@ -2,7 +2,9 @@
 // can make it unavailable. Payment flows must continue in the current page.
 export function saveSession(key, data) {
   try {
-    globalThis.sessionStorage?.setItem(key, JSON.stringify(data));
+    const storage = globalThis.sessionStorage;
+    if (!storage) return false;
+    storage.setItem(key, JSON.stringify(data));
     return true;
   } catch {
     return false;
@@ -11,7 +13,9 @@ export function saveSession(key, data) {
 
 export function loadSession(key) {
   try {
-    const raw = globalThis.sessionStorage?.getItem(key);
+    const storage = globalThis.sessionStorage;
+    if (!storage) return null;
+    const raw = storage.getItem(key);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
@@ -20,7 +24,9 @@ export function loadSession(key) {
 
 export function clearSession(key) {
   try {
-    globalThis.sessionStorage?.removeItem(key);
+    const storage = globalThis.sessionStorage;
+    if (!storage) return false;
+    storage.removeItem(key);
     return true;
   } catch {
     return false;
