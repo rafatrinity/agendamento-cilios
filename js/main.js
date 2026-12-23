@@ -6,7 +6,7 @@ import { createPixPaymentModule } from "./payments/pix.js";
 import { createCardPaymentModule } from "./payments/card.js";
 import { createGooglePayPaymentModule } from "./payments/google-pay.js";
 import { createPaymentCommon } from "./payments/common.js";
-import { findNextAvailableSlot as searchAvailableSlot, shouldRefreshBookingModalOnVisibility } from "./availability.js";
+import { findNextAvailableSlot as searchAvailableSlot, bindBookingModalVisibilityRefresh } from "./availability.js";
 import { showToast, maskPhone } from "./ui.js";
 import { fetchProBusyIntervals, getCachedProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, createCardOrder, fetchCardOrderStatus, createGooglePayOrder, fetchGooglePayOrderStatus, fetchCatalog } from "./api.js";
 import { updateGoogleUI, connectGoogleAccount, disconnectGoogleAccount } from "./auth.js";
@@ -601,7 +601,6 @@ function chooseRecommendation(procId) {
 }
 
 let activeModalId = null;
-
 
 // Inicializar os helpers antes de configurar a UI de status, que captura
 // buildAmandaWhatsAppUrl e goHomeFromSheet imediatamente.
@@ -1237,7 +1236,6 @@ function renderLastBooking(booking, gcalUrl, apiResult, options = {}) {
   }
 }
 
-
 function setBookingReviewStage(isReview) {
   bookingReviewStage = isReview;
   const showCare = bookingCareStage && !bookingContactStage && !isReview;
@@ -1539,7 +1537,6 @@ async function handleBookingSubmit(event, intent = "salon") {
 
 }
 
-
 const paymentCommonDependencies = {
   CONFIG, saveSession, loadSession, clearSession,
   showPaymentProcessing, showPaymentDeclined, showPaymentSuccess, openPaidSuccessScreen,
@@ -1806,11 +1803,10 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("calendarNextBtn")?.addEventListener("click", () => scrollCalendar(1));
   document.getElementById("dateStrip")?.addEventListener("scroll", updateCalendarNav, { passive: true });
 
-  document.addEventListener("visibilitychange", () => {
-    if (shouldRefreshBookingModalOnVisibility({
-      visibilityState: document.visibilityState,
-      modalId: activeModalId
-    })) void renderSlots();
+  bindBookingModalVisibilityRefresh({
+    documentRef: document,
+    getActiveModalId: () => activeModalId,
+    refreshSlots: renderSlots
   });
   document.getElementById("nextAvailableBtn")?.addEventListener("click", handleFindNextAvailableSlot);
   document.getElementById("scheduleContinueBtn")?.addEventListener("click", () => {
