@@ -500,7 +500,6 @@ test("detalhes mostram preço e duração e horário selecionado é anunciado", 
   assert.doesNotMatch(mainSource, /timeline-slot-badge" aria-hidden="true"/);
 });
 
-
 test("layout responsivo usa os componentes atuais da home e do catálogo", async () => {
   const [indexSource, styleSource, homeCss, catalogCss] = await Promise.all([
     readFile(new URL("../index.html", import.meta.url), "utf8"),
@@ -522,7 +521,6 @@ test("layout responsivo usa os componentes atuais da home e do catálogo", async
   assert.match(styleSource, /:focus-visible\s*\{[^}]*outline:\s*3px/s);
   assert.doesNotMatch(styleSource, /scroll-margin-top:\s*var\(--anchor-offset\)/);
 });
-
 
 test("revisão oculta etapa de dados e mantém total e CTA em uma linha", async () => {
   const [indexSource, mainSource, styleSource] = await Promise.all([
@@ -709,7 +707,6 @@ test("Pix Mercado Pago: fallback da imagem do QR e restauração após reload se
   );
   assert.doesNotMatch(saveBlock, /clientTaxId|clientEmail|clientName|clientPhone|cpf/i);
 });
-
 
 test("pagamento confirmado mostra sucesso animado no sheet Pix", async () => {
   const mainSource = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
@@ -1136,7 +1133,6 @@ test("homologação: página gerada tem banner, noindex e está em sincronia", a
   assert.doesNotMatch(page, /rel="canonical"/);
 });
 
-
 test("duração efetiva inclui 30 minutos de remoção e preserva procedimento de remoção", () => {
   const russian = PROCEDURES.find((proc) => proc.id === "volume-russo");
   assert.equal(getEffectiveDurationMin(russian, "no"), 150);
@@ -1163,7 +1159,6 @@ test("issue 116: datas e seleção têm estados acessíveis e layout dedicado", 
   assert.match(cssSource, /min-height: 44px/);
 });
 
-
 test('revisão Gemini #116: contraste, especificidade, sheet e gesto', async () => {
   const css = await readFile(new URL('../css/schedule-v1.css', import.meta.url), 'utf8');
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
@@ -1187,7 +1182,6 @@ test("Google Identity pré-preenche o e-mail no campo atual sem sobrescrever val
   assert.doesNotMatch(authSource, /pixOfferEmail/);
 });
 
-
 test("issue #195: agenda e Home delegam a busca à implementação compartilhada", async () => {
   const [mainSource, homeSource] = await Promise.all([
     readFile(new URL("../js/main.js", import.meta.url), "utf8"),
@@ -1201,7 +1195,6 @@ test("issue #195: agenda e Home delegam a busca à implementação compartilhada
   assert.match(mainSource, /maxDays: 30/);
   assert.match(homeSource, /maxDays = MAX_NEXT_SLOT_DAYS_CHECKED/);
 });
-
 
 test("issue #195: busca compartilhada interrompe consultas quando fica obsoleta", async () => {
   const { findNextAvailableSlot: search } = await import("../js/availability.js");
@@ -1244,7 +1237,6 @@ test("issue #195: busca compartilhada mantém indisponibilidade quando a API fal
   assert.equal(result.status, "unavailable");
   assert.equal(result.slot, null);
 });
-
 
 test("issue #195: limite de dias inválido não consulta a agenda e limite fracionário é truncado", async () => {
   const { findNextAvailableSlot: search } = await import("../js/availability.js");
@@ -1311,7 +1303,6 @@ test("issue #195: busca compartilhada interrompe ao ficar obsoleta mesmo quando 
   assert.deepEqual(calls, ["2026-12-19"]);
 });
 
-
 test("issue #196: auth não importa main e injeta atualização dos slots", async () => {
   const [authSource, mainSource] = await Promise.all([
     readFile(new URL("../js/auth.js", import.meta.url), "utf8"),
@@ -1339,7 +1330,6 @@ test("issue #196: auth não importa main e injeta atualização dos slots", asyn
   assert.match(mainSource, /disconnectGoogleAccount\(\{ onAuthChange: renderSlots \}\)/);
   assert.doesNotMatch(authSource, /(localStorage|sessionStorage)\.(getItem|setItem)\(/);
 });
-
 
 test("issue #196: desconectar sem argumentos executa callback registrado na inicialização", async () => {
   const { initGoogleIdentity, disconnectGoogleAccount } = await import("../js/auth.js");
@@ -1394,7 +1384,6 @@ test("issue #196: desconectar sem argumentos executa callback registrado na inic
     globalThis.clearTimeout = originalClearTimeout;
   }
 });
-
 
 test("issue #196: login GSI usa callback atualizado mesmo após inicialização única", async () => {
   const { initGoogleIdentity } = await import("../js/auth.js");
@@ -1541,8 +1530,6 @@ test("issue #201: links de navegação mantêm alvo de toque mínimo de 44px", a
   const css = await readFile(new URL("../styles.css", import.meta.url), "utf8");
   assert.match(css, /\.nav-links a\s*\{[^}]*min-height:\s*44px/s);
 });
-
-
 
 test("FreeBusy reutiliza cache válido por 45s e consulta novamente após expirar", async () => {
   const originalUrl = CONFIG.FREEBUSY_API_URL;
@@ -1719,22 +1706,39 @@ test("sucesso e HTTP 409 invalidam FreeBusy e forçam uma nova consulta", async 
   }
 });
 
-test("modal de agendamento revalida slots ao retornar à aba, mas não em outros estados", async () => {
-  const { shouldRefreshBookingModalOnVisibility } = await import("../js/availability.js");
-  let calls = 0;
-  const renderSlots = () => { calls += 1; };
-  assert.equal(shouldRefreshBookingModalOnVisibility({
-    visibilityState: "visible", modalId: "bookingModal"
-  }), true);
-  if (shouldRefreshBookingModalOnVisibility({ visibilityState: "visible", modalId: "bookingModal" })) renderSlots();
-  assert.equal(calls, 1);
-  assert.equal(shouldRefreshBookingModalOnVisibility({
-    visibilityState: "hidden", modalId: "bookingModal"
-  }), false);
-  assert.equal(shouldRefreshBookingModalOnVisibility({
-    visibilityState: "visible", modalId: "pixSheetModal"
-  }), false);
-  assert.equal(calls, 1);
+test("modal de agendamento revalida slots pelo evento real de visibilidade somente quando está aberto", async () => {
+  const { bindBookingModalVisibilityRefresh } = await import("../js/availability.js");
+  const listeners = new Map();
+  const documentRef = {
+    visibilityState: "hidden",
+    addEventListener(type, callback) { listeners.set(type, callback); },
+    dispatch(type) { listeners.get(type)?.(); },
+  };
+  let activeModalId = null;
+  let refreshCalls = 0;
+  bindBookingModalVisibilityRefresh({
+    documentRef,
+    getActiveModalId: () => activeModalId,
+    refreshSlots: () => { refreshCalls += 1; }
+  });
+
+  assert.equal(typeof listeners.get("visibilitychange"), "function");
+  activeModalId = "bookingModal";
+  documentRef.visibilityState = "hidden";
+  documentRef.dispatch("visibilitychange");
+  assert.equal(refreshCalls, 0, "não revalida enquanto a aba está oculta");
+
+  documentRef.visibilityState = "visible";
+  documentRef.dispatch("visibilitychange");
+  assert.equal(refreshCalls, 1, "revalida quando a aba volta com o modal de agendamento aberto");
+
+  activeModalId = "pixSheetModal";
+  documentRef.dispatch("visibilitychange");
+  assert.equal(refreshCalls, 1, "não revalida quando outro modal está aberto");
+
+  activeModalId = null;
+  documentRef.dispatch("visibilitychange");
+  assert.equal(refreshCalls, 1, "não revalida quando nenhum modal está aberto");
 });
 
 test("Home revalida o card ao retornar à aba e oculta horário antigo durante a consulta", async () => {
