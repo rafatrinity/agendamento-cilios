@@ -21,18 +21,40 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Configurar Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
 
-      # Os testes injetam auth/fetch mockados; não usam credenciais,
-      # Google Calendar, WhatsApp ou e-mail reais.
       - name: Testes do backend
         working-directory: backend
         run: npm test
 
-      - name: Testes do frontend
-        run: node --test tests/*.test.mjs
+      - name: Testes unitários do frontend
+        run: npm test
+
+  browser-smoke:
+    name: E2E — navegador real
+    # Playwright 1.57 ainda não oferece suporte ao Ubuntu 26.04 do ubuntu-latest.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Instalar Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Executar testes de navegador
+        run: npm run test:e2e

@@ -8,7 +8,7 @@
 }
 
 body:has(.catalog-bottom-bar.hidden) .catalog-v1 {
-  padding-bottom: 56px;
+  padding-bottom: calc(var(--v1-mobile-bar-h) + env(safe-area-inset-bottom, 0px));
 }
 
 .catalog-v1-toolbar {
@@ -33,7 +33,7 @@ body:has(.catalog-bottom-bar.hidden) .catalog-v1 {
 
 .catalog-v1-tab {
   min-width: 132px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 16px;
   border: 0;
   border-radius: 999px;
@@ -269,31 +269,6 @@ body:has(.catalog-bottom-bar.hidden) .catalog-v1 {
   white-space: nowrap;
 }
 
-.catalog-v1-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 4px;
-}
-
-.catalog-v1-actions .btn {
-  min-height: 44px;
-  padding: 10px 14px;
-  font-size: 0.88rem;
-}
-
-.catalog-v1-actions .catalog-v1-waitlist-btn {
-  flex: 1 1 auto;
-  min-height: 44px;
-  border: 1px solid rgba(140, 79, 64, 0.35);
-  border-radius: 14px;
-  background: var(--v1-surface);
-  color: var(--v1-terracotta-dark);
-  font-weight: 600;
-}
-
 /* Barra inferior fixa: fica abaixo dos modais (z-index 60) e da consultoria (z-index 80). */
 .catalog-bottom-bar {
   z-index: 45;
@@ -518,7 +493,7 @@ body:has(#waitlistSheetModal:not(.hidden)) .home-mobile-bar {
 @media (max-width: 520px) {
   .catalog-v1-toolbar { margin-bottom: 10px; }
   .catalog-v1-tabs { padding: 3px; }
-  .catalog-v1-tab { min-height: 38px; padding: 7px 12px; font-size: 0.88rem; }
+  .catalog-v1-tab { min-height: 44px; padding: 7px 12px; font-size: 0.88rem; }
   .catalog-v1-grid { gap: 9px; }
   .catalog-v1-card { min-height: 0; }
   .catalog-v1-badges { flex-wrap: nowrap; }
@@ -544,3 +519,10 @@ body:has(#waitlistSheetModal:not(.hidden)) .home-mobile-bar {
   from { transform: translate3d(0, 100%, 0); }
   to { transform: translate3d(0, 0, 0); }
 }
+
+@media (min-width: 900px) {
+  body:has(.catalog-bottom-bar.hidden) .catalog-v1 {
+    padding-bottom: 0;
+  }
+}
+

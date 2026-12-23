@@ -55,51 +55,32 @@
   }
 }
 
-/* Indicador de progresso das etapas (1 Horário · 2 Cuidados · 3 Dados · 4 Pagamento) */
+/* Indicador textual das etapas. O preenchimento visual fica exclusivamente
+   em #bookingStepProgressBar, fora dos itens que alternam de estado. */
 .booking-step-progress {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  position: relative;
+  display: block;
   list-style: none;
   margin: 0 0 16px;
   padding: 0;
 }
 
 .booking-step-progress li {
-  display: grid;
-  gap: 4px;
-  justify-items: center;
-  text-align: center;
+  margin: 0;
+  padding: 0;
   color: var(--text-muted, #6e6460);
   font-size: .72rem;
   font-weight: 600;
   line-height: 1.2;
 }
 
-.booking-step-progress li::before {
-  content: "";
-  width: 100%;
-  height: 4px;
-  border-radius: 999px;
-  background: rgba(35, 31, 30, .12);
-  transition: background var(--v1-selection-duration, 150ms) ease;
-}
-
 .booking-step-progress li.is-done {
   color: var(--v1-gold-ink, #7D5D33);
-}
-
-.booking-step-progress li.is-done::before {
-  background: var(--v1-gold, #9E7B4F);
 }
 
 .booking-step-progress li.is-active {
   color: var(--v1-terracotta-dark, #8C4F40);
   font-weight: 700;
-}
-
-.booking-step-progress li.is-active::before {
-  background: var(--v1-terracotta-dark, #8C4F40);
 }
 
 /* Etapa 2 (#117): Cuidados e observações */
@@ -241,6 +222,7 @@
 
 /* Triagem de alergia */
 .booking-allergy-fieldset {
+  min-width: 0;
   margin: 0;
   padding: 14px 16px;
   border: 1px solid rgba(35, 31, 30, .12);
@@ -249,17 +231,23 @@
 }
 
 .booking-allergy-fieldset legend {
-  padding: 0 4px;
+  float: left;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 0;
   color: var(--v1-ink, #231F1E);
   font-size: .92rem;
   font-weight: 700;
+  line-height: 1.35;
+  box-sizing: border-box;
+  overflow-wrap: break-word;
 }
 
 .booking-allergy-options {
+  clear: both;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  margin-top: 10px;
 }
 
 .booking-allergy-option {
@@ -637,7 +625,6 @@
     animation: bookingReducedFade 120ms ease-out both !important;
   }
 
-  .booking-step-progress li::before,
   .booking-removal-card,
   .booking-allergy-option,
   .booking-payment-option {
@@ -786,20 +773,36 @@
 }
 
 #bookingModal .booking-step-progress {
+  position: relative;
   display: block;
+  min-height: 1em;
   margin: 0;
   padding: 0;
 }
 
-#bookingModal .booking-step-progress li {
-  display: none;
+/* Mantém as quatro etapas na árvore acessível sem exibi-las visualmente
+   todas ao mesmo tempo. Apenas o texto da etapa atual fica visível. */
+#bookingModal .booking-step-progress li:not(.is-active) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 #bookingModal .booking-step-progress li.is-active {
-  display: grid;
-  grid-template-rows: auto 4px;
-  gap: 8px;
-  justify-items: stretch;
+  position: static;
+  display: block;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip: auto;
+  white-space: normal;
   color: #7D5D33;
   font-size: .68rem;
   font-weight: 700;
@@ -807,10 +810,27 @@
   text-align: left;
 }
 
-#bookingModal .booking-step-progress li.is-active::before {
-  grid-row: 2;
-  height: 4px;
+#bookingModal .booking-step-progress-bar {
+  position: relative;
+  display: block;
+  flex: 0 0 4px;
+  width: 100%;
+  min-height: 4px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: rgba(35, 31, 30, .12);
+  overflow: hidden;
+}
+
+#bookingModal .booking-step-progress-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   background: #A66353;
+  transform: scaleX(var(--booking-progress, 0));
+  transform-origin: left center;
+  transition: transform 250ms ease;
 }
 
 #bookingModal .booking-dark-summary {
@@ -1120,5 +1140,12 @@
 
   #bookingModal .booking-review-total-row {
     gap: 8px;
+  }
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  #bookingModal .booking-step-progress-bar::after {
+    transition: none;
   }
 }
