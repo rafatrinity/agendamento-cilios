@@ -444,4 +444,4 @@ function restoreGooglePayPaymentSection() {
 }
 
   return { isGooglePayEnabled, stopGooglePayTimers, openGooglePaySheet, closeGooglePaySheet, restoreGooglePayPaymentSection };
-
+}
