@@ -70,7 +70,7 @@ test("issue #201: keyframes não colidem entre Home e pagamentos", () => {
   assert.match(paymentsCss, /@keyframes v1PayStarTwinkle\s*\{/);
   assert.doesNotMatch(paymentsCss, /@keyframes v1StarTwinkle\s*\{/);
   for (const name of ["v1-card-enter", "v1-spin", "v1-skeleton-shimmer", "v1-progress-indeterminate"]) {
-    assert.doesNotMatch(allCss, new RegExp("@keyframes\\\\s+" + name + "\\\\s*\\\\{"));
+    assert.doesNotMatch(allCss, new RegExp("@keyframes\\s+" + name + "\\s*\\{"));
   }
 });
 
@@ -101,7 +101,8 @@ test("fornece alvos de toque, foco, barra, sheets e carregamento usados", () => 
   }
   assert.match(css, /:focus-visible\s*\{[^}]*outline:\s*3px/s);
   assert.match(css, /\.btn\s*\{[^}]*min-height:\s*46px/s);
-  assert.match(catalogCss, /\.catalog-v1-tab\s*\{[^}]*min-height:\s*44px/s);\n  assert.match(catalogCss, /\.catalog-v1-tab\s*\{[^}]*min-height:\s*44px/s);
+  assert.match(catalogCss, /\.catalog-v1-tab\s*\{[^}]*min-height:\s*44px/s);
+  assert.match(catalogCss, /@media \(max-width:\s*520px\)[\s\S]*?\.catalog-v1-tab \{[^}]*min-height:\s*44px/s);
   assert.match(homeCss, /\.home-mobile-bar-cta\s*\{[^}]*min-height:\s*56px/s);
 });
 
