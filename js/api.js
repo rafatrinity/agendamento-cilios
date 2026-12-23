@@ -45,12 +45,12 @@ export async function fetchProBusyIntervals(dateIso, { force = false } = {}) {
     if (!data || !Array.isArray(data.busy)) {
       throw new Error("Resposta inválida ao consultar disponibilidade");
     }
-    const intervals = data.busy.filter((item) =>
-      item &&
-      Number.isFinite(Date.parse(item.start)) &&
-      Number.isFinite(Date.parse(item.end)) &&
-      Date.parse(item.end) > Date.parse(item.start)
-    );
+    const intervals = data.busy.filter((item) => {
+      if (!item || typeof item.start !== "string" || typeof item.end !== "string") return false;
+      const startMs = Date.parse(item.start);
+      const endMs = Date.parse(item.end);
+      return Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs;
+    });
     if (intervals.length !== data.busy.length) {
       throw new Error("Resposta inválida ao consultar disponibilidade");
     }
