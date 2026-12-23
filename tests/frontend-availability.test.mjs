@@ -1602,6 +1602,8 @@ test("FreeBusy não armazena falhas HTTP, de rede ou JSON/payload inválido", as
     async () => { throw new Error("offline"); },
     async () => ({ ok: true, async json() { throw new Error("bad json"); } }),
     async () => ({ ok: true, async json() { return { busy: [{ start: "bad", end: "bad" }] }; } }),
+    async () => ({ ok: true, async json() { return { busy: [{ start: 1790000000000, end: "2026-12-13T11:00:00Z" }] }; } }),
+    async () => ({ ok: true, async json() { return { busy: [{ start: "2026-12-13T10:00:00Z", end: null }] }; } }),
   ];
   try {
     for (const scenario of scenarios) {
@@ -1671,6 +1673,69 @@ test("sucesso e HTTP 409 invalidam FreeBusy e forçam uma nova consulta", async 
   } finally {
     CONFIG.FREEBUSY_API_URL = originalUrl;
     globalThis.fetch = savedFetch;
+  }
+});
+
+test("modal de agendamento revalida slots ao retornar à aba, mas não em outros estados", async () => {
+  const { refreshBookingModalOnVisibility } = await import("../js/main.js");
+  let calls = 0;
+  const renderSlots = () => { calls += 1; };
+  assert.equal(refreshBookingModalOnVisibility({
+    visibilityState: "visible", modalId: "bookingModal", renderSlots
+  }), true);
+  assert.equal(calls, 1);
+  assert.equal(refreshBookingModalOnVisibility({
+    visibilityState: "hidden", modalId: "bookingModal", renderSlots
+  }), false);
+  assert.equal(refreshBookingModalOnVisibility({
+    visibilityState: "visible", modalId: "pixSheetModal", renderSlots
+  }), false);
+  assert.equal(calls, 1);
+});
+
+test("Home revalida o card ao retornar à aba e oculta horário antigo durante a consulta", async () => {
+  const savedFetch = globalThis.fetch;
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const originalDocument = globalThis.document;
+  const listeners = {};
+  const card = {
+    dataset: { status: "ready", dateIso: "2026-12-01", time: "10:00" },
+    attributes: {},
+    classList: {
+      add(name) { this.hidden = name === "hidden"; },
+      remove(name) { if (name === "hidden") this.hidden = false; },
+    },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    getAttribute(name) { return this.attributes[name]; },
+  };
+  globalThis.document = {
+    readyState: "loading",
+    visibilityState: "visible",
+    addEventListener(name, callback) { listeners[name] = callback; },
+    getElementById(id) { return id === "heroNextSlotCard" ? card : null; },
+  };
+  try {
+    resetState();
+    CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+    let requests = 0;
+    globalThis.fetch = async () => {
+      requests += 1;
+      return { ok: true, async json() { return { busy: [] }; } };
+    };
+    await import("../js/home-v1.js?visibility-revalidation-test");
+    assert.equal(typeof listeners.visibilitychange, "function");
+    listeners.visibilitychange();
+    assert.equal(card.classList.hidden, true, "o horário anterior deve sumir durante a revalidação");
+    for (let i = 0; i < 20 && card.getAttribute("aria-busy") !== "false"; i += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.equal(requests > 0, true, "a Home deve consultar FreeBusy ao voltar à aba");
+    assert.equal(card.getAttribute("aria-busy"), "false");
+    assert.equal(card.dataset.status, "ready");
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
+    globalThis.document = originalDocument;
   }
 });
 
