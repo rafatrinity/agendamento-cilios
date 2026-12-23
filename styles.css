@@ -132,12 +132,6 @@ img {
   text-decoration: none;
 }
 
-
-
-
-
-
-
 .brand-name {
   display: block;
   font-family: var(--serif);
@@ -146,8 +140,6 @@ img {
   line-height: 1;
   letter-spacing: -0.025em;
 }
-
-
 
 .nav-links {
   display: flex;
@@ -311,23 +303,7 @@ img {
   pointer-events: none;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-.section-kicker{
+.section-kicker {
   display: inline-block;
   color: var(--accent-dark);
   font-size: 0.69rem;
@@ -336,59 +312,9 @@ img {
   text-transform: uppercase;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 .selected-summary picture {
   flex-shrink: 0;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /* Catalog */
 .catalog-section {
@@ -420,12 +346,6 @@ img {
   font-size: 0.82rem;
 }
 
-
-
-
-
-
-
 .consult-panel {
   display: grid;
   grid-template-columns: minmax(190px, 0.72fr) minmax(0, 2fr);
@@ -443,8 +363,6 @@ img {
   align-items: flex-start;
   gap: 12px;
 }
-
-
 
 .consult-panel-heading strong {
   display: block;
@@ -517,82 +435,10 @@ img {
   font-size: 0.83rem;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 .catalog-note {
   color: var(--text-muted);
   font-size: 0.65rem;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 .btn-details {
   border: 1px solid var(--border);
@@ -604,8 +450,6 @@ img {
   border-color: rgba(166, 99, 83, 0.35);
   background: var(--accent-light);
 }
-
-
 
 /* Bookings */
 .bookings-section {
@@ -1184,26 +1028,12 @@ img {
   color: #aaa09a;
 }
 
-
-
-
-
-.field > label[for="intakeNotes"]{
+.field > label[for="intakeNotes"] {
   margin-bottom: 7px;
   color: var(--text);
   font-size: 0.68rem;
   font-weight: 700;
 }
-
-
-
-
-
-
-
-
-
-
 
 .intake-help {
   margin: 6px 0 0;
@@ -1224,7 +1054,6 @@ img {
   font-family: var(--sans);
   font-size: 0.77rem;
 }
-
 
 .field input:focus {
   border-color: var(--accent);
@@ -1287,20 +1116,6 @@ img {
   gap: 20px;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /* Toast */
 .toast {
   position: fixed;
@@ -1320,7 +1135,6 @@ img {
 
 /* Responsive */
 
-
 @media (max-width: 780px) {
   .container {
     width: min(100% - 36px, 680px);
@@ -1333,8 +1147,6 @@ img {
     padding-top: 10px;
     padding-bottom: 9px;
   }
-
-  
 
   .brand-name {
     font-size: 1.28rem;
@@ -1363,31 +1175,9 @@ img {
     padding: 43px 0 62px;
   }
 
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
   :root {
     --anchor-offset: 132px;
   }
-
-  
-
-  
-
-  
 
   .catalog-section {
     padding: 65px 0;
@@ -1402,8 +1192,6 @@ img {
   .section-head h2 {
     font-size: 2.65rem;
   }
-
-  
 
   .consult-panel {
     grid-template-columns: 1fr;
@@ -1427,18 +1215,6 @@ img {
     font-size: 0.62rem;
   }
 
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
   #bookingModal .modal-actions .btn-primary {
     min-height: 56px;
   }
@@ -1457,15 +1233,9 @@ img {
     gap: 8px;
   }
 
-  
-
-  
-
   .brand-name {
     font-size: 1.16rem;
   }
-
-  
 
   .nav-links a {
     min-height: 44px;
@@ -1483,26 +1253,6 @@ img {
     font-size: 0.58rem;
   }
 
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
   .section-head h2 {
     font-size: 2.35rem;
   }
@@ -1511,50 +1261,10 @@ img {
     font-size: 0.73rem;
   }
 
-  
-
-  
-
-  
-
   .catalog-note {
     padding-left: 3px;
     font-size: 0.59rem;
   }
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
 
   .modal-backdrop {
     align-items: flex-end;
@@ -1610,8 +1320,6 @@ img {
     grid-template-columns: 1fr;
   }
 
-  
-
   .modal-actions {
     flex-direction: column-reverse;
   }
@@ -1638,7 +1346,6 @@ img {
     transition-duration: 0.01ms !important;
   }
 }
-
 
 /* Ajustes de refinamento solicitados */
 @media (max-width: 780px) {
@@ -1669,19 +1376,6 @@ img {
     gap: 22px;
   }
 
-  
-
-  
-
-  
-
-  
-
-  
-
-  
-
-  
 }
 
 @keyframes detailsSheetRise {
@@ -1852,11 +1546,7 @@ img {
   .consult-chat-panel { animation: none; }
 }
 
-
 /* Correções de layout: catálogo responsivo, consultoria ancorada e booking em tela cheia. */
-
-
-
 
 #bookingModal {
   align-items: stretch;
@@ -1935,9 +1625,6 @@ img {
 }
 
 @media (max-width: 1050px), (max-width: 780px), (max-width: 520px) {
-  
-
-  
 
   #bookingModal {
     padding: 0;
@@ -1975,17 +1662,7 @@ img {
   }
 }
 
-
 /* Filtros do catálogo: abas leves e transparentes, sem aparência de menu em botões. */
-
-
-
-
-
-
-
-
-
 
 .icon-close,
 .consult-chat-close {
@@ -2025,24 +1702,6 @@ img {
   background: var(--accent-light);
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /* Inline validation feedback */
 .field-error {
   margin: 6px 0 0;
@@ -2058,13 +1717,8 @@ img {
 /* Issue #25 — foco, rolagem e estados dos modais. */
 .consult-floating-widget.is-modal-open { display: none; }
 
-
-
-
 .booking-selection-notice { margin: 0; padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 0 10px 10px 0; color: var(--text-muted); background: var(--surface-soft); font-size: .76rem; line-height: 1.5; }
 .modal-backdrop[role="dialog"] :focus-visible { outline: 3px solid var(--v1-terracotta-dark); outline-offset: 3px; box-shadow: 0 0 0 5px rgba(217, 164, 65, .24); }
-
-
 
 /* Booking review and post-confirmation states */
 .booking-review-panel {
@@ -2080,8 +1734,6 @@ img {
   border-top: 1px solid var(--border, #e7ddd5);
 }
 
-
-
 .booking-notification-status {
   margin: 0;
   padding: 12px 14px;
@@ -2090,7 +1742,6 @@ img {
   color: var(--text);
   font-size: .9rem;
 }
-
 
 #bookingModal .modal-actions.is-review {
   display: flex;
@@ -2281,10 +1932,6 @@ img {
 /* Cartão de desconto na revisão + bottom sheet do Pix.
    Reaproveita a animação detailsSheetRise da página de detalhes. */
 
-
-
-
-
 #payAdvanceBtn, #confirmBookingBtn { min-height: 52px; }
 .pix-reserved-banner {
   padding: 10px 14px;
@@ -2404,33 +2051,11 @@ img {
   justify-content: center;
 }
 
-.btn:disabled{
+.btn:disabled {
   cursor: not-allowed;
   opacity: .58;
   box-shadow: none;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 .icon-close,
 .consult-chat-close {
@@ -2444,7 +2069,7 @@ img {
 
 .date-chip,
 #slotGrid .slot-btn,
-.calendar-nav-btn{
+.calendar-nav-btn {
   min-height: 44px;
 }
 
@@ -2477,55 +2102,15 @@ img {
 }
 
 .field-error,
-.form-error{
+.form-error {
   color: var(--v1-error-ink);
 }
 
-.form-error{
+.form-error {
   border: 1px solid rgba(192, 57, 43, .55);
   border-radius: 11px;
   background: var(--v1-error-soft);
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 .v1-field {
   min-height: 48px;
@@ -2547,18 +2132,6 @@ img {
   opacity: .72;
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
 .v1-sheet,
 .pix-sheet-card {
   border-radius: 28px 28px 0 0;
@@ -2573,8 +2146,6 @@ img {
   background: var(--v1-surface);
   animation: v1-sheet-in var(--v1-step-duration) var(--v1-ease-out-quint) both;
 }
-
-
 
 .modal-backdrop {
   background: rgba(35, 31, 30, .58);
@@ -2612,16 +2183,6 @@ img {
   border-radius: 28px 28px 0 0;
 }
 
-
-
-
-
-
-
-
-
-
-
 .v1-bottom-bar {
   position: fixed;
   right: 0;
@@ -2639,30 +2200,6 @@ img {
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 @keyframes v1-card-enter {
   from { opacity: 0; transform: translateY(8px); }
@@ -2731,11 +2268,9 @@ img {
 
   .consult-floating-btn:hover,
   .consult-floating-btn:active,
-  .btn:active{
+  .btn:active {
     transform: none !important;
   }
-
-  
 
   .payment-success-circle,
   .payment-success-check {
@@ -2747,7 +2282,6 @@ img {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-
 
 .field input:focus-visible,
 .field textarea:focus-visible,
@@ -2788,7 +2322,6 @@ img {
 body:has(.v1-bottom-bar) .consult-floating-widget {
   bottom: calc(104px + env(safe-area-inset-bottom));
 }
-
 
 /* Detalhes do procedimento — hero fotográfico e bottom sheet editorial */
 .details-v1-backdrop {
@@ -3066,7 +2599,6 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   }
 }
 
-
 /* Correção de especificidade: o modal legado ainda possui regras mobile
    ancoradas no ID. Estes seletores mais específicos preservam o novo sheet. */
 @media (max-width: 780px) {
@@ -3086,7 +2618,6 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
     padding: 12px 22px max(24px, env(safe-area-inset-bottom));
   }
 }
-
 
 /* Issue #148 — identidade visual do bottom sheet de cartão.
    Os campos permanecem no Brick oficial para preservar a tokenização
@@ -3161,14 +2692,12 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   #cardSheetModal .pix-sheet-card { animation: none; }
 }
 
-
 /* Issue #175 — viewport dinâmico e área segura dos painéis móveis. */
 #procedureDetailsModal .details-v1-shell { height: 100dvh; min-height: 100dvh; }
 #procedureDetailsModal .details-v1-sheet { padding-bottom: 0; }
 #procedureDetailsModal .details-v1-sheet.is-dragging,
 #waitlistSheetModal .waitlist-sheet-card.is-dragging { will-change: transform; }
 #waitlistSheetModal .waitlist-sheet-card { margin-bottom: 0; }
-
 
 /* Issue #175 — redução de movimento também prevalece sobre os overrides mobile. */
 @media (prefers-reduced-motion: reduce) {
