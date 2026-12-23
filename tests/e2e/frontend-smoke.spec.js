@@ -181,6 +181,28 @@ test("availability exposes loading, error and a working retry without production
   expect(attempts).toBeGreaterThanOrEqual(2);
 });
 
+
+test("availability clearly reports a day with no free slots", async ({ page }) => {
+  await isolateExternalServices(page);
+  await page.goto("/");
+  await page.route("**/freebusy**", async route => {
+    const date = new URL(route.request().url()).searchParams.get("date");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        busy: [{ start: date + "T00:00:00.000Z", end: date + "T23:59:59.000Z" }]
+      })
+    });
+  });
+
+  await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
+  await page.locator("#detailsBookBtn").click();
+  await expect(page.locator("#slotGrid .slot-empty")).toBeVisible();
+  await expect(page.locator("#slotGrid .slot-empty")).toContainText(/Não encontramos horários livres neste dia/i);
+  await expect(page.locator("#slotGrid .slot-btn:not(:disabled)")).toHaveCount(0);
+});
+
 test("booking progresses through care, contact and review, validates contact and supports returning", async ({ page }) => {
   await isolateExternalServices(page);
   await page.goto("/");
