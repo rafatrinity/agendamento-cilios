@@ -148,6 +148,18 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
     });
   };
 
+  const resetForRetry = () => {
+    stopCardTimers();
+    finished = false;
+    pollAttempts = 0;
+    order = null;
+    if (cardSheetState) {
+      cardSheetState.finished = false;
+      cardSheetState.paid = false;
+      cardSheetState.order = null;
+    }
+  };
+
   const showDeclinedState = () => {
     clearOutcomePanels();
     hideBrickChrome();
@@ -160,6 +172,7 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
       retryLabel: "Tentar outro cartão",
       canUsePix: isPixEnabled(),
       onRetry: () => {
+        resetForRetry();
         showBrickChrome();
         void renderBrick();
       },
@@ -323,6 +336,7 @@ function setupCardPaymentSection(content, booking, apiResult, options = {}, rest
     }
   };
   retryBtn.addEventListener("click", () => {
+    resetForRetry();
     showBrickChrome();
     void renderBrick();
   });
