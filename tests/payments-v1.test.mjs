@@ -27,8 +27,8 @@ test("módulos de pagamento mantêm API pública mínima e dependências especí
   for (const helper of ["buildAmandaWhatsAppUrl", "goHomeFromSheet", "openStudioSuccessScreen", "discountedAmountCents"]) {
     assert.match(paymentCommon, new RegExp(`function ${helper}\\(`));
   }
-  assert.doesNotMatch(pix, /function (buildAmandaWhatsAppUrl|goHomeFromSheet|openStudioSuccessScreen|discountedAmountCents)\\(/);
-  assert.doesNotMatch(js, /\\b(savePixSession|clearPixSession|setupPixPaymentSection|updatePixReopenNote|saveCardSession|clearCardSession|unmountCardBrick|setupCardPaymentSection|updateCardReopenNote|saveGooglePaySession|clearGooglePaySession|loadGooglePaySession|unmountGooglePay|extractGooglePayToken|setupGooglePayPaymentSection|updateGooglePayReopenNote)\\b/);
+  assert.doesNotMatch(pix, /function (buildAmandaWhatsAppUrl|goHomeFromSheet|openStudioSuccessScreen|discountedAmountCents)\(/);
+  assert.doesNotMatch(js, /\b(savePixSession|clearPixSession|setupPixPaymentSection|updatePixReopenNote|saveCardSession|clearCardSession|unmountCardBrick|setupCardPaymentSection|updateCardReopenNote|saveGooglePaySession|clearGooglePaySession|loadGooglePaySession|unmountGooglePay|extractGooglePayToken|setupGooglePayPaymentSection|updateGooglePayReopenNote)\b/);
   assert.match(card, /loadMercadoPagoSdk/); // API interna consumida pelo Google Pay.
 });
 
