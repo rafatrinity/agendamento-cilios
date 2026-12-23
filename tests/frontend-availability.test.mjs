@@ -1619,6 +1619,48 @@ test("FreeBusy não armazena falhas HTTP, de rede ou JSON/payload inválido", as
   }
 });
 
+test("FreeBusy invalida consultas em voo ao entrar em background", async () => {
+  const originalUrl = CONFIG.FREEBUSY_API_URL;
+  const savedFetch = globalThis.fetch;
+  const originalDocument = globalThis.document;
+  const listeners = {};
+  globalThis.document = {
+    visibilityState: "visible",
+    addEventListener(name, callback) { listeners[name] = callback; },
+  };
+  try {
+    CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
+    const api = await import("../js/api.js?background-invalidation-test");
+    let requests = 0;
+    let resolveOld;
+    globalThis.fetch = async () => {
+      requests += 1;
+      if (requests === 1) return new Promise((resolve) => { resolveOld = resolve; });
+      return { ok: true, async json() {
+        return { busy: [{ start: "2026-12-22T10:00:00Z", end: "2026-12-22T11:00:00Z" }] };
+      } };
+    };
+
+    const oldRequest = api.fetchProBusyIntervals("2026-12-22");
+    await Promise.resolve();
+    globalThis.document.visibilityState = "hidden";
+    listeners.visibilitychange();
+    globalThis.document.visibilityState = "visible";
+    listeners.visibilitychange();
+
+    const fresh = await api.fetchProBusyIntervals("2026-12-22");
+    resolveOld({ ok: true, async json() { return { busy: [] }; } });
+    await oldRequest;
+    assert.equal(requests, 2);
+    assert.deepEqual(api.getCachedProBusyIntervals("2026-12-22"), fresh);
+    assert.equal(fresh.length, 1);
+  } finally {
+    CONFIG.FREEBUSY_API_URL = originalUrl;
+    globalThis.fetch = savedFetch;
+    globalThis.document = originalDocument;
+  }
+});
+
 test("resposta antiga após invalidação não restaura o cache", async () => {
   const originalUrl = CONFIG.FREEBUSY_API_URL;
   const savedFetch = globalThis.fetch;
