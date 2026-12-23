@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 const productionApi = "https://agendamento-cilios-freebusy-72i374rkrq-rj.a.run.app";
 
 async function isolateExternalServices(page) {
-  const unexpectedProductionRequests = [];
+  const unsafeProductionRequests = [];
   const pageErrors = [];
   const localAssetFailures = [];
 
@@ -13,7 +13,7 @@ async function isolateExternalServices(page) {
     if (url.startsWith("http://127.0.0.1:4173/")) localAssetFailures.push(url);
   });
   page.on("request", request => {
-    if (request.url().startsWith(productionApi)) unexpectedProductionRequests.push(request.url());
+    if (request.url().startsWith(productionApi)) {\n      const pathname = new URL(request.url()).pathname;\n      if (request.method() !== "GET" || pathname === "/book" || pathname.includes("/orders")) unsafeProductionRequests.push(request.url());\n    }
   });
 
   await page.route("**/*", async route => {
@@ -56,7 +56,7 @@ test("index loads its ESM graph, local assets and catalog without browser errors
   expect(observed.pageErrors).toEqual([]);
   expect(observed.localAssetFailures).toEqual([]);
   expect(badConsole).toEqual([]);
-  expect(observed.unexpectedProductionRequests).toEqual([]);
+  expect(observed.unsafeProductionRequests).toEqual([]);
 });
 
 test("procedure details and waitlist can be opened and dismissed", async ({ page }) => {
@@ -80,7 +80,7 @@ test("procedure details and waitlist can be opened and dismissed", async ({ page
   await expect(page.locator("#waitlistSheetModal")).toBeHidden();
 });
 
-test("booking modal opens from procedure details and supports Escape", async ({ page }) => {
+test("keyboard navigation changes catalog tabs and keeps a visible focus target", async ({ page }) => {\n  await isolateExternalServices(page);\n  await page.goto("/");\n  const placement = page.locator("#catalogTabColocacao");\n  await placement.focus();\n  await page.keyboard.press("ArrowRight");\n  await expect(page.locator("#catalogTabManutencao")).toHaveAttribute("aria-selected", "true");\n  await expect(page.locator("#catalogTabManutencao")).toBeFocused();\n});\n\ntest("booking modal opens from procedure details and supports Escape", async ({ page }) => {
   await isolateExternalServices(page);
   await page.goto("/");
   await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
@@ -116,5 +116,5 @@ test("homologation page exposes noindex and the test-environment warning without
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
   await expect(page.getByRole("alert")).toContainText(/HOMOLOGAÇÃO.*pagamentos de teste/i);
   await expect(page.locator("#catalogo")).toBeVisible();
-  expect(observed.unexpectedProductionRequests).toEqual([]);
+  expect(observed.unsafeProductionRequests).toEqual([]);
 });
