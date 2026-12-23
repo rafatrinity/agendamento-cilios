@@ -623,7 +623,7 @@ test("Pix Mercado Pago: dados primeiro, cartão de desconto e bottom sheet, sem 
   assert.match(mainSource, /paymentIntent: intent === "pix"/);
   // Sheet sobe como detalhes, fecha sem cancelar, reabre o mesmo Pix.
   assert.match(indexSource, /id="pixSheetModal"[^>]*role="dialog" aria-modal="true"/);
-  assert.match(pixSource, /openPixSheet\(booking, apiResult, null/);
+  assert.match(mainSource, /openPixSheet\(booking, apiResult, null/);
   assert.match(pixSource, /Fechar o sheet não cancela agendamento nem Pix/);
   assert.match(pixSource, /Reabrir Pix com desconto/);
   assert.match(styleSource, /#pixSheetModal \.pix-sheet-card \{[^}]*animation: detailsSheetRise/s);
