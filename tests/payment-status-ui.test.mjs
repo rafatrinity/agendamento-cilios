@@ -129,7 +129,7 @@ test("status UI renders processing steps and announces progress accessibly", () 
     assert.equal(result.attributes["aria-live"], "polite");
     assert.equal(result.querySelector(".pay-v1-outcome-title").textContent, "Confirmando Pix");
     assert.equal(result.querySelector(".pay-v1-outcome-text").textContent, "Aguarde a resposta do banco.");
-    assert.equal(result.querySelectorAll ? result.querySelectorAll(".pay-v1-step").length : result.querySelector(".pay-v1-steps").children.length, 3);
+    assert.equal(result.querySelector(".pay-v1-steps").children.length, 3);
     assert.equal(section.children[0], result);
   });
 });
