@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 
 import {
   fetchProBusyIntervals,
@@ -1291,13 +1291,23 @@ test("issue #196: auth não importa main e injeta atualização dos slots", asyn
     readFile(new URL("../js/main.js", import.meta.url), "utf8"),
   ]);
 
-  assert.doesNotMatch(authSource, /from ["']\.\/main\.js["']/);
+  const jsEntries = await readdir(new URL("../js/", import.meta.url), { withFileTypes: true });
+  const jsSources = await Promise.all(jsEntries
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".js"))
+    .map((entry) => readFile(new URL(`../js/${entry.name}`, import.meta.url), "utf8")));
+  for (const source of jsSources) {
+    assert.doesNotMatch(source, /from ["']\\.\\/main\\.js["']/);
+  }
+
   assert.doesNotMatch(authSource, /export function parseJwt/);
-  assert.match(authSource, /export function initGoogleIdentity\(\{ onAuthChange \} = \{\}\)/);
-  assert.match(authSource, /export function disconnectGoogleAccount\(\{ onAuthChange \} = \{\}\)/);
-  assert.match(authSource, /onRenderSlots\?\.\(\)/);
-  assert.match(mainSource, /updateGoogleUI\(\{ onRenderSlots: renderSlots \}\)/);
-  assert.match(mainSource, /connectGoogleAccount\(\{ onAuthChange: renderSlots \}\)/);
-  assert.match(mainSource, /disconnectGoogleAccount\(\{ onAuthChange: renderSlots \}\)/);
-  assert.doesNotMatch(authSource, /(localStorage|sessionStorage)\.(getItem|setItem)\(/);
+  assert.match(authSource, /export function initGoogleIdentity\\(\\{ onAuthChange \\} = \\{\\}\\)/);
+  assert.match(authSource, /export function connectGoogleAccount\\(\\{ onAuthChange \\} = \\{\\}\\)/);
+  assert.match(authSource, /export function disconnectGoogleAccount\\(\\{ onAuthChange \\} = \\{\\}\\)/);
+  assert.match(authSource, /if \\(typeof onAuthChange === "function"\\) onAuthChangeCallback = onAuthChange/);
+  assert.match(authSource, /updateGoogleUI\\(\\{ onRenderSlots: onAuthChangeCallback \\}\\)/);
+  assert.match(authSource, /onRenderSlots\\?\\.\\(\\)/);
+  assert.match(mainSource, /updateGoogleUI\\(\\{ onRenderSlots: renderSlots \\}\\)/);
+  assert.match(mainSource, /connectGoogleAccount\\(\\{ onAuthChange: renderSlots \\}\\)/);
+  assert.match(mainSource, /disconnectGoogleAccount\\(\\{ onAuthChange: renderSlots \\}\\)/);
+  assert.doesNotMatch(authSource, /(localStorage|sessionStorage)\\.(getItem|setItem)\\(/);
 });
