@@ -8,7 +8,6 @@ const statusUi = await readFile(new URL("../js/payments/status-ui.js", import.me
 const pix = await readFile(new URL("../js/payments/pix.js", import.meta.url), "utf8");
 const card = await readFile(new URL("../js/payments/card.js", import.meta.url), "utf8");
 const googlePay = await readFile(new URL("../js/payments/google-pay.js", import.meta.url), "utf8");
-const paymentModules = `${pix}\\n${card}\\n${googlePay}`;
 const css = await readFile(new URL("../css/payments-v1.css", import.meta.url), "utf8");
 const dataJs = await readFile(new URL("../js/data.js", import.meta.url), "utf8");
 
