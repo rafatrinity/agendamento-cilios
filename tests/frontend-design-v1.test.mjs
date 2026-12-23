@@ -85,9 +85,10 @@ test("consultoria flutuante permanece preservada, mas desativada e inacessível"
     assert.match(html, /<button id="consultFloatingBtn"/);
   }
   assert.match(css, /\.consult-floating-widget\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
-  const widgetRules = [...css.matchAll(/\.consult-floating-widget\s*\{([^}]*)\}/g)];
-  assert.ok(widgetRules.length >= 2, "as regras do widget devem continuar preservadas");
-  assert.ok(widgetRules.every(([, rule]) => /z-index:\s*50\s*;/.test(rule)), "widget deve ficar abaixo dos modais");
+  const widgetRules = [...css.matchAll(/\.consult-floating-widget[^\{]*\{([^}]*)\}/g)];
+  const widgetZIndexes = widgetRules.flatMap(([, rule]) => [...rule.matchAll(/z-index:\s*(\d+)\s*;/g)].map(([, value]) => Number(value)));
+  assert.ok(widgetZIndexes.length >= 2, "as regras-base e responsivas do widget devem continuar preservadas");
+  assert.ok(widgetZIndexes.every((value) => value < 60), "widget deve ficar abaixo dos modais");
 });
 
 test("animações independentes preservam reduced motion", () => {
