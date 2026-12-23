@@ -12,6 +12,26 @@ const paymentCommon = await readFile(new URL("../js/payments/common.js", import.
 const css = await readFile(new URL("../css/payments-v1.css", import.meta.url), "utf8");
 const dataJs = await readFile(new URL("../js/data.js", import.meta.url), "utf8");
 
+test("módulos de pagamento mantêm API pública mínima e dependências específicas", () => {
+  const pixDeps = pix.match(/const \{([^}]+)\} = deps;/)?.[1] || "";
+  const cardDeps = card.match(/const \{([^}]+)\} = deps;/)?.[1] || "";
+  const googlePayDeps = googlePay.match(/const \{([^}]+)\} = deps;/)?.[1] || "";
+
+  assert.match(pixDeps, /showPaymentExpired/);
+  assert.doesNotMatch(pixDeps, /showPaymentAwaiting/);
+  assert.match(cardDeps, /showPaymentAwaiting/);
+  assert.doesNotMatch(cardDeps, /showPaymentExpired/);
+  assert.match(googlePayDeps, /showPaymentAwaiting/);
+  assert.doesNotMatch(googlePayDeps, /showPaymentExpired/);
+
+  for (const helper of ["buildAmandaWhatsAppUrl", "goHomeFromSheet", "openStudioSuccessScreen", "discountedAmountCents"]) {
+    assert.match(paymentCommon, new RegExp(`function ${helper}\\(`));
+  }
+  assert.doesNotMatch(pix, /function (buildAmandaWhatsAppUrl|goHomeFromSheet|openStudioSuccessScreen|discountedAmountCents)\\(/);
+  assert.doesNotMatch(js, /\\b(savePixSession|clearPixSession|setupPixPaymentSection|updatePixReopenNote|saveCardSession|clearCardSession|unmountCardBrick|setupCardPaymentSection|updateCardReopenNote|saveGooglePaySession|clearGooglePaySession|loadGooglePaySession|unmountGooglePay|extractGooglePayToken|setupGooglePayPaymentSection|updateGooglePayReopenNote)\\b/);
+  assert.match(card, /loadMercadoPagoSdk/); // API interna consumida pelo Google Pay.
+});
+
 test("index.html carrega css/payments-v1.css e preserva IDs dos sheets", () => {
   assert.match(html, /<link rel="stylesheet" href="css\/payments-v1\.css" \/>/);
   for (const id of [
