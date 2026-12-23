@@ -37,7 +37,8 @@ jobs:
 
   browser-smoke:
     name: E2E — navegador real
-    runs-on: ubuntu-latest
+    # Playwright 1.57 ainda não oferece suporte ao Ubuntu 26.04 do ubuntu-latest.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
