@@ -46,7 +46,7 @@ test("declara os tokens cromáticos únicos do Olhar Editorial", () => {
 });
 
 test("não declara tokens customizados órfãos e preserva --shadow-soft", () => {
-  const allCss = css + "\n" + homeCss;
+  const allCss = [css, homeCss, catalogCss, bookingCss, paymentsCss, scheduleCss].join("\n");
   for (const name of [
     "--ghost", "--primary", "--secondary", "--v1-gold-outline",
     "--warning", "--warning-bg", "--shadow", "--v1-stagger-duration",
@@ -60,6 +60,18 @@ test("não declara tokens customizados órfãos e preserva --shadow-soft", () =>
   }
   assert.match(css, /--shadow-soft:\s*0 8px 26px/);
   assert.equal([...css.matchAll(/var\(\s*--shadow-soft\s*(?:,|\))/g)].length, 2);
+});
+
+
+test("issue #201: keyframes não colidem entre Home e pagamentos", () => {
+  assert.match(homeCss, /\.hero-proof-stars span\s*\{[^}]*animation:\s*v1StarTwinkle/);
+  assert.match(homeCss, /@keyframes v1StarTwinkle\s*\{/);
+  assert.match(paymentsCss, /\.v1-sparkle\s*\{[^}]*animation:\s*v1PayStarTwinkle/);
+  assert.match(paymentsCss, /@keyframes v1PayStarTwinkle\s*\{/);
+  assert.doesNotMatch(paymentsCss, /@keyframes v1StarTwinkle\s*\{/);
+  for (const name of ["v1-card-enter", "v1-spin", "v1-skeleton-shimmer", "v1-progress-indeterminate"]) {
+    assert.doesNotMatch(allCss, new RegExp("@keyframes\\\\s+" + name + "\\\\s*\\\\{"));
+  }
 });
 
 test("mantém contraste AA para ações e erros em fundos claros", () => {
@@ -89,7 +101,7 @@ test("fornece alvos de toque, foco, barra, sheets e carregamento usados", () => 
   }
   assert.match(css, /:focus-visible\s*\{[^}]*outline:\s*3px/s);
   assert.match(css, /\.btn\s*\{[^}]*min-height:\s*46px/s);
-  assert.match(catalogCss, /\.catalog-v1-tab\s*\{[^}]*min-height:\s*40px/s);
+  assert.match(catalogCss, /\.catalog-v1-tab\s*\{[^}]*min-height:\s*44px/s);\n  assert.match(catalogCss, /\.catalog-v1-tab\s*\{[^}]*min-height:\s*44px/s);
   assert.match(homeCss, /\.home-mobile-bar-cta\s*\{[^}]*min-height:\s*56px/s);
 });
 
