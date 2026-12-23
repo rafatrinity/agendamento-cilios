@@ -8,6 +8,7 @@
   --v1-gold: #9E7B4F;
   --v1-gold-ink: #7D5D33;
   --v1-glow: #D9A441;
+  --v1-blob-outline: #C9973F;
 
   --v1-error: #C0392B;
   --v1-error-soft: #F0CACA;
@@ -16,11 +17,11 @@
   --v1-font-ui: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   --v1-ease-out-quint: cubic-bezier(.22, 1, .36, 1);
   --v1-step-duration: 320ms;
-  --v1-stagger-duration: 40ms;
+
   --v1-selection-duration: 150ms;
-  --v1-shared-duration: 420ms;
+
   --v1-glow-duration: 240ms;
-  --v1-skeleton-duration: 1.2s;
+
   --v1-shadow-glow: 0 10px 28px rgba(217, 164, 65, .22);
   --v1-shadow-highlight: 0 14px 36px rgba(217, 164, 65, .30);
   --bg: var(--v1-bg);
