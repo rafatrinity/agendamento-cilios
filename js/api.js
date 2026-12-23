@@ -5,6 +5,7 @@ const FREEBUSY_CACHE_TTL_MS = 45_000;
 const proBusyInflight = new Map();
 const proBusyGenerations = new Map();
 const proBusyCacheExpiry = new Map();
+const FREEBUSY_ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 export function getCachedProBusyIntervals(dateIso) {
   const cached = state.proBusyCache[dateIso];
@@ -46,9 +47,8 @@ export async function fetchProBusyIntervals(dateIso, { force = false } = {}) {
       throw new Error("Resposta inválida ao consultar disponibilidade");
     }
     const intervals = data.busy.filter((item) => {
-      const isoDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
       if (!item || typeof item.start !== "string" || typeof item.end !== "string" ||
-          !isoDateTime.test(item.start) || !isoDateTime.test(item.end)) return false;
+          !FREEBUSY_ISO_DATETIME.test(item.start) || !FREEBUSY_ISO_DATETIME.test(item.end)) return false;
       const startMs = Date.parse(item.start);
       const endMs = Date.parse(item.end);
       return Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs;
@@ -81,7 +81,10 @@ if (typeof document !== "undefined" && typeof document.addEventListener === "fun
     if (document.visibilityState !== "visible") {
       // Uma consulta iniciada antes de a aba ir para background não deve
       // virar um snapshot "novo" quando resolver depois do retorno.
-      for (const dateIso of [...proBusyInflight.keys()]) invalidateProBusyIntervals(dateIso);
+      for (const dateIso of [...proBusyInflight.keys()]) {
+        proBusyGenerations.set(dateIso, (proBusyGenerations.get(dateIso) || 0) + 1);
+        proBusyInflight.delete(dateIso);
+      }
       return;
     }
     for (const dateIso of Object.keys(state.proBusyCache)) getCachedProBusyIntervals(dateIso);
