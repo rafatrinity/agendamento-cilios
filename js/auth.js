@@ -114,6 +114,6 @@ export function connectGoogleAccount({ onAuthChange } = {}) {
 export function disconnectGoogleAccount({ onAuthChange } = {}) {
   state.googleUser = null;
   state.accessToken = null;
-  updateGoogleUI({ onRenderSlots: onAuthChange });
+  updateGoogleUI({ onRenderSlots: onAuthChange ?? onAuthChangeCallback });
   showToast("Dados Google removidos desta sessão.");
 }
