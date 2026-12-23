@@ -1,6 +1,6 @@
 // Payment flow module. Dependencies are injected by js/main.js.
 export function createPixPaymentModule(deps) {
-  const { CONFIG, saveSession, loadSession, clearSession, showPaymentProcessing, showPaymentAwaiting, showPaymentExpired, showPaymentDeclined, showPaymentSuccess, openPaidSuccessScreen, getClientBookingSection, showModal, closeActiveModal, buildGoogleCalendarLink, formatBRL, fetchPixOrderStatus, createPixOrder, isCardEnabled, openCardSheet, closeCardSheet, closeGooglePaySheet } = deps;
+  const { CONFIG, saveSession, loadSession, clearSession, showPaymentProcessing, showPaymentExpired, showPaymentDeclined, showPaymentSuccess, openPaidSuccessScreen, getClientBookingSection, showModal, closeActiveModal, buildGoogleCalendarLink, formatBRL, fetchPixOrderStatus, createPixOrder, isCardEnabled, openCardSheet, closeCardSheet, closeGooglePaySheet, openStudioSuccessScreen, discountedAmountCents } = deps;
 let pixTimers = [];
   let pixSheetState = null;
 function isPixEnabled() {
@@ -10,35 +10,6 @@ function isPixEnabled() {
 function stopPixTimers() {
   pixTimers.forEach((timer) => clearInterval(timer));
   pixTimers = [];
-}
-
-// Helpers visuais de pagamento e desfechos V1 (#119).
-// Todos os desfechos têm saída clara, valores exibidos = cobrados,
-// sem botão "Meus agendamentos", sem política 24h inventada e sem
-// cancelamento automático.
-const AMANDA_WHATSAPP_NUMBER = "5521973844875";
-
-function buildAmandaWhatsAppUrl(message) {
-  return `https://wa.me/${AMANDA_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
-}
-
-function goHomeFromSheet(sheetId) {
-  if (sheetId === "pixSheetModal") closePixSheet();
-  else if (sheetId === "cardSheetModal") closeCardSheet();
-  else if (sheetId === "googlePaySheetModal") closeGooglePaySheet();
-  else closeActiveModal();
-  const homeEl = document.getElementById("inicio");
-  if (homeEl?.scrollIntoView) homeEl.scrollIntoView({ behavior: "smooth" });
-}
-
-function openStudioSuccessScreen(booking, closeSheetId = null) {
-  if (!booking?.proc) return;
-  openPaidSuccessScreen(booking, {
-    gcalUrl: buildGoogleCalendarLink(booking),
-    amountFormatted: formatBRL(booking.proc.price),
-    method: "studio",
-    closeSheetId,
-  });
 }
 
 // Validação local é só UX (evita chamada desnecessária); o backend
@@ -604,8 +575,5 @@ function updatePixReopenNote(paid = false) {
 }
 
 
-function discountedAmountCents(price) {
-  return Math.round(Number(price) * 100 * (100 - CONFIG.PIX_DISCOUNT_PERCENT) / 100);
-}
-  return { isPixEnabled, stopPixTimers, buildAmandaWhatsAppUrl, goHomeFromSheet, openStudioSuccessScreen, isValidPixEmail, savePixSession, clearPixSession, loadPixSession, restorePixPaymentSection, setupPixPaymentSection, openPixSheet, closePixSheet, addPixReopenNote, updatePixReopenNote, discountedAmountCents };
+  return { isPixEnabled, stopPixTimers, isValidPixEmail, loadPixSession, restorePixPaymentSection, openPixSheet, closePixSheet, addPixReopenNote };
 }
