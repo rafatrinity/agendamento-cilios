@@ -1749,7 +1749,7 @@ test("Home e modal usam a API/cache FreeBusy compartilhados em execução", asyn
   assert.match(homeSource, /getBusyIntervals = fetchProBusyIntervals/);
   assert.match(mainSource, /await fetchProBusyIntervals\(day\.iso\)/);
   assert.match(mainSource, /getCachedProBusyIntervals\(day\.iso\)/);
-  assert.match(mainSource, /document\.addEventListener\("visibilitychange"[\s\S]*?activeModalId === "bookingModal"[\s\S]*?renderSlots\(\)/);
+  assert.match(mainSource, /document\.addEventListener\("visibilitychange"[\s\S]*?refreshBookingModalOnVisibility\([\s\S]*?renderSlots/);
   try {
     resetState();
     CONFIG.FREEBUSY_API_URL = "https://freebusy.example.test";
