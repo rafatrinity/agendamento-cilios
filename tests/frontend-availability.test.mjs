@@ -1258,3 +1258,28 @@ test("issue #195: limite de dias inválido não consulta a agenda e limite fraci
   assert.equal(fractionalResult.status, "found");
   assert.equal(calls, 1, "maxDays=1.9 deve considerar apenas o primeiro dia");
 });
+
+test("issue #195: busca compartilhada interrompe ao ficar obsoleta mesmo quando a consulta resolve", async () => {
+  const { findNextAvailableSlot: search } = await import("../js/availability.js");
+  const nowMs = Date.parse("2026-12-19T11:00:00-03:00");
+  const days = getUpcomingDays(5, new Date(nowMs));
+  let current = true;
+  const calls = [];
+
+  const result = await search({
+    days,
+    slots: ["16:00"],
+    durationMin: 60,
+    nowMs,
+    isCurrent: () => current,
+    getBusyIntervals: async (dateIso) => {
+      calls.push(dateIso);
+      current = false;
+      return [];
+    }
+  });
+
+  assert.equal(result.status, "cancelled");
+  assert.equal(result.slot, null);
+  assert.deepEqual(calls, ["2026-12-19"]);
+});
