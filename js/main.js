@@ -5,6 +5,7 @@ import { saveSession, loadSession, clearSession } from "./payments/session-store
 import { createPixPaymentModule } from "./payments/pix.js";
 import { createCardPaymentModule } from "./payments/card.js";
 import { createGooglePayPaymentModule } from "./payments/google-pay.js";
+import { createPaymentCommon } from "./payments/common.js";
 import { findNextAvailableSlot as searchAvailableSlot } from "./availability.js";
 import { showToast, maskPhone } from "./ui.js";
 import { fetchProBusyIntervals, hasBusyOverlap, buildGoogleCalendarLink, syncToGoogleCalendarAPI, createPixOrder, fetchPixOrderStatus, createCardOrder, fetchCardOrderStatus, createGooglePayOrder, fetchGooglePayOrderStatus, fetchCatalog } from "./api.js";
@@ -1527,15 +1528,23 @@ async function handleBookingSubmit(event, intent = "salon") {
 
 
 const paymentBridge = {};
+const paymentCommon = createPaymentCommon({
+  CONFIG, openPaidSuccessScreen, buildGoogleCalendarLink, formatBRL,
+  closePixSheet: () => paymentBridge.closePixSheet?.(),
+  closeCardSheet: () => paymentBridge.closeCardSheet?.(),
+  closeGooglePaySheet: () => paymentBridge.closeGooglePaySheet?.(),
+  closeActiveModal,
+});
+const { buildAmandaWhatsAppUrl, goHomeFromSheet, openStudioSuccessScreen, discountedAmountCents } = paymentCommon;
 const paymentCommonDependencies = {
   CONFIG, saveSession, loadSession, clearSession,
-  showPaymentProcessing, showPaymentAwaiting, showPaymentExpired,
-  showPaymentDeclined, showPaymentSuccess, openPaidSuccessScreen,
+  showPaymentProcessing, showPaymentDeclined, showPaymentSuccess, openPaidSuccessScreen,
   getClientBookingSection, showModal, closeActiveModal,
   buildGoogleCalendarLink, formatBRL,
 };
 const pixPayments = createPixPaymentModule({
   ...paymentCommonDependencies,
+  showPaymentExpired, openStudioSuccessScreen, discountedAmountCents,
   fetchPixOrderStatus, createPixOrder,
   isCardEnabled: () => paymentBridge.isCardEnabled?.() || false,
   openCardSheet: (...args) => paymentBridge.openCardSheet?.(...args),
@@ -1544,48 +1553,39 @@ const pixPayments = createPixPaymentModule({
 });
 const cardPayments = createCardPaymentModule({
   ...paymentCommonDependencies,
+  showPaymentAwaiting, openStudioSuccessScreen, discountedAmountCents,
   fetchCardOrderStatus, createCardOrder,
   isPixEnabled: pixPayments.isPixEnabled,
-  openStudioSuccessScreen: pixPayments.openStudioSuccessScreen,
   loadPixSession: pixPayments.loadPixSession,
   openPixSheet: pixPayments.openPixSheet,
-  discountedAmountCents: pixPayments.discountedAmountCents,
 });
 const googlePayPayments = createGooglePayPaymentModule({
   ...paymentCommonDependencies,
+  showPaymentAwaiting, openStudioSuccessScreen, discountedAmountCents,
   fetchGooglePayOrderStatus, createGooglePayOrder,
   isPixEnabled: pixPayments.isPixEnabled,
-  openStudioSuccessScreen: pixPayments.openStudioSuccessScreen,
   loadPixSession: pixPayments.loadPixSession,
   openPixSheet: pixPayments.openPixSheet,
   loadCardSession: cardPayments.loadCardSession,
   loadMercadoPagoSdk: cardPayments.loadMercadoPagoSdk,
-  discountedAmountCents: pixPayments.discountedAmountCents,
 });
 Object.assign(paymentBridge, {
   isCardEnabled: cardPayments.isCardEnabled,
   openCardSheet: cardPayments.openCardSheet,
+  closePixSheet: pixPayments.closePixSheet,
   closeCardSheet: cardPayments.closeCardSheet,
   closeGooglePaySheet: googlePayPayments.closeGooglePaySheet,
 });
 const {
-  isPixEnabled, stopPixTimers, buildAmandaWhatsAppUrl, goHomeFromSheet,
-  openStudioSuccessScreen, isValidPixEmail, savePixSession, clearPixSession,
-  loadPixSession, restorePixPaymentSection, setupPixPaymentSection,
-  openPixSheet, closePixSheet, addPixReopenNote, updatePixReopenNote,
-  discountedAmountCents,
+  isPixEnabled, stopPixTimers, isValidPixEmail, loadPixSession,
+  restorePixPaymentSection, openPixSheet, closePixSheet, addPixReopenNote,
 } = pixPayments;
 const {
-  isCardEnabled, stopCardTimers, loadMercadoPagoSdk, saveCardSession,
-  clearCardSession, loadCardSession, unmountCardBrick,
-  setupCardPaymentSection, openCardSheet, closeCardSheet,
-  addCardReopenNote, updateCardReopenNote, restoreCardPaymentSection,
+  isCardEnabled, stopCardTimers, loadCardSession, openCardSheet, closeCardSheet,
+  addCardReopenNote, restoreCardPaymentSection,
 } = cardPayments;
 const {
-  isGooglePayEnabled, stopGooglePayTimers, saveGooglePaySession,
-  clearGooglePaySession, loadGooglePaySession, unmountGooglePay,
-  extractGooglePayToken, setupGooglePayPaymentSection, openGooglePaySheet,
-  closeGooglePaySheet, addGooglePayReopenNote, updateGooglePayReopenNote,
+  isGooglePayEnabled, stopGooglePayTimers, openGooglePaySheet, closeGooglePaySheet,
   restoreGooglePayPaymentSection,
 } = googlePayPayments;
 
