@@ -174,9 +174,6 @@ test("booking modal opens from procedure details and supports Escape", async ({ 
 
 
 test("availability exposes loading, error and a working retry without production writes", async ({ page }) => {
-  await isolateExternalServices(page);
-  await page.goto("/");
-
   let attempts = 0;
   await isolateExternalServices(page, {
     onFreebusy: async (route) => {
