@@ -2597,7 +2597,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   animation: detailsBackdropFadeOut 620ms ease both;
 }
 
-#procedureDetailsModal .details-v1-sheet.is-closing {
+#procedureDetailsModal .details-modal-card.details-v1-sheet.is-closing {
   animation: detailsSheetExitToFloor 620ms var(--v1-ease-out-quint, cubic-bezier(.22, 1, .36, 1)) both;
 }
 
