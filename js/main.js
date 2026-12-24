@@ -778,6 +778,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
 function showModal(modalId) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
+  cancelPendingModalClose();
   if (!activeModalId) modalReturnFocus = document.activeElement;
   if (activeModalId && activeModalId !== modalId) {
     const previousModal = document.getElementById(activeModalId);
@@ -799,14 +800,15 @@ function showModal(modalId) {
   requestAnimationFrame(() => initialFocus?.focus());
 }
 
-function closeActiveModal(expectedModalId = null) {
+function closeActiveModal(expectedModalId = null, { skipAnimation = false } = {}) {
   if (!activeModalId || (expectedModalId && activeModalId !== expectedModalId)) return;
   const modal = document.getElementById(activeModalId);
   if (modal?.classList.contains("is-closing")) return;
   resetBottomSheetSwipe(modal);
   const detailsSheet = modal?.querySelector(".details-v1-sheet");
   const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-  const closeDetailsWithAnimation = modal?.id === "procedureDetailsModal"
+  const closeDetailsWithAnimation = !skipAnimation
+    && modal?.id === "procedureDetailsModal"
     && detailsSheet
     && !prefersReducedMotion;
 
@@ -815,13 +817,17 @@ function closeActiveModal(expectedModalId = null) {
     detailsSheet.classList.add("is-closing");
     let completed = false;
     let closeTimer;
-    const complete = () => {
-      if (completed) return;
-      completed = true;
+    const removeClosingState = () => {
       detailsSheet.removeEventListener("animationend", onAnimationEnd);
       window.clearTimeout(closeTimer);
       modal.classList.remove("is-closing");
       detailsSheet.classList.remove("is-closing");
+    };
+    const complete = () => {
+      if (completed) return;
+      completed = true;
+      removeClosingState();
+      if (pendingModalClose?.modal === modal) pendingModalClose = null;
       finalizeCloseActiveModal(modal);
     };
     const onAnimationEnd = (event) => {
@@ -829,10 +835,27 @@ function closeActiveModal(expectedModalId = null) {
     };
     closeTimer = window.setTimeout(complete, 700);
     detailsSheet.addEventListener("animationend", onAnimationEnd);
+    pendingModalClose = {
+      modal,
+      cancel() {
+        if (completed) return;
+        completed = true;
+        removeClosingState();
+      },
+    };
     return;
   }
 
   finalizeCloseActiveModal(modal);
+}
+
+let pendingModalClose = null;
+
+function cancelPendingModalClose() {
+  if (!pendingModalClose) return;
+  const pending = pendingModalClose;
+  pendingModalClose = null;
+  pending.cancel();
 }
 
 function finalizeCloseActiveModal(modal) {
@@ -1842,7 +1865,11 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   const detailsSheet = document.querySelector("#procedureDetailsModal .details-v1-sheet");
   const waitlistSheet = document.querySelector("#waitlistSheetModal .waitlist-sheet-card");
-  bindBottomSheetSwipe(detailsSheet, closeDetailsModal, detailsSheet?.querySelector(".details-v1-body"));
+  bindBottomSheetSwipe(
+    detailsSheet,
+    () => closeActiveModal("procedureDetailsModal", { skipAnimation: true }),
+    detailsSheet?.querySelector(".details-v1-body"),
+  );
   bindBottomSheetSwipe(waitlistSheet, closeWaitlistSheet, waitlistSheet?.querySelector(".waitlist-sheet-body"));
 
   document.getElementById("headerGoogleBtn").addEventListener("click", () => {
