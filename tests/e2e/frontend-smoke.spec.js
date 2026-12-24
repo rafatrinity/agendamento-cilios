@@ -132,6 +132,32 @@ test("procedure details and waitlist can be opened and dismissed", async ({ page
   await expect(unavailableProcedure).toBeFocused();
 });
 
+test("procedure details stay flush with the dynamic viewport and lock background scrolling", async ({ page }) => {
+  await isolateExternalServices(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
+
+  const modal = page.locator("#procedureDetailsModal");
+  await expect(modal).toBeVisible();
+  await expect.poll(() => page.locator("body").evaluate(element => getComputedStyle(element).overflow)).toBe("hidden");
+
+  const initial = await modal.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return { position: getComputedStyle(element).position, top: rect.top, bottom: rect.bottom, height: rect.height, viewport: window.innerHeight };
+  });
+  expect(initial.position).toBe("fixed");
+  expect(initial.top).toBe(0);
+  expect(Math.abs(initial.bottom - initial.viewport)).toBeLessThanOrEqual(1);
+  expect(Math.abs(initial.height - initial.viewport)).toBeLessThanOrEqual(1);
+
+  await page.setViewportSize({ width: 390, height: 760 });
+  await expect.poll(() => modal.evaluate(element => Math.round(element.getBoundingClientRect().height))).toBe(760);
+  await page.locator("#closeDetailsModalBtn").click();
+  await expect(modal).toBeHidden();
+  await expect.poll(() => page.locator("body").evaluate(element => getComputedStyle(element).overflow)).not.toBe("hidden");
+});
+
 test("date navigation loads mocked availability and allows selecting a time", async ({ page }) => {
   await isolateExternalServices(page);
   await page.goto("/");
