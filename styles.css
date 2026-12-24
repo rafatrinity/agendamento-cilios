@@ -2317,8 +2317,6 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 
 /* Detalhes do procedimento — hero fotográfico e bottom sheet editorial */
 .details-v1-backdrop {
-  position: fixed;
-  inset: 0;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
