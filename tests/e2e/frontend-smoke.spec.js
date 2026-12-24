@@ -170,6 +170,8 @@ test("procedure details stay flush with the dynamic viewport and lock background
 
   await page.setViewportSize({ width: 390, height: 320 });
   const scrollBody = modal.locator(".details-v1-body");
+  const handle = modal.locator(".details-v1-handle");
+  const handleTopBeforeScroll = await handle.evaluate(element => element.getBoundingClientRect().top);
 
   await expect.poll(
     () => scrollBody.evaluate(element => element.scrollHeight > element.clientHeight),
@@ -182,6 +184,8 @@ test("procedure details stay flush with the dynamic viewport and lock background
   });
   expect(bodyScroll.maxScroll, "o conteúdo deve exceder a altura visível do body").toBeGreaterThan(0);
   expect(bodyScroll.scrollTop, "o conteúdo interno deve permitir rolagem efetiva").toBeGreaterThan(0);
+  const handleTopAfterScroll = await handle.evaluate(element => element.getBoundingClientRect().top);
+  expect(Math.abs(handleTopAfterScroll - handleTopBeforeScroll), "o handle deve permanecer fixo enquanto o body rola").toBeLessThanOrEqual(1);
 
   await page.locator("#closeDetailsModalBtn").click();
   await expect(modal).toBeHidden();
