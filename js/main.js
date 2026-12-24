@@ -765,7 +765,7 @@ function showModal(modalId) {
   document.body.classList.add("modal-open");
   document.getElementById("consultFloatingWidget")?.classList.add("is-modal-open");
   const scrollContainer = modalId === "procedureDetailsModal"
-    ? modal.querySelector(".details-v1-sheet")
+    ? modal.querySelector(".details-v1-body")
     : modal.querySelector(".modal-body");
   if (scrollContainer) scrollContainer.scrollTop = 0;
   const initialFocus = modal.querySelector("[data-modal-initial-focus]") || modal.querySelector(".modal-header .icon-close") || modal.querySelector(MODAL_FOCUSABLE_SELECTOR);
@@ -1780,7 +1780,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   const detailsSheet = document.querySelector("#procedureDetailsModal .details-v1-sheet");
   const waitlistSheet = document.querySelector("#waitlistSheetModal .waitlist-sheet-card");
-  bindBottomSheetSwipe(detailsSheet, closeDetailsModal, detailsSheet);
+  bindBottomSheetSwipe(detailsSheet, closeDetailsModal, detailsSheet?.querySelector(".details-v1-body"));
   bindBottomSheetSwipe(waitlistSheet, closeWaitlistSheet, waitlistSheet?.querySelector(".waitlist-sheet-body"));
 
   document.getElementById("headerGoogleBtn").addEventListener("click", () => {
