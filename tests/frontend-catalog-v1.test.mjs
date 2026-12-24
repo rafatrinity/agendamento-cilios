@@ -255,11 +255,19 @@ function createBottomSheetHarness({ reducedMotion = false, scrollTop = 0, target
   const source = globalThis.__bottomSheetSource;
   vm.runInNewContext(`const bottomSheetSwipeResetters = new WeakMap();\n${source}`, context);
   const closed = [];
+  const callbackStates = [];
   const scrollArea = { scrollTop };
-  const reset = context.bindBottomSheetSwipe(sheet, () => closed.push(true), scrollArea);
+  const reset = context.bindBottomSheetSwipe(sheet, () => {
+    closed.push(true);
+    callbackStates.push({
+      isClosing: sheet.classList.contains("is-closing"),
+      transform: styleValues.transform,
+      transition: styleValues.transition,
+    });
+  }, scrollArea);
   const touch = (y) => ({ touches: [{ clientY: y }], changedTouches: [{ clientY: y }], target: new FakeElement(), cancelable: true, preventDefault() {} });
   return {
-    sheet, closed, scrollArea, styleValues, reset,
+    sheet, closed, callbackStates, scrollArea, styleValues, reset,
     start(y = 100) { sheet.dispatch("touchstart", touch(y)); },
     move(y) { now += 16; sheet.dispatch("touchmove", touch(y)); },
     end() { sheet.dispatch("touchend", {}); },
@@ -306,8 +314,13 @@ test("issue #175: bindBottomSheetSwipe executa corretamente os gestos e suas gua
     overThreshold.move(212);
     overThreshold.end();
     assert.equal(overThreshold.sheet.classList.contains("is-closing"), true);
-    overThreshold.advance(360);
+    overThreshold.advance(560);
     assert.equal(overThreshold.closed.length, 1);
+    assert.deepEqual(overThreshold.callbackStates[0], {
+      isClosing: false,
+      transform: undefined,
+      transition: undefined,
+    }, "o gesto deve ser resetado antes de chamar onClose");
 
     const underThreshold = createBottomSheetHarness();
     underThreshold.start();
@@ -339,7 +352,7 @@ test("issue #175: bindBottomSheetSwipe executa corretamente os gestos e suas gua
     externallyClosed.move(240);
     externallyClosed.end();
     assert.equal(externallyClosed.sheet.classList.contains("is-closing"), true);
-    externallyClosed.reset(); // fechamento por backdrop/botão/Escape antes do fallback de 360 ms
+    externallyClosed.reset(); // fechamento por backdrop/botão/Escape antes do fallback de 560 ms
     externallyClosed.start();
     externallyClosed.move(120);
     externallyClosed.end();

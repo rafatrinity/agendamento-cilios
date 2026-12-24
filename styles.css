@@ -2426,7 +2426,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   border-radius: 28px 28px 0 0;
   background: var(--v1-surface, #fff);
   box-shadow: 0 -16px 48px rgba(18, 13, 11, .2);
-  animation: detailsSheetRiseFromFloor 420ms var(--v1-ease-out-quint, cubic-bezier(.22, 1, .36, 1)) backwards;
+  animation: detailsSheetRiseFromFloor 620ms var(--v1-ease-out-quint, cubic-bezier(.22, 1, .36, 1)) backwards;
 }
 
 .details-v1-handle {
@@ -2593,10 +2593,30 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   to { transform: translate3d(0, 0, 0); }
 }
 
+.details-v1-backdrop.is-closing {
+  animation: detailsBackdropFadeOut 620ms ease both;
+}
+
+#procedureDetailsModal .details-modal-card.details-v1-sheet.is-closing {
+  animation: detailsSheetExitToFloor 620ms var(--v1-ease-out-quint, cubic-bezier(.22, 1, .36, 1)) both;
+}
+
+@keyframes detailsBackdropFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes detailsSheetExitToFloor {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, 100%, 0); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .details-v1-backdrop,
   .details-v1-hero-img,
-  .details-v1-sheet {
+  .details-v1-sheet,
+  .details-v1-backdrop.is-closing,
+  #procedureDetailsModal .details-v1-sheet.is-closing {
     animation: none;
   }
 }
@@ -2611,7 +2631,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
     margin: -28px 0 0;
     border: 0;
     border-radius: 28px 28px 0 0;
-    animation: detailsSheetRiseFromFloor 420ms var(--v1-ease-out-quint, cubic-bezier(.22, 1, .36, 1)) backwards;
+    animation: detailsSheetRiseFromFloor 620ms var(--v1-ease-out-quint, cubic-bezier(.22, 1, .36, 1)) backwards;
     box-shadow: 0 -16px 48px rgba(18, 13, 11, .2);
   }
 
