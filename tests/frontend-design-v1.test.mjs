@@ -218,6 +218,29 @@ test("mobile: regras legadas não sobrescrevem o novo hero e bottom sheet", asyn
   assert.match(body, /gap:\s*16px;/);
 });
 
+test("issue #222: regra de saída do sheet vence o override mobile de entrada", async () => {
+  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  const closingRule = styles.match(/#procedureDetailsModal \.details-modal-card\.details-v1-sheet\.is-closing\s*\{([^}]*)\}/);
+  const mobileEntryRule = styles.match(/@media \(max-width: 780px\)\s*\{[\s\S]*?#procedureDetailsModal \.details-modal-card\.details-v1-sheet\s*\{([^}]*)\}/);
+  assert.ok(closingRule, "regra de saída com especificidade superior deve existir");
+  assert.ok(mobileEntryRule, "regra mobile de entrada deve continuar existindo");
+  assert.match(closingRule[1], /animation:\s*detailsSheetExitToFloor\s+620ms/);
+  assert.match(mobileEntryRule[1], /animation:\s*detailsSheetRiseFromFloor\s+620ms/);
+  const closingSpecificity = (closingRule[0].match(/\./g) || []).length;
+  const mobileSpecificity = (mobileEntryRule[0].match(/\./g) || []).length;
+  assert.ok(closingSpecificity > mobileSpecificity, "a regra .is-closing deve ter maior especificidade que a regra mobile");
+});
+
+test("issue #222: swipe não executa uma segunda animação de saída e reabertura cancela fechamento pendente", async () => {
+  const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+  assert.match(mainJs, /function closeActiveModal\(expectedModalId = null, \{ skipAnimation = false \} = \{\}\)/);
+  assert.match(mainJs, /const closeDetailsWithAnimation = !skipAnimation[\s\S]*?&& !prefersReducedMotion;/);
+  assert.match(mainJs, /bindBottomSheetSwipe\([\s\S]*?\(\) => closeActiveModal\("procedureDetailsModal", \{ skipAnimation: true \}\)/);
+  assert.match(mainJs, /let pendingModalClose = null;[\s\S]*?function cancelPendingModalClose\(\)[\s\S]*?pending\.cancel\(\)/);
+  assert.match(mainJs, /function showModal\(modalId\)\s*\{[\s\S]*?cancelPendingModalClose\(\);[\s\S]*?modal\.classList\.remove\("hidden"\)/);
+  assert.match(mainJs, /removeClosingState = \(\) => \{[\s\S]*?removeEventListener\("animationend", onAnimationEnd\)[\s\S]*?clearTimeout\(closeTimer\)[\s\S]*?classList\.remove\("is-closing"\)/);
+});
+
 
 test("escala tipográfica global de 85% e home sem font-size fixo em px", async () => {
   const [styles, home, payments, booking, catalog, schedule] = await Promise.all([
