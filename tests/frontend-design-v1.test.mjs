@@ -314,3 +314,16 @@ test("issue 175: backdrop dos detalhes acompanha o viewport dinâmico no mobile"
   const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
   assert.match(styles, /@media \(max-width: 780px\)[\s\S]*?#procedureDetailsModal \{\s*height: 100vh;\s*height: 100dvh;\s*padding: 0;/);
 });
+
+
+test("issue 219: modal de procedimento cobre o viewport dinâmico e bloqueia o scroll de fundo", async () => {
+  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+
+  assert.match(styles, /\.details-v1-backdrop\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;[^}]*height:\s*100vh;[^}]*height:\s*100dvh;/s);
+  assert.match(styles, /\.details-v1-shell\s*\{[^}]*height:\s*100vh;[^}]*height:\s*100dvh;/s);
+  assert.match(styles, /body\.modal-open\s*\{[^}]*overflow:\s*hidden;[^}]*overscroll-behavior:\s*none;/s);
+  assert.match(styles, /\.details-v1-body\s*\{[^}]*padding:\s*12px 22px max\(24px, env\(safe-area-inset-bottom\)\);/s);
+  assert.match(mainJs, /document\.body\.classList\.add\("modal-open"\)/);
+  assert.match(mainJs, /"procedureDetailsModal", "waitlistSheetModal"[\s\S]*?document\.body\.classList\.remove\("modal-open"\)/);
+});
