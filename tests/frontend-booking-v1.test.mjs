@@ -110,3 +110,11 @@ test("cálculos de preço/duração com e sem remoção e desconto só no Pix", 
   assert.equal(discountedCents(brasileiroComRemocao) / 100, 152);
   assert.equal(discountedCents(130) / 100, 123.5);
 });
+
+
+test("etapa de cuidados (#225): mantém espaço rolável após o conteúdo final e respeita safe area", () => {
+  assert.match(mainJs, /classList\.toggle\("is-care", showCare\)/);
+  assert.match(bookingCss, /#bookingModal\.is-care \.modal-body\s*\{[^}]*padding-bottom:\s*calc\(112px \+ env\(safe-area-inset-bottom\)\)/s);
+  assert.match(bookingCss, /#bookingModal \.modal-body\s*\{[^}]*overflow-y:\s*auto/s);
+  assert.match(indexHtml, /id="careContinueBtn"[^>]*>Continuar para dados<\/button>/);
+});
