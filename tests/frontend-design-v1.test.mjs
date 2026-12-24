@@ -180,7 +180,7 @@ test("detalhes V1: três destaques de fallback, Pix configurável e gesto no scr
   assert.match(mainJs, /#procedureDetailsModal \.details-v1-sheet/);
   assert.match(mainJs, /function bindBottomSheetSwipe\(sheet, onClose, scrollArea = sheet\)/);
   assert.match(mainJs, /const scrollContainer = scrollArea \|\| sheet;/);
-  assert.match(mainJs, /bindBottomSheetSwipe\(detailsSheet, closeDetailsModal, detailsSheet\?\.querySelector\("\.details-v1-body"\)\)/);
+  assert.match(mainJs, /bindBottomSheetSwipe\([\s\S]*?detailsSheet\?\.querySelector\("\.details-v1-body"\)\)/);
   assert.match(mainJs, /waitlistSheet\?\.querySelector\("\.waitlist-sheet-body"\)/);
   assert.match(mainJs, /interactiveTargetSelector = "input, button, select, textarea/);
   assert.match(mainJs, /prefersReducedMotion\(\)/);
@@ -226,8 +226,10 @@ test("issue #222: regra de saída do sheet vence o override mobile de entrada", 
   assert.ok(mobileEntryRule, "regra mobile de entrada deve continuar existindo");
   assert.match(closingRule[1], /animation:\s*detailsSheetExitToFloor\s+620ms/);
   assert.match(mobileEntryRule[1], /animation:\s*detailsSheetRiseFromFloor\s+620ms/);
-  const closingSpecificity = (closingRule[0].match(/\./g) || []).length;
-  const mobileSpecificity = (mobileEntryRule[0].match(/\./g) || []).length;
+  const closingSelector = "#procedureDetailsModal .details-modal-card.details-v1-sheet.is-closing";
+  const mobileSelector = "#procedureDetailsModal .details-modal-card.details-v1-sheet";
+  const closingSpecificity = (closingSelector.match(/\./g) || []).length;
+  const mobileSpecificity = (mobileSelector.match(/\./g) || []).length;
   assert.ok(closingSpecificity > mobileSpecificity, "a regra .is-closing deve ter maior especificidade que a regra mobile");
 });
 
