@@ -2412,7 +2412,8 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 .details-v1-sheet {
   position: relative;
   z-index: 3;
-  display: block;
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
@@ -2429,6 +2430,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 }
 
 .details-v1-handle {
+  flex-shrink: 0;
   width: 44px;
   height: 4px;
   margin: 12px auto 4px;
@@ -2439,6 +2441,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 .details-v1-body {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   min-height: 0;
   gap: 16px;
   overflow-y: auto;
