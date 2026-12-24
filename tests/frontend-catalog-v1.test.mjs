@@ -306,7 +306,7 @@ test("issue #175: bindBottomSheetSwipe executa corretamente os gestos e suas gua
     overThreshold.move(212);
     overThreshold.end();
     assert.equal(overThreshold.sheet.classList.contains("is-closing"), true);
-    overThreshold.advance(360);
+    overThreshold.advance(560);
     assert.equal(overThreshold.closed.length, 1);
 
     const underThreshold = createBottomSheetHarness();
@@ -339,7 +339,7 @@ test("issue #175: bindBottomSheetSwipe executa corretamente os gestos e suas gua
     externallyClosed.move(240);
     externallyClosed.end();
     assert.equal(externallyClosed.sheet.classList.contains("is-closing"), true);
-    externallyClosed.reset(); // fechamento por backdrop/botão/Escape antes do fallback de 360 ms
+    externallyClosed.reset(); // fechamento por backdrop/botão/Escape antes do fallback de 560 ms
     externallyClosed.start();
     externallyClosed.move(120);
     externallyClosed.end();
