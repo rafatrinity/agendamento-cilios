@@ -212,7 +212,7 @@ test("mobile: regras legadas não sobrescrevem o novo hero e bottom sheet", asyn
   const sheet = mobileOverrides[1];
   const body = mobileOverrides[2];
   assert.match(sheet, /margin:\s*-28px 0 0;/);
-  assert.match(sheet, /animation:\s*detailsSheetRiseFromFloor\s+420ms/);
+  assert.match(sheet, /animation:\s*detailsSheetRiseFromFloor\s+620ms/);
   assert.match(sheet, /border-radius:\s*28px 28px 0 0;/);
   assert.match(body, /padding:\s*12px 22px max\(24px, env\(safe-area-inset-bottom\)\);/);
   assert.match(body, /gap:\s*16px;/);
