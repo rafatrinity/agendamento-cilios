@@ -1336,6 +1336,7 @@ function setBookingReviewStage(isReview) {
   document.getElementById("bookingContactFields")?.classList.toggle("hidden", !showContact);
   document.getElementById("bookingReviewPanel")?.classList.toggle("hidden", !isReview);
   document.getElementById("bookingModal")?.classList.toggle("is-review", isReview);
+  document.getElementById("bookingModal")?.classList.toggle("is-care", showCare);
   document.getElementById("selectedBookingSummary")?.classList.toggle("hidden", isReview);
   document.getElementById("reviewBackBtn")?.classList.toggle("hidden", !isReview);
   document.getElementById("bookingDateBackBtn")?.classList.toggle("hidden", !showContact);
