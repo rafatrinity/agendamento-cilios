@@ -2339,7 +2339,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   min-height: 0;
   margin: 0 auto;
   overflow: hidden;
-  background: #231f1e;
+  background: transparent;
 }
 
 .details-v1-hero {
