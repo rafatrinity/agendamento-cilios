@@ -320,7 +320,8 @@ test("issue 219: modal de procedimento cobre o viewport dinâmico e bloqueia o s
   const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
   const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
 
-  assert.match(styles, /\.details-v1-backdrop\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;[^}]*height:\s*100vh;[^}]*height:\s*100dvh;/s);
+  assert.match(styles, /\.modal-backdrop\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;/s);
+  assert.match(styles, /\.details-v1-backdrop\s*\{[^}]*height:\s*100vh;[^}]*height:\s*100dvh;[^}]*overflow:\s*hidden;/s);
   assert.match(styles, /\.details-v1-shell\s*\{[^}]*height:\s*100vh;[^}]*height:\s*100dvh;/s);
   assert.match(styles, /body\.modal-open\s*\{[^}]*overflow:\s*hidden;[^}]*overscroll-behavior:\s*none;/s);
   assert.match(styles, /\.details-v1-body\s*\{[^}]*padding:\s*12px 22px max\(24px, env\(safe-area-inset-bottom\)\);/s);
