@@ -694,7 +694,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
     sheet.classList.remove("is-dragging", "is-closing");
     sheet.style.removeProperty("transition");
     sheet.style.removeProperty("transform");
-    const detailsModal = sheet.matches(".details-v1-sheet") ? sheet.closest(".details-v1-backdrop") : null;
+    const detailsModal = sheet.matches?.(".details-v1-sheet") ? sheet.closest?.(".details-v1-backdrop") : null;
     if (detailsModal) {
       const hero = detailsModal.querySelector(".details-v1-hero");
       if (hero) {
@@ -738,7 +738,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
     sheet.style.animation = "none";
     sheet.classList.add("is-dragging");
     sheet.style.transform = `translate3d(0, ${deltaY}px, 0)`;
-    const detailsModal = sheet.matches(".details-v1-sheet") ? sheet.closest(".details-v1-backdrop") : null;
+    const detailsModal = sheet.matches?.(".details-v1-sheet") ? sheet.closest?.(".details-v1-backdrop") : null;
     if (detailsModal) {
       const progress = Math.min(1, deltaY / Math.max(1, sheet.getBoundingClientRect().height));
       const hero = detailsModal.querySelector(".details-v1-hero");
@@ -766,12 +766,12 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
       sheet.classList.add("is-closing");
       sheet.style.transition = "transform 500ms cubic-bezier(.22, 1, .36, 1)";
       sheet.style.transform = "translate3d(0, 100%, 0)";
-      const detailsModal = sheet.matches(".details-v1-sheet") ? sheet.closest(".details-v1-backdrop") : null;
+      const detailsModal = sheet.matches?.(".details-v1-sheet") ? sheet.closest?.(".details-v1-backdrop") : null;
       if (detailsModal) {
         const hero = detailsModal.querySelector(".details-v1-hero");
         if (hero) {
           hero.style.transition = "transform 500ms cubic-bezier(.22, 1, .36, 1)";
-          hero.style.transform = "translate3d(0, 130%, 0)";
+          hero.style.transform = `translate3d(0, ${sheet.getBoundingClientRect().height * 1.3}px, 0)`;
         }
         detailsModal.style.transition = "background-color 500ms cubic-bezier(.22, 1, .36, 1)";
         detailsModal.style.setProperty("--details-backdrop-opacity", "0");
@@ -795,13 +795,14 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
       sheet.classList.remove("is-dragging");
       sheet.style.transition = "transform 220ms cubic-bezier(.22, 1, .36, 1)";
       sheet.style.transform = "translate3d(0, 0, 0)";
-      const detailsModal = sheet.matches(".details-v1-sheet") ? sheet.closest(".details-v1-backdrop") : null;
+      const detailsModal = sheet.matches?.(".details-v1-sheet") ? sheet.closest?.(".details-v1-backdrop") : null;
       if (detailsModal) {
         const hero = detailsModal.querySelector(".details-v1-hero");
         if (hero) {
           hero.style.transition = "transform 220ms cubic-bezier(.22, 1, .36, 1)";
           hero.style.transform = "translate3d(0, 0, 0)";
         }
+        detailsModal.style.transition = "background-color 220ms cubic-bezier(.22, 1, .36, 1)";
         detailsModal.style.setProperty("--details-backdrop-opacity", "1");
       }
       settleTimer = window.setTimeout(reset, 240);
