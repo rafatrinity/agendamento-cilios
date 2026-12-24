@@ -755,8 +755,8 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
         completed = true;
         sheet.removeEventListener("transitionend", done);
         transitionEndHandler = null;
-        reset();
         onClose();
+        reset();
       };
       const done = (event) => {
         if (event.target === sheet && event.propertyName === "transform") complete();
