@@ -350,9 +350,14 @@ test("issue 221: swipe do modal aplica parallax inverso e revela a página progr
   assert.match(mainJs, /const progress = Math\.min\(1, deltaY \/ Math\.max\(1, sheet\.getBoundingClientRect\(\)\.height\)\)/);
   assert.match(mainJs, /deltaY \* 1\.3/);
   assert.match(mainJs, /--details-backdrop-opacity/);
-  assert.match(mainJs, /hero\.style\.transform = `translate3d\(0, 130%, 0\)`/);
+  assert.match(mainJs, /sheet\.getBoundingClientRect\(\)\.height \* 1\.3/);
   assert.match(mainJs, /hero\.style\.removeProperty\("transform"\)/);
   assert.match(styles, /background: rgba\(18, 13, 11, calc\(0\.55 \* var\(--details-backdrop-opacity, 1\)\)\)/);
+  const shellRule = styles.match(/\.details-v1-shell\s*\{([^}]+)\}/)?.[1] || "";
+  assert.doesNotMatch(shellRule, /background:\s*#231f1e/i);
+  assert.match(shellRule, /background:\s*transparent/i);
+  assert.match(mainJs, /detailsModal\.style\.transition = "background-color 500ms/);
+  assert.match(mainJs, /detailsModal\.style\.transition = "background-color 220ms/);
 });
 
 test("issue 219: modal de procedimento cobre o viewport dinâmico e bloqueia o scroll de fundo", async () => {
