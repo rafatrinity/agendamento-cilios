@@ -68,6 +68,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+html.modal-open,
 body.modal-open {
   overflow: hidden;
   overscroll-behavior: none;
@@ -2689,7 +2690,11 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 }
 
 /* Issue #175 — viewport dinâmico e área segura dos painéis móveis. */
-#procedureDetailsModal .details-v1-shell { height: 100dvh; min-height: 100dvh; }
+#procedureDetailsModal .details-v1-shell {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+}
 #procedureDetailsModal .details-v1-sheet { padding-bottom: 0; }
 #procedureDetailsModal .details-v1-sheet.is-dragging,
 #waitlistSheetModal .waitlist-sheet-card.is-dragging { will-change: transform; }
