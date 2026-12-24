@@ -168,7 +168,7 @@ test("procedure details stay flush with the dynamic viewport and lock background
   });
   expect(coverage, "o backdrop deve cobrir os quatro cantos do viewport").toEqual([true, true, true, true]);
 
-  await page.setViewportSize({ width: 390, height: 420 });
+  await page.setViewportSize({ width: 390, height: 320 });
   const sheet = modal.locator(".details-v1-sheet");
   await expect.poll(() => sheet.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
   const sheetScroll = await sheet.evaluate(element => {
