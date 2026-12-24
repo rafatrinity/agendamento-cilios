@@ -323,8 +323,15 @@ test("issue 219: modal de procedimento cobre o viewport dinâmico e bloqueia o s
   assert.match(styles, /\.modal-backdrop\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;/s);
   assert.match(styles, /\.details-v1-backdrop\s*\{[^}]*height:\s*100vh;[^}]*height:\s*100dvh;[^}]*overflow:\s*hidden;/s);
   assert.match(styles, /\.details-v1-shell\s*\{[^}]*height:\s*100vh;[^}]*height:\s*100dvh;/s);
-  assert.match(styles, /body\.modal-open\s*\{[^}]*overflow:\s*hidden;[^}]*overscroll-behavior:\s*none;/s);
+  const shellOverride = styles.match(/#procedureDetailsModal \.details-v1-shell\s*\{([^}]*)\}/)?.[1] || "";
+  assert.match(shellOverride, /height:\s*100vh;[\s\S]*?height:\s*100dvh;/);
+  assert.match(shellOverride, /min-height:\s*0;/);
+  assert.doesNotMatch(shellOverride, /min-height:\s*100dvh/);
+  assert.match(styles, /html\.modal-open,\s*body\.modal-open\s*\{[^}]*overflow:\s*hidden;[^}]*overscroll-behavior:\s*none;/s);
   assert.match(styles, /\.details-v1-body\s*\{[^}]*padding:\s*12px 22px max\(24px, env\(safe-area-inset-bottom\)\);/s);
+  assert.match(mainJs, /document\.documentElement\.classList\.add\("modal-open"\)/);
   assert.match(mainJs, /document\.body\.classList\.add\("modal-open"\)/);
-  assert.match(mainJs, /"procedureDetailsModal", "waitlistSheetModal"[\s\S]*?document\.body\.classList\.remove\("modal-open"\)/);
+  assert.match(mainJs, /document\.querySelector\("\.modal-backdrop:not\(\.hidden\)"\)/);
+  assert.match(mainJs, /document\.documentElement\.classList\.remove\("modal-open"\)/);
+  assert.match(mainJs, /document\.body\.classList\.remove\("modal-open"\)/);
 });
