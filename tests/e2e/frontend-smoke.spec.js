@@ -171,21 +171,26 @@ test("procedure details stay flush with the dynamic viewport and lock background
   await page.setViewportSize({ width: 390, height: 320 });
   const scrollBody = modal.locator(".details-v1-body");
   const handle = modal.locator(".details-v1-handle");
-  const handleTopBeforeScroll = await handle.evaluate(element => element.getBoundingClientRect().top);
-
   await expect.poll(
     () => scrollBody.evaluate(element => element.scrollHeight > element.clientHeight),
     { message: "o conteúdo do bottom sheet deve gerar overflow interno real" }
   ).toBe(true);
-  const bodyScroll = await scrollBody.evaluate(element => {
-    const maxScroll = element.scrollHeight - element.clientHeight;
-    element.scrollTop = Math.min(120, maxScroll);
-    return { maxScroll, scrollTop: element.scrollTop };
+
+  // Medir antes e depois no mesmo frame evita confundir a animação de entrada
+  // do sheet (420 ms) com um deslocamento causado pela rolagem do conteúdo.
+  const scrollMetrics = await modal.evaluate(modalElement => {
+    const body = modalElement.querySelector(".details-v1-body");
+    const handleElement = modalElement.querySelector(".details-v1-handle");
+    const handleTopBefore = handleElement.getBoundingClientRect().top;
+    const maxScroll = body.scrollHeight - body.clientHeight;
+    body.scrollTop = Math.min(120, maxScroll);
+    const scrollTop = body.scrollTop;
+    const handleTopAfter = handleElement.getBoundingClientRect().top;
+    return { maxScroll, scrollTop, handleDelta: Math.abs(handleTopAfter - handleTopBefore) };
   });
-  expect(bodyScroll.maxScroll, "o conteúdo deve exceder a altura visível do body").toBeGreaterThan(0);
-  expect(bodyScroll.scrollTop, "o conteúdo interno deve permitir rolagem efetiva").toBeGreaterThan(0);
-  const handleTopAfterScroll = await handle.evaluate(element => element.getBoundingClientRect().top);
-  expect(Math.abs(handleTopAfterScroll - handleTopBeforeScroll), "o handle deve permanecer fixo enquanto o body rola").toBeLessThanOrEqual(1);
+  expect(scrollMetrics.maxScroll, "o conteúdo deve exceder a altura visível do body").toBeGreaterThan(0);
+  expect(scrollMetrics.scrollTop, "o conteúdo interno deve permitir rolagem efetiva").toBeGreaterThan(0);
+  expect(scrollMetrics.handleDelta, "o handle deve permanecer fixo enquanto o body rola").toBeLessThanOrEqual(1);
 
   await page.locator("#closeDetailsModalBtn").click();
   await expect(modal).toBeHidden();
