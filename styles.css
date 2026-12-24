@@ -2317,6 +2317,12 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 }
 
 /* Detalhes do procedimento — hero fotográfico e bottom sheet editorial */
+@property --details-backdrop-opacity {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
 .details-v1-backdrop {
   height: 100vh;
   height: 100dvh;
