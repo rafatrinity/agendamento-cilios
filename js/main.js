@@ -702,6 +702,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
         hero.style.removeProperty("transform");
       }
       detailsModal.style.removeProperty("--details-backdrop-opacity");
+      detailsModal.style.removeProperty("transition");
     }
   };
   bottomSheetSwipeResetters.set(sheet, reset);
@@ -772,6 +773,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
           hero.style.transition = "transform 500ms cubic-bezier(.22, 1, .36, 1)";
           hero.style.transform = "translate3d(0, 130%, 0)";
         }
+        detailsModal.style.transition = "background-color 500ms cubic-bezier(.22, 1, .36, 1)";
         detailsModal.style.setProperty("--details-backdrop-opacity", "0");
       }
       let completed = false;
