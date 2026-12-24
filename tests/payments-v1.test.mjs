@@ -192,7 +192,7 @@ test("css/payments-v1.css implementa padding dinâmico, backwards, foco 3px, alv
 
 test("Escape e closeActiveModal reconhecem todos os sheets e a tela final paga", () => {
   assert.ok(js.includes('else if (activeModalId === "paidSuccessModal") closeActiveModal("paidSuccessModal");'));
-  assert.match(js, /"googlePaySheetModal",\s*"paidSuccessModal"/);
+  assert.match(js, /document\.querySelector\("\.modal-backdrop:not\(\.hidden\)"\)/);
   assert.doesNotMatch(js, /studioSuccessSheetModal|openStudioSuccessSheet/);
 });
 
