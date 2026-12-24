@@ -353,6 +353,7 @@ test("issue 221: swipe do modal aplica parallax inverso e revela a página progr
   assert.match(mainJs, /sheet\.getBoundingClientRect\(\)\.height \* 1\.3/);
   assert.match(mainJs, /hero\.style\.removeProperty\("transform"\)/);
   assert.match(styles, /background: rgba\(18, 13, 11, calc\(0\.55 \* var\(--details-backdrop-opacity, 1\)\)\)/);
+  assert.match(styles, /@property --details-backdrop-opacity\\s*\\{[^}]*syntax: "<number>";[^}]*inherits: false;[^}]*initial-value: 1;/s);
   const shellRule = styles.match(/\.details-v1-shell\s*\{([^}]+)\}/)?.[1] || "";
   assert.doesNotMatch(shellRule, /background:\s*#231f1e/i);
   assert.match(shellRule, /background:\s*transparent/i);
