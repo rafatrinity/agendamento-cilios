@@ -761,6 +761,7 @@ function showModal(modalId) {
   activeModalId = modalId;
   modal.querySelector(".waitlist-sheet-card, .details-v1-sheet")?.style.removeProperty("animation");
   modal.classList.remove("hidden");
+  document.body.classList.add("modal-open");
   document.getElementById("consultFloatingWidget")?.classList.add("is-modal-open");
   const scrollContainer = modalId === "procedureDetailsModal"
     ? modal.querySelector(".details-v1-sheet")
@@ -776,8 +777,11 @@ function closeActiveModal(expectedModalId = null) {
   resetBottomSheetSwipe(modal);
   modal?.classList.add("hidden");
   activeModalId = null;
-  const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal", "pixSheetModal", "cardSheetModal", "googlePaySheetModal", "paidSuccessModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
-  if (!anotherModalIsOpen) document.getElementById("consultFloatingWidget")?.classList.remove("is-modal-open");
+  const anotherModalIsOpen = ["procedureDetailsModal", "waitlistSheetModal", "bookingModal", "pixSheetModal", "cardSheetModal", "googlePaySheetModal", "paidSuccessModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
+  if (!anotherModalIsOpen) {
+    document.body.classList.remove("modal-open");
+    document.getElementById("consultFloatingWidget")?.classList.remove("is-modal-open");
+  }
   const target = modalReturnFocus;
   modalReturnFocus = null;
   if (target?.isConnected && !target.closest(".hidden")) requestAnimationFrame(() => target.focus());
