@@ -168,18 +168,21 @@ test("procedure details stay flush with the dynamic viewport and lock background
   });
   expect(coverage, "o backdrop deve cobrir os quatro cantos do viewport").toEqual([true, true, true, true]);
 
+  await page.setViewportSize({ width: 390, height: 420 });
   const sheet = modal.locator(".details-v1-sheet");
+  await expect.poll(() => sheet.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
   const sheetScroll = await sheet.evaluate(element => {
-    if (element.scrollHeight <= element.clientHeight) return { scrollable: false, scrollTop: 0 };
-    element.scrollTop = Math.min(120, element.scrollHeight - element.clientHeight);
-    return { scrollable: true, scrollTop: element.scrollTop };
+    const maxScroll = element.scrollHeight - element.clientHeight;
+    element.scrollTop = Math.min(120, maxScroll);
+    return { maxScroll, scrollTop: element.scrollTop };
   });
-  expect(sheetScroll.scrollable, "o conteúdo do bottom sheet deve continuar rolável").toBe(true);
+  expect(sheetScroll.maxScroll, "o viewport reduzido deve produzir overflow interno real").toBeGreaterThan(0);
   expect(sheetScroll.scrollTop).toBeGreaterThan(0);
 
   await page.locator("#closeDetailsModalBtn").click();
   await expect(modal).toBeHidden();
   await expect.poll(() => page.locator("body").evaluate(element => getComputedStyle(element).overflow)).not.toBe("hidden");
+  await expect.poll(() => page.locator("html").evaluate(element => getComputedStyle(element).overflow)).not.toBe("hidden");
 });
 
 test("date navigation loads mocked availability and allows selecting a time", async ({ page }) => {
