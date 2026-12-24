@@ -26,8 +26,20 @@ async function isolateExternalServices(page, { allowProductionReads = true, onFr
 
   page.on("pageerror", error => pageErrors.push(error.message));
   page.on("requestfailed", request => {
-    if (request.url().startsWith("http://127.0.0.1:4173/")) {
-      localAssetFailures.push(request.url());
+    if (!request.url().startsWith("http://127.0.0.1:4173/")) return;
+
+    const failureText = request.failure()?.errorText || "unknown request failure";
+    const isAbortedImage = request.resourceType() === "image"
+      && /(?:net::)?ERR_ABORTED|NS_BINDING_ABORTED/i.test(failureText);
+
+    // O navegador pode cancelar uma imagem lazy durante navegação/teardown.
+    // Cancelamentos não são assets quebrados; falhas reais continuam bloqueando.
+    if (!isAbortedImage) {
+      localAssetFailures.push({
+        url: request.url(),
+        resourceType: request.resourceType(),
+        failureText
+      });
     }
   });
   const productionOrigin = new URL(productionApi).origin;
@@ -114,9 +126,14 @@ test("procedure details and waitlist can be opened and dismissed", async ({ page
 
   const availableProcedure = page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]');
   await expect(availableProcedure).toBeVisible();
+  const catalogImage = await availableProcedure.locator("img").elementHandle();
   await availableProcedure.focus();
   await availableProcedure.click();
   await expect(page.locator("#procedureDetailsModal")).toBeVisible();
+  expect(
+    await catalogImage.evaluate(image => image.isConnected),
+    "selecionar um procedimento não deve desmontar sua imagem do catálogo"
+  ).toBe(true);
   await expect(page.locator("#detailsTitle")).not.toBeEmpty();
 
   await page.locator("#closeDetailsModalBtn").click();
