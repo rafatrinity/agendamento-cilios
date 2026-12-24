@@ -2420,13 +2420,11 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   max-height: none;
   margin: -28px 0 0;
   padding: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: hidden;
   border: 0;
   border-radius: 28px 28px 0 0;
   background: var(--v1-surface, #fff);
   box-shadow: 0 -16px 48px rgba(18, 13, 11, .2);
-  -webkit-overflow-scrolling: touch;
   animation: detailsSheetRiseFromFloor 420ms var(--v1-ease-out-quint, cubic-bezier(.22, 1, .36, 1)) backwards;
 }
 
@@ -2441,7 +2439,11 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 .details-v1-body {
   display: flex;
   flex-direction: column;
+  min-height: 0;
   gap: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 12px 22px max(24px, env(safe-area-inset-bottom));
 }
 
