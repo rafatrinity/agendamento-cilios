@@ -151,8 +151,32 @@ test("procedure details stay flush with the dynamic viewport and lock background
   expect(Math.abs(initial.bottom - initial.viewport)).toBeLessThanOrEqual(1);
   expect(Math.abs(initial.height - initial.viewport)).toBeLessThanOrEqual(1);
 
-  await page.setViewportSize({ width: 390, height: 760 });
-  await expect.poll(() => modal.evaluate(element => Math.round(element.getBoundingClientRect().height))).toBe(760);
+  await page.setViewportSize({ width: 390, height: 600 });
+  await expect.poll(() => modal.evaluate(element => Math.round(element.getBoundingClientRect().height))).toBe(600);
+
+  const coverage = await modal.evaluate(element => {
+    const points = [
+      [1, 1],
+      [window.innerWidth - 2, 1],
+      [1, window.innerHeight - 2],
+      [window.innerWidth - 2, window.innerHeight - 2]
+    ];
+    return points.map(([x, y]) => {
+      const hit = document.elementFromPoint(x, y);
+      return Boolean(hit && (hit === element || element.contains(hit)));
+    });
+  });
+  expect(coverage, "o backdrop deve cobrir os quatro cantos do viewport").toEqual([true, true, true, true]);
+
+  const sheet = modal.locator(".details-v1-sheet");
+  const sheetScroll = await sheet.evaluate(element => {
+    if (element.scrollHeight <= element.clientHeight) return { scrollable: false, scrollTop: 0 };
+    element.scrollTop = Math.min(120, element.scrollHeight - element.clientHeight);
+    return { scrollable: true, scrollTop: element.scrollTop };
+  });
+  expect(sheetScroll.scrollable, "o conteúdo do bottom sheet deve continuar rolável").toBe(true);
+  expect(sheetScroll.scrollTop).toBeGreaterThan(0);
+
   await page.locator("#closeDetailsModalBtn").click();
   await expect(modal).toBeHidden();
   await expect.poll(() => page.locator("body").evaluate(element => getComputedStyle(element).overflow)).not.toBe("hidden");
