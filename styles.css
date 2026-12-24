@@ -2317,6 +2317,12 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 }
 
 /* Detalhes do procedimento — hero fotográfico e bottom sheet editorial */
+@property --details-backdrop-opacity {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
 .details-v1-backdrop {
   height: 100vh;
   height: 100dvh;
@@ -2324,7 +2330,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   padding: 0;
   align-items: stretch;
   justify-content: center;
-  background: rgba(18, 13, 11, 0.55);
+  background: rgba(18, 13, 11, calc(0.55 * var(--details-backdrop-opacity, 1)));
   animation: detailsBackdropFade 260ms ease both;
 }
 
@@ -2339,7 +2345,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   min-height: 0;
   margin: 0 auto;
   overflow: hidden;
-  background: #231f1e;
+  background: transparent;
 }
 
 .details-v1-hero {
