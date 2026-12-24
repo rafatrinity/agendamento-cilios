@@ -747,7 +747,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
       }
       sheet.classList.remove("is-dragging");
       sheet.classList.add("is-closing");
-      sheet.style.transition = "transform 300ms cubic-bezier(.22, 1, .36, 1)";
+      sheet.style.transition = "transform 500ms cubic-bezier(.22, 1, .36, 1)";
       sheet.style.transform = "translate3d(0, 100%, 0)";
       let completed = false;
       const complete = () => {
@@ -763,7 +763,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
       };
       transitionEndHandler = done;
       sheet.addEventListener("transitionend", done);
-      finishTimer = window.setTimeout(complete, 360);
+      finishTimer = window.setTimeout(complete, 560);
     } else {
       sheet.classList.remove("is-dragging");
       sheet.style.transition = "transform 220ms cubic-bezier(.22, 1, .36, 1)";
@@ -802,7 +802,40 @@ function showModal(modalId) {
 function closeActiveModal(expectedModalId = null) {
   if (!activeModalId || (expectedModalId && activeModalId !== expectedModalId)) return;
   const modal = document.getElementById(activeModalId);
+  const detailsSheet = modal?.querySelector(".details-v1-sheet");
+  const closeDetailsWithAnimation = modal?.id === "procedureDetailsModal"
+    && detailsSheet
+    && !detailsSheet.classList.contains("is-closing")
+    && !prefersReducedMotion();
+
+  if (closeDetailsWithAnimation) {
+    if (modal.classList.contains("is-closing")) return;
+    modal.classList.add("is-closing");
+    detailsSheet.classList.add("is-closing");
+    let completed = false;
+    let closeTimer;
+    const complete = () => {
+      if (completed) return;
+      completed = true;
+      detailsSheet.removeEventListener("animationend", onAnimationEnd);
+      window.clearTimeout(closeTimer);
+      modal.classList.remove("is-closing");
+      detailsSheet.classList.remove("is-closing");
+      finalizeCloseActiveModal(modal);
+    };
+    const onAnimationEnd = (event) => {
+      if (event.target === detailsSheet && event.animationName === "detailsSheetExitToFloor") complete();
+    };
+    closeTimer = window.setTimeout(complete, 700);
+    detailsSheet.addEventListener("animationend", onAnimationEnd);
+    return;
+  }
+
   resetBottomSheetSwipe(modal);
+  finalizeCloseActiveModal(modal);
+}
+
+function finalizeCloseActiveModal(modal) {
   modal?.classList.add("hidden");
   activeModalId = null;
   const anotherModalIsOpen = Boolean(document.querySelector(".modal-backdrop:not(.hidden)"));
