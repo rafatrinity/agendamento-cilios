@@ -1149,3 +1149,9 @@
     transition: none;
   }
 }
+
+
+/* Issue #225 — reserva espaço para o rodapé inferior durante a etapa de cuidados. */
+#bookingModal.is-care .modal-body {
+  padding-bottom: calc(112px + env(safe-area-inset-bottom));
+}
