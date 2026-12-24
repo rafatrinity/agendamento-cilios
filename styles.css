@@ -61,16 +61,16 @@ html {
 body {
   min-width: 320px;
   background: var(--bg);
-}
-
-body.modal-open {
-  overflow: hidden;
-  overscroll-behavior: none;
   color: var(--text);
   font-family: var(--sans);
   font-size: 0.9375rem;
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
+}
+
+body.modal-open {
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 button,
