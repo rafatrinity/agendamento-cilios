@@ -303,6 +303,33 @@ function renderCatalog({ focusProcId = null } = {}) {
   }
 }
 
+function updateCatalogSelection({ focusProcId = null } = {}) {
+  const grid = document.getElementById("procedureGrid");
+  if (!grid) return;
+
+  const selected = ensureValidCatalogSelection();
+  grid.querySelectorAll("[data-proc-card]").forEach((card) => {
+    const proc = PROCEDURES.find((item) => item.id === card.dataset.procCard);
+    if (!proc) return;
+
+    const isAvailable = proc.available !== false;
+    const isSelected = isAvailable && selected?.id === proc.id;
+    card.classList.toggle("is-selected", isSelected);
+    if (isAvailable) {
+      card.setAttribute("aria-pressed", String(isSelected));
+      card.setAttribute("aria-label", `${proc.name}${isSelected ? ", selecionado" : ", ver detalhes do procedimento"}`);
+    } else {
+      card.removeAttribute("aria-pressed");
+      card.setAttribute("aria-label", `${proc.name}, indisponível; abrir lista de espera`);
+    }
+  });
+
+  updateCatalogBottomBar();
+  if (focusProcId) {
+    grid.querySelector(`[data-proc-card="${CSS.escape(focusProcId)}"]`)?.focus();
+  }
+}
+
 function renderDates() {
   const strip = document.getElementById("dateStrip");
   if (!strip) return;
@@ -1724,7 +1751,9 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     catalogSelectedId = proc.id;
-    renderCatalog({ focusProcId: proc.id });
+    // A seleção altera apenas o estado visual; preservar os cards evita
+    // desmontar imagens lazy que ainda podem estar sendo carregadas.
+    updateCatalogSelection({ focusProcId: proc.id });
     openDetailsModal(proc.id);
   };
 
