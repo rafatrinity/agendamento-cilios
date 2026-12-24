@@ -755,8 +755,8 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
         completed = true;
         sheet.removeEventListener("transitionend", done);
         transitionEndHandler = null;
-        onClose();
         reset();
+        onClose();
       };
       const done = (event) => {
         if (event.target === sheet && event.propertyName === "transform") complete();
@@ -802,14 +802,15 @@ function showModal(modalId) {
 function closeActiveModal(expectedModalId = null) {
   if (!activeModalId || (expectedModalId && activeModalId !== expectedModalId)) return;
   const modal = document.getElementById(activeModalId);
+  if (modal?.classList.contains("is-closing")) return;
+  resetBottomSheetSwipe(modal);
   const detailsSheet = modal?.querySelector(".details-v1-sheet");
+  const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
   const closeDetailsWithAnimation = modal?.id === "procedureDetailsModal"
     && detailsSheet
-    && !detailsSheet.classList.contains("is-closing")
-    && !prefersReducedMotion();
+    && !prefersReducedMotion;
 
   if (closeDetailsWithAnimation) {
-    if (modal.classList.contains("is-closing")) return;
     modal.classList.add("is-closing");
     detailsSheet.classList.add("is-closing");
     let completed = false;
@@ -831,7 +832,6 @@ function closeActiveModal(expectedModalId = null) {
     return;
   }
 
-  resetBottomSheetSwipe(modal);
   finalizeCloseActiveModal(modal);
 }
 
