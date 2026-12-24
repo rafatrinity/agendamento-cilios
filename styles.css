@@ -61,6 +61,11 @@ html {
 body {
   min-width: 320px;
   background: var(--bg);
+}
+
+body.modal-open {
+  overflow: hidden;
+  overscroll-behavior: none;
   color: var(--text);
   font-family: var(--sans);
   font-size: 0.9375rem;
@@ -2312,6 +2317,11 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 
 /* Detalhes do procedimento — hero fotográfico e bottom sheet editorial */
 .details-v1-backdrop {
+  position: fixed;
+  inset: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   padding: 0;
   align-items: stretch;
   justify-content: center;
@@ -2325,6 +2335,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   flex-direction: column;
   width: 100%;
   max-width: 480px;
+  height: 100vh;
   height: 100dvh;
   min-height: 0;
   margin: 0 auto;
