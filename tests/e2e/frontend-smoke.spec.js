@@ -26,8 +26,20 @@ async function isolateExternalServices(page, { allowProductionReads = true, onFr
 
   page.on("pageerror", error => pageErrors.push(error.message));
   page.on("requestfailed", request => {
-    if (request.url().startsWith("http://127.0.0.1:4173/")) {
-      localAssetFailures.push(request.url());
+    if (!request.url().startsWith("http://127.0.0.1:4173/")) return;
+
+    const failureText = request.failure()?.errorText || "unknown request failure";
+    const isAbortedImage = request.resourceType() === "image"
+      && /(?:net::)?ERR_ABORTED|NS_BINDING_ABORTED/i.test(failureText);
+
+    // O navegador pode cancelar uma imagem lazy durante navegação/teardown.
+    // Cancelamentos não são assets quebrados; falhas reais continuam bloqueando.
+    if (!isAbortedImage) {
+      localAssetFailures.push({
+        url: request.url(),
+        resourceType: request.resourceType(),
+        failureText
+      });
     }
   });
   const productionOrigin = new URL(productionApi).origin;
@@ -114,9 +126,14 @@ test("procedure details and waitlist can be opened and dismissed", async ({ page
 
   const availableProcedure = page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]');
   await expect(availableProcedure).toBeVisible();
+  const catalogImage = await availableProcedure.locator("img").elementHandle();
   await availableProcedure.focus();
   await availableProcedure.click();
   await expect(page.locator("#procedureDetailsModal")).toBeVisible();
+  expect(
+    await catalogImage.evaluate(image => image.isConnected),
+    "selecionar um procedimento não deve desmontar sua imagem do catálogo"
+  ).toBe(true);
   await expect(page.locator("#detailsTitle")).not.toBeEmpty();
 
   await page.locator("#closeDetailsModalBtn").click();
@@ -130,6 +147,72 @@ test("procedure details and waitlist can be opened and dismissed", async ({ page
   await page.locator("#closeWaitlistSheetBtn").click();
   await expect(page.locator("#waitlistSheetModal")).toBeHidden();
   await expect(unavailableProcedure).toBeFocused();
+});
+
+test("procedure details stay flush with the dynamic viewport and lock background scrolling", async ({ page }) => {
+  await isolateExternalServices(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
+
+  const modal = page.locator("#procedureDetailsModal");
+  await expect(modal).toBeVisible();
+  await expect.poll(() => page.locator("body").evaluate(element => getComputedStyle(element).overflow)).toBe("hidden");
+
+  const initial = await modal.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return { position: getComputedStyle(element).position, top: rect.top, bottom: rect.bottom, height: rect.height, viewport: window.innerHeight };
+  });
+  expect(initial.position).toBe("fixed");
+  expect(initial.top).toBe(0);
+  expect(Math.abs(initial.bottom - initial.viewport)).toBeLessThanOrEqual(1);
+  expect(Math.abs(initial.height - initial.viewport)).toBeLessThanOrEqual(1);
+
+  await page.setViewportSize({ width: 390, height: 600 });
+  await expect.poll(() => modal.evaluate(element => Math.round(element.getBoundingClientRect().height))).toBe(600);
+
+  const coverage = await modal.evaluate(element => {
+    const points = [
+      [1, 1],
+      [window.innerWidth - 2, 1],
+      [1, window.innerHeight - 2],
+      [window.innerWidth - 2, window.innerHeight - 2]
+    ];
+    return points.map(([x, y]) => {
+      const hit = document.elementFromPoint(x, y);
+      return Boolean(hit && (hit === element || element.contains(hit)));
+    });
+  });
+  expect(coverage, "o backdrop deve cobrir os quatro cantos do viewport").toEqual([true, true, true, true]);
+
+  await page.setViewportSize({ width: 390, height: 320 });
+  const scrollBody = modal.locator(".details-v1-body");
+  const handle = modal.locator(".details-v1-handle");
+  await expect.poll(
+    () => scrollBody.evaluate(element => element.scrollHeight > element.clientHeight),
+    { message: "o conteúdo do bottom sheet deve gerar overflow interno real" }
+  ).toBe(true);
+
+  // Medir antes e depois no mesmo frame evita confundir a animação de entrada
+  // do sheet (420 ms) com um deslocamento causado pela rolagem do conteúdo.
+  const scrollMetrics = await modal.evaluate(modalElement => {
+    const body = modalElement.querySelector(".details-v1-body");
+    const handleElement = modalElement.querySelector(".details-v1-handle");
+    const handleTopBefore = handleElement.getBoundingClientRect().top;
+    const maxScroll = body.scrollHeight - body.clientHeight;
+    body.scrollTop = Math.min(120, maxScroll);
+    const scrollTop = body.scrollTop;
+    const handleTopAfter = handleElement.getBoundingClientRect().top;
+    return { maxScroll, scrollTop, handleDelta: Math.abs(handleTopAfter - handleTopBefore) };
+  });
+  expect(scrollMetrics.maxScroll, "o conteúdo deve exceder a altura visível do body").toBeGreaterThan(0);
+  expect(scrollMetrics.scrollTop, "o conteúdo interno deve permitir rolagem efetiva").toBeGreaterThan(0);
+  expect(scrollMetrics.handleDelta, "o handle deve permanecer fixo enquanto o body rola").toBeLessThanOrEqual(1);
+
+  await page.locator("#closeDetailsModalBtn").click();
+  await expect(modal).toBeHidden();
+  await expect.poll(() => page.locator("body").evaluate(element => getComputedStyle(element).overflow)).not.toBe("hidden");
+  await expect.poll(() => page.locator("html").evaluate(element => getComputedStyle(element).overflow)).not.toBe("hidden");
 });
 
 test("date navigation loads mocked availability and allows selecting a time", async ({ page }) => {

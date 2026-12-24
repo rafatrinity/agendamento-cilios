@@ -180,7 +180,7 @@ test("detalhes V1: três destaques de fallback, Pix configurável e gesto no scr
   assert.match(mainJs, /#procedureDetailsModal \.details-v1-sheet/);
   assert.match(mainJs, /function bindBottomSheetSwipe\(sheet, onClose, scrollArea = sheet\)/);
   assert.match(mainJs, /const scrollContainer = scrollArea \|\| sheet;/);
-  assert.match(mainJs, /bindBottomSheetSwipe\(detailsSheet, closeDetailsModal, detailsSheet\)/);
+  assert.match(mainJs, /bindBottomSheetSwipe\(detailsSheet, closeDetailsModal, detailsSheet\?\.querySelector\("\.details-v1-body"\)\)/);
   assert.match(mainJs, /waitlistSheet\?\.querySelector\("\.waitlist-sheet-body"\)/);
   assert.match(mainJs, /interactiveTargetSelector = "input, button, select, textarea/);
   assert.match(mainJs, /prefersReducedMotion\(\)/);
@@ -201,7 +201,7 @@ test("issue 175: reduced motion prevalece sobre animações mobile dos sheets", 
 
 test("reabrir detalhes sempre retorna o bottom sheet ao topo", async () => {
   const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
-  assert.match(mainJs, /modalId === "procedureDetailsModal"[\s\S]*?modal\.querySelector\("\.details-v1-sheet"\)/);
+  assert.match(mainJs, /modalId === "procedureDetailsModal"[\s\S]*?modal\.querySelector\("\.details-v1-body"\)/);
   assert.match(mainJs, /if \(scrollContainer\) scrollContainer\.scrollTop = 0/);
 });
 
@@ -313,4 +313,27 @@ test("issue #150 follow-up: progresso contextual, CTA de dados e título acessí
 test("issue 175: backdrop dos detalhes acompanha o viewport dinâmico no mobile", async () => {
   const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
   assert.match(styles, /@media \(max-width: 780px\)[\s\S]*?#procedureDetailsModal \{\s*height: 100vh;\s*height: 100dvh;\s*padding: 0;/);
+});
+
+
+test("issue 219: modal de procedimento cobre o viewport dinâmico e bloqueia o scroll de fundo", async () => {
+  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
+  const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
+
+  assert.match(styles, /\.modal-backdrop\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;/s);
+  assert.match(styles, /\.details-v1-backdrop\s*\{[^}]*height:\s*100vh;[^}]*height:\s*100dvh;[^}]*overflow:\s*hidden;/s);
+  assert.match(styles, /\.details-v1-shell\s*\{[^}]*height:\s*100vh;[^}]*height:\s*100dvh;/s);
+  const shellOverride = styles.match(/#procedureDetailsModal \.details-v1-shell\s*\{([^}]*)\}/)?.[1] || "";
+  assert.match(shellOverride, /height:\s*100vh;[\s\S]*?height:\s*100dvh;/);
+  assert.match(shellOverride, /min-height:\s*0;/);
+  assert.doesNotMatch(shellOverride, /min-height:\s*100dvh/);
+  assert.match(styles, /html\.modal-open,\s*body\.modal-open\s*\{[^}]*overflow:\s*hidden;[^}]*overscroll-behavior:\s*none;/s);
+  assert.match(styles, /\.details-v1-sheet\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow:\s*hidden;/s);
+  assert.match(styles, /\.details-v1-handle\s*\{[^}]*flex-shrink:\s*0;/s);
+  assert.match(styles, /\.details-v1-body\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*padding:\s*12px 22px max\(24px, env\(safe-area-inset-bottom\)\);/s);
+  assert.match(mainJs, /document\.documentElement\.classList\.add\("modal-open"\)/);
+  assert.match(mainJs, /document\.body\.classList\.add\("modal-open"\)/);
+  assert.match(mainJs, /document\.querySelector\("\.modal-backdrop:not\(\.hidden\)"\)/);
+  assert.match(mainJs, /document\.documentElement\.classList\.remove\("modal-open"\)/);
+  assert.match(mainJs, /document\.body\.classList\.remove\("modal-open"\)/);
 });

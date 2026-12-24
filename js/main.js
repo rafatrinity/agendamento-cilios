@@ -303,6 +303,33 @@ function renderCatalog({ focusProcId = null } = {}) {
   }
 }
 
+function updateCatalogSelection({ focusProcId = null } = {}) {
+  const grid = document.getElementById("procedureGrid");
+  if (!grid) return;
+
+  const selected = ensureValidCatalogSelection();
+  grid.querySelectorAll("[data-proc-card]").forEach((card) => {
+    const proc = PROCEDURES.find((item) => item.id === card.dataset.procCard);
+    if (!proc) return;
+
+    const isAvailable = proc.available !== false;
+    const isSelected = isAvailable && selected?.id === proc.id;
+    card.classList.toggle("is-selected", isSelected);
+    if (isAvailable) {
+      card.setAttribute("aria-pressed", String(isSelected));
+      card.setAttribute("aria-label", `${proc.name}${isSelected ? ", selecionado" : ", ver detalhes do procedimento"}`);
+    } else {
+      card.removeAttribute("aria-pressed");
+      card.setAttribute("aria-label", `${proc.name}, indisponível; abrir lista de espera`);
+    }
+  });
+
+  updateCatalogBottomBar();
+  if (focusProcId) {
+    grid.querySelector(`[data-proc-card="${CSS.escape(focusProcId)}"]`)?.focus();
+  }
+}
+
 function renderDates() {
   const strip = document.getElementById("dateStrip");
   if (!strip) return;
@@ -761,9 +788,11 @@ function showModal(modalId) {
   activeModalId = modalId;
   modal.querySelector(".waitlist-sheet-card, .details-v1-sheet")?.style.removeProperty("animation");
   modal.classList.remove("hidden");
+  document.documentElement.classList.add("modal-open");
+  document.body.classList.add("modal-open");
   document.getElementById("consultFloatingWidget")?.classList.add("is-modal-open");
   const scrollContainer = modalId === "procedureDetailsModal"
-    ? modal.querySelector(".details-v1-sheet")
+    ? modal.querySelector(".details-v1-body")
     : modal.querySelector(".modal-body");
   if (scrollContainer) scrollContainer.scrollTop = 0;
   const initialFocus = modal.querySelector("[data-modal-initial-focus]") || modal.querySelector(".modal-header .icon-close") || modal.querySelector(MODAL_FOCUSABLE_SELECTOR);
@@ -776,8 +805,12 @@ function closeActiveModal(expectedModalId = null) {
   resetBottomSheetSwipe(modal);
   modal?.classList.add("hidden");
   activeModalId = null;
-  const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal", "pixSheetModal", "cardSheetModal", "googlePaySheetModal", "paidSuccessModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
-  if (!anotherModalIsOpen) document.getElementById("consultFloatingWidget")?.classList.remove("is-modal-open");
+  const anotherModalIsOpen = Boolean(document.querySelector(".modal-backdrop:not(.hidden)"));
+  if (!anotherModalIsOpen) {
+    document.documentElement.classList.remove("modal-open");
+    document.body.classList.remove("modal-open");
+    document.getElementById("consultFloatingWidget")?.classList.remove("is-modal-open");
+  }
   const target = modalReturnFocus;
   modalReturnFocus = null;
   if (target?.isConnected && !target.closest(".hidden")) requestAnimationFrame(() => target.focus());
@@ -1718,7 +1751,9 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     catalogSelectedId = proc.id;
-    renderCatalog({ focusProcId: proc.id });
+    // A seleção altera apenas o estado visual; preservar os cards evita
+    // desmontar imagens lazy que ainda podem estar sendo carregadas.
+    updateCatalogSelection({ focusProcId: proc.id });
     openDetailsModal(proc.id);
   };
 
@@ -1774,7 +1809,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   const detailsSheet = document.querySelector("#procedureDetailsModal .details-v1-sheet");
   const waitlistSheet = document.querySelector("#waitlistSheetModal .waitlist-sheet-card");
-  bindBottomSheetSwipe(detailsSheet, closeDetailsModal, detailsSheet);
+  bindBottomSheetSwipe(detailsSheet, closeDetailsModal, detailsSheet?.querySelector(".details-v1-body"));
   bindBottomSheetSwipe(waitlistSheet, closeWaitlistSheet, waitlistSheet?.querySelector(".waitlist-sheet-body"));
 
   document.getElementById("headerGoogleBtn").addEventListener("click", () => {

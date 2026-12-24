@@ -68,6 +68,12 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+html.modal-open,
+body.modal-open {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 button,
 input {
   font: inherit;
@@ -2312,6 +2318,9 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 
 /* Detalhes do procedimento — hero fotográfico e bottom sheet editorial */
 .details-v1-backdrop {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   padding: 0;
   align-items: stretch;
   justify-content: center;
@@ -2325,6 +2334,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   flex-direction: column;
   width: 100%;
   max-width: 480px;
+  height: 100vh;
   height: 100dvh;
   min-height: 0;
   margin: 0 auto;
@@ -2402,7 +2412,8 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 .details-v1-sheet {
   position: relative;
   z-index: 3;
-  display: block;
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
@@ -2410,17 +2421,16 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   max-height: none;
   margin: -28px 0 0;
   padding: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: hidden;
   border: 0;
   border-radius: 28px 28px 0 0;
   background: var(--v1-surface, #fff);
   box-shadow: 0 -16px 48px rgba(18, 13, 11, .2);
-  -webkit-overflow-scrolling: touch;
   animation: detailsSheetRiseFromFloor 420ms var(--v1-ease-out-quint, cubic-bezier(.22, 1, .36, 1)) backwards;
 }
 
 .details-v1-handle {
+  flex-shrink: 0;
   width: 44px;
   height: 4px;
   margin: 12px auto 4px;
@@ -2431,7 +2441,12 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 .details-v1-body {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   gap: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 12px 22px max(24px, env(safe-area-inset-bottom));
 }
 
@@ -2680,7 +2695,11 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 }
 
 /* Issue #175 — viewport dinâmico e área segura dos painéis móveis. */
-#procedureDetailsModal .details-v1-shell { height: 100dvh; min-height: 100dvh; }
+#procedureDetailsModal .details-v1-shell {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+}
 #procedureDetailsModal .details-v1-sheet { padding-bottom: 0; }
 #procedureDetailsModal .details-v1-sheet.is-dragging,
 #waitlistSheetModal .waitlist-sheet-card.is-dragging { will-change: transform; }
