@@ -328,8 +328,9 @@ test("issue 219: modal de procedimento cobre o viewport dinâmico e bloqueia o s
   assert.match(shellOverride, /min-height:\s*0;/);
   assert.doesNotMatch(shellOverride, /min-height:\s*100dvh/);
   assert.match(styles, /html\.modal-open,\s*body\.modal-open\s*\{[^}]*overflow:\s*hidden;[^}]*overscroll-behavior:\s*none;/s);
-  assert.match(styles, /\.details-v1-sheet\s*\{[^}]*overflow:\s*hidden;/s);
-  assert.match(styles, /\.details-v1-body\s*\{[^}]*overflow-y:\s*auto;[^}]*padding:\s*12px 22px max\(24px, env\(safe-area-inset-bottom\)\);/s);
+  assert.match(styles, /\.details-v1-sheet\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow:\s*hidden;/s);
+  assert.match(styles, /\.details-v1-handle\s*\{[^}]*flex-shrink:\s*0;/s);
+  assert.match(styles, /\.details-v1-body\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*padding:\s*12px 22px max\(24px, env\(safe-area-inset-bottom\)\);/s);
   assert.match(mainJs, /document\.documentElement\.classList\.add\("modal-open"\)/);
   assert.match(mainJs, /document\.body\.classList\.add\("modal-open"\)/);
   assert.match(mainJs, /document\.querySelector\("\.modal-backdrop:not\(\.hidden\)"\)/);
