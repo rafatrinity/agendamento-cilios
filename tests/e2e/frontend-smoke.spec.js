@@ -170,7 +170,42 @@ test("procedure details stay flush with the dynamic viewport and lock background
 
   await page.setViewportSize({ width: 390, height: 320 });
   const sheet = modal.locator(".details-v1-sheet");
-  await expect.poll(() => sheet.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+
+  const metrics = await modal.evaluate(backdrop => {
+    const shell = backdrop.querySelector(".details-v1-shell");
+    const hero = backdrop.querySelector(".details-v1-hero");
+    const sheetEl = backdrop.querySelector(".details-v1-sheet");
+    const bodyEl = backdrop.querySelector(".details-v1-body");
+    const pick = el => {
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      return {
+        rectH: Math.round(rect.height),
+        clientH: el.clientHeight,
+        scrollH: el.scrollHeight,
+        display: cs.display,
+        flex: cs.flex,
+        minH: cs.minHeight,
+        maxH: cs.maxHeight,
+        overflowY: cs.overflowY
+      };
+    };
+    return {
+      innerHeight: window.innerHeight,
+      backdrop: pick(backdrop),
+      shell: pick(shell),
+      hero: pick(hero),
+      sheet: pick(sheetEl),
+      body: pick(bodyEl)
+    };
+  });
+  console.log("ISSUE-219 DEBUG:", JSON.stringify(metrics));
+
+  await expect.poll(
+    () => sheet.evaluate(el => el.scrollHeight > el.clientHeight),
+    { message: `Sheet não gerou overflow: ${JSON.stringify(metrics)}` }
+  ).toBe(true);
   const sheetScroll = await sheet.evaluate(element => {
     const maxScroll = element.scrollHeight - element.clientHeight;
     element.scrollTop = Math.min(120, maxScroll);
