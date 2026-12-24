@@ -2324,7 +2324,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   padding: 0;
   align-items: stretch;
   justify-content: center;
-  background: rgba(18, 13, 11, 0.55);
+  background: rgba(18, 13, 11, calc(0.55 * var(--details-backdrop-opacity, 1)));
   animation: detailsBackdropFade 260ms ease both;
 }
 
