@@ -180,7 +180,7 @@ test("detalhes V1: três destaques de fallback, Pix configurável e gesto no scr
   assert.match(mainJs, /#procedureDetailsModal \.details-v1-sheet/);
   assert.match(mainJs, /function bindBottomSheetSwipe\(sheet, onClose, scrollArea = sheet\)/);
   assert.match(mainJs, /const scrollContainer = scrollArea \|\| sheet;/);
-  assert.match(mainJs, /bindBottomSheetSwipe\([\s\S]*?detailsSheet\?\.querySelector\("\.details-v1-body"\)\)/);
+  assert.match(mainJs, /bindBottomSheetSwipe\([\s\S]*?detailsSheet\?\.querySelector\("\.details-v1-body"\),?\s*\)/);
   assert.match(mainJs, /waitlistSheet\?\.querySelector\("\.waitlist-sheet-body"\)/);
   assert.match(mainJs, /interactiveTargetSelector = "input, button, select, textarea/);
   assert.match(mainJs, /prefersReducedMotion\(\)/);
