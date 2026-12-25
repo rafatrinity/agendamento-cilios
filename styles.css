@@ -2317,14 +2317,23 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 }
 
 /* Detalhes do procedimento — hero fotográfico e bottom sheet editorial */
-.details-v1-backdrop {
+@property --details-backdrop-opacity {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+/* Especificidade com ID: css/schedule-v1.css carrega depois e ancora o
+   fundo legado em #procedureDetailsModal; sem o ID aqui, a variável de
+   opacidade do swipe (#221) nunca afetava o backdrop computado. */
+#procedureDetailsModal.details-v1-backdrop {
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
   padding: 0;
   align-items: stretch;
   justify-content: center;
-  background: rgba(18, 13, 11, 0.55);
+  background: rgba(18, 13, 11, calc(0.55 * var(--details-backdrop-opacity, 1)));
   animation: detailsBackdropFade 260ms ease both;
 }
 
@@ -2339,7 +2348,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   min-height: 0;
   margin: 0 auto;
   overflow: hidden;
-  background: #231f1e;
+  background: transparent;
 }
 
 .details-v1-hero {
@@ -2593,7 +2602,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   to { transform: translate3d(0, 0, 0); }
 }
 
-.details-v1-backdrop.is-closing {
+#procedureDetailsModal.details-v1-backdrop.is-closing {
   animation: detailsBackdropFadeOut 620ms ease both;
 }
 
@@ -2612,10 +2621,10 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .details-v1-backdrop,
+  #procedureDetailsModal.details-v1-backdrop,
   .details-v1-hero-img,
   .details-v1-sheet,
-  .details-v1-backdrop.is-closing,
+  #procedureDetailsModal.details-v1-backdrop.is-closing,
   #procedureDetailsModal .details-v1-sheet.is-closing {
     animation: none;
   }

@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
-
-const productionApi = "https://agendamento-cilios-freebusy-72i374rkrq-rj.a.run.app";
-
-const observationsByPage = new WeakMap();
+import {
+  assertNoObservedFailures,
+  isolateExternalServices
+} from "./support/isolate-external-services.js";
 
 test.beforeEach(async ({ page }) => {
   // 09:00 em America/Sao_Paulo (12:00 UTC), antes do limite de antecedência
@@ -11,96 +11,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.afterEach(async ({ page }) => {
-  const observed = observationsByPage.get(page);
-  if (!observed) return;
-  expect(observed.pageErrors, "erros JavaScript no browser").toEqual([]);
-  expect(observed.localAssetFailures, "falhas ao carregar assets locais").toEqual([]);
-  expect(observed.unsafeProductionRequests, "requisições inseguras ao backend de produção").toEqual([]);
-  observationsByPage.delete(page);
+  assertNoObservedFailures(page, expect);
 });
-
-async function isolateExternalServices(page, { allowProductionReads = true, onFreebusy } = {}) {
-  const unsafeProductionRequests = [];
-  const pageErrors = [];
-  const localAssetFailures = [];
-
-  page.on("pageerror", error => pageErrors.push(error.message));
-  page.on("requestfailed", request => {
-    if (!request.url().startsWith("http://127.0.0.1:4173/")) return;
-
-    const failureText = request.failure()?.errorText || "unknown request failure";
-    const isAbortedImage = request.resourceType() === "image"
-      && /(?:net::)?ERR_ABORTED|NS_BINDING_ABORTED/i.test(failureText);
-
-    // O navegador pode cancelar uma imagem lazy durante navegação/teardown.
-    // Cancelamentos não são assets quebrados; falhas reais continuam bloqueando.
-    if (!isAbortedImage) {
-      localAssetFailures.push({
-        url: request.url(),
-        resourceType: request.resourceType(),
-        failureText
-      });
-    }
-  });
-  const productionOrigin = new URL(productionApi).origin;
-  page.on("request", request => {
-    const requestUrl = new URL(request.url());
-    if (requestUrl.origin !== productionOrigin) return;
-    const pathname = requestUrl.pathname;
-    if (!allowProductionReads || request.method() !== "GET" || pathname === "/book" || pathname.includes("/orders")) {
-      unsafeProductionRequests.push(request.url());
-    }
-  });
-
-  await page.route("**/*", async route => {
-    const url = route.request().url();
-    if (url.startsWith("http://127.0.0.1:4173/")) {
-      await route.continue();
-      return;
-    }
-    const parsedUrl = new URL(url);
-    if (parsedUrl.origin === productionOrigin) {
-      const pathname = parsedUrl.pathname;
-      if (pathname === "/catalog") {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ ok: true, procedures: [] })
-        });
-      } else if (pathname === "/freebusy") {
-        if (onFreebusy) {
-          await onFreebusy(route, parsedUrl);
-          return;
-        }
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ busy: [] })
-        });
-      } else {
-        await route.fulfill({
-          status: 503,
-          contentType: "application/json",
-          body: JSON.stringify({ ok: false })
-        });
-      }
-      return;
-    }
-
-    // External identity, font and payment providers stay inert in E2E.
-    const type = route.request().resourceType();
-    const contentType = type === "stylesheet"
-      ? "text/css"
-      : type === "script"
-        ? "text/javascript"
-        : "text/plain";
-    await route.fulfill({ status: 200, contentType, body: "" }).catch(() => {});
-  });
-
-  const observed = { unsafeProductionRequests, pageErrors, localAssetFailures };
-  observationsByPage.set(page, observed);
-  return observed;
-}
 
 test("index loads its ESM graph and local assets without browser errors", async ({ page }) => {
   const observed = await isolateExternalServices(page);
@@ -332,10 +244,26 @@ test("booking progresses through care, contact and review, validates contact and
   await availableSlot.click();
   await page.locator("#scheduleContinueBtn").click();
   await expect(page.locator("#bookingCareStep")).toBeVisible();
+  await page.locator("#intakeRemovalCheckbox").check();
 
   await page.locator("#careContinueBtn").click();
   await expect(page.locator("#bookingContactFields")).toBeVisible();
+  // Issue #223: Passo 3 abre sem autofoco no Nome (teclado recolhido no
+  // mobile) e sem erro de validação antes de blur/digitação/envio. O
+  // foco vai para o título do passo, para leitor de tela anunciar a etapa.
+  await expect(page.locator("#bookingContactStepTitle")).toBeFocused();
+  await expect(page.locator("#clientName")).not.toBeFocused();
+  await expect(page.locator("#clientNameError")).toBeHidden();
+  await expect(page.locator("#clientPhoneError")).toBeHidden();
+  await expect(page.locator("#clientName")).not.toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#clientPhone")).not.toBeFocused();
+  await expect(page.locator("#clientPhone")).not.toHaveAttribute("aria-invalid", "true");
+  // O erro só aparece depois que a cliente interage e sai do campo.
+  await page.locator("#clientName").click();
+  await page.locator("#clientPhone").click();
+  await expect(page.locator("#clientNameError")).toBeVisible();
   await page.locator("#clientName").fill("Maria Silva");
+  await expect(page.locator("#clientNameError")).toBeHidden();
   await page.locator("#clientPhone").fill("123");
   await page.locator("#confirmBookingBtn").click();
   await expect(page.locator("#clientPhone")).toHaveAttribute("aria-invalid", "true");
@@ -346,10 +274,17 @@ test("booking progresses through care, contact and review, validates contact and
   await expect(page.locator("#bookingReviewPanel")).toBeVisible();
   await expect(page.locator("#bookingReviewSummary")).toContainText("Volume Brasileiro");
   await expect(page.locator("#bookingReviewSummary")).toContainText(/R\$/);
-  await expect(page.locator("#bookingReviewSummary")).toContainText(/\d{2}:\d{2}/);
+  await expect(page.locator("#bookingReviewSummary")).toContainText(/\d{2}:\d{2}–\d{2}:\d{2}/);
+  await expect(page.locator("#bookingReviewSummary")).toContainText(/remoção/i);
+  await expect(page.locator("#bookingReviewSummary")).toContainText("160");
+  await expect(page.locator("#bookingReviewSummary")).not.toContainText(/alergia|RG Mall/i);
+  await expect(page.locator("#confirmBookingBtn")).toHaveText("Confirmar");
+  await expect(page.locator("#bookingStepProgress")).toContainText(/Pagamento|PASSO 4/i);
 
   await page.locator("#reviewBackBtn").click();
   await expect(page.locator("#bookingContactFields")).toBeVisible();
+  await expect(page.locator("#bookingContactStepTitle")).toBeFocused();
+  await expect(page.locator("#clientName")).not.toBeFocused();
   await page.locator("#bookingDateBackBtn").click();
   await expect(page.locator("#bookingCareStep")).toBeVisible();
   await page.locator("#careBackBtn").click();

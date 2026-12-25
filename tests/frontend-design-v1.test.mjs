@@ -1,3 +1,20 @@
+// Auditoria da issue #227 — o que resta neste arquivo e por quê:
+// - Comportamento observável (abrir/fechar, swipe, reabertura, reduced
+//   motion, cascata efetiva, layout computado do modal de procedimento e
+//   da waitlist) vive em tests/e2e/procedure-details-modal.spec.js e nos
+//   smoke tests. As asserções textuais equivalentes sobre js/main.js/CSS
+//   foram removidas daqui; renomear funções/variáveis ou reformatar o
+//   código não deve quebrar aqueles cenários.
+// - O que permanece é contrato estrutural/estático que o navegador não
+//   expõe de forma mais direta ou que exigiria fluxos completos
+//   (pagamento/sucesso) para observar: tokens e contraste, ausência de
+//   tokens/keyframes órfãos ou colidentes, widget de consultoria
+//   preservado e inerte nos dois HTML, estados CSS de controles, escala
+//   tipográfica e a estrutura da revisão/pagamento (#150).
+// - Nenhum teste abaixo deve validar comportamento por busca textual em
+//   js/main.js; ao adicionar cobertura nova, prefira Playwright e só
+//   mantenha regex quando o contrato for o próprio texto/estrutura.
+
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -144,12 +161,8 @@ test('revisão Gemini: sheets, foco e drag não regredem', () => {
   assert.match(css, /--v1-gold-ink: #7D5D33;/);
 });
 
-test("detalhes do procedimento V1: hero, sheet, estatísticas, destaques e Pix dinâmico", async () => {
-  const [indexHtml, mainJs, styles] = await Promise.all([
-    readFile(new URL("../index.html", import.meta.url), "utf8"),
-    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
-    readFile(new URL("../styles.css", import.meta.url), "utf8"),
-  ]);
+test("detalhes do procedimento V1: estrutura HTML preservada (comportamento no E2E)", async () => {
+  const indexHtml = await readFile(new URL("../index.html", import.meta.url), "utf8");
 
   for (const id of [
     "detailsHeroImage", "detailsBadge", "detailsTitle", "detailsDescription",
@@ -163,86 +176,7 @@ test("detalhes do procedimento V1: hero, sheet, estatísticas, destaques e Pix d
   assert.match(indexHtml, /details-v1-stats/);
   assert.match(indexHtml, /details-v1-highlights/);
   assert.match(indexHtml, /Você também pode pagar no estúdio, sem desconto\./);
-  assert.match(mainJs, /heroImage\.src = proc\.image/);
-  assert.match(mainJs, /findMaintenanceFor\(proc\)/);
-  assert.match(mainJs, /CONFIG\.PIX_DISCOUNT_PERCENT/);
-  assert.match(mainJs, /openBookingModal\(event\.currentTarget\.dataset\.procId\)/);
-  assert.match(styles, /detailsSheetRiseFromFloor/);
-  assert.match(styles, /prefers-reduced-motion:\s*reduce/);
-  assert.match(styles, /grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\)/);
 });
-
-test("detalhes V1: três destaques de fallback, Pix configurável e gesto no scroll do sheet", async () => {
-  const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
-  assert.match(mainJs, /fallbackHighlights = proc\.id === "remocao"/);
-  assert.match(mainJs, /fallbackHighlights\.filter\(Boolean\)\.slice\(0, 3\)/);
-  assert.match(mainJs, /Math\.max\(0, Math\.min\(100, configuredDiscount\)\)/);
-  assert.match(mainJs, /#procedureDetailsModal \.details-v1-sheet/);
-  assert.match(mainJs, /function bindBottomSheetSwipe\(sheet, onClose, scrollArea = sheet\)/);
-  assert.match(mainJs, /const scrollContainer = scrollArea \|\| sheet;/);
-  assert.match(mainJs, /bindBottomSheetSwipe\([\s\S]*?detailsSheet\?\.querySelector\("\.details-v1-body"\),?\s*\)/);
-  assert.match(mainJs, /waitlistSheet\?\.querySelector\("\.waitlist-sheet-body"\)/);
-  assert.match(mainJs, /interactiveTargetSelector = "input, button, select, textarea/);
-  assert.match(mainJs, /prefersReducedMotion\(\)/);
-});
-
-test("issue 175: waitlist usa viewport dinâmico e layout flexível com rolagem interna", async () => {
-  const catalog = await readFile(new URL("../css/catalog-v1.css", import.meta.url), "utf8");
-  assert.match(catalog, /#waitlistSheetModal \{[\s\S]*?height: 100vh;[\s\S]*?height: 100dvh;/);
-  assert.match(catalog, /\.waitlist-sheet-card \{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;/);
-  assert.match(catalog, /\.waitlist-sheet-body \{[\s\S]*?flex: 1 1 auto;[\s\S]*?min-height: 0;[\s\S]*?overflow-y: auto;/);
-  assert.match(catalog, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.catalog-v1-tab,[\s\S]*?#waitlistSheetModal \.waitlist-sheet-card[\s\S]*?animation: none !important;/);
-});
-
-test("issue 175: reduced motion prevalece sobre animações mobile dos sheets", async () => {
-  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
-  assert.match(styles, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?#procedureDetailsModal \.details-v1-sheet[\s\S]*?#waitlistSheetModal \.waitlist-sheet-card[\s\S]*?animation: none !important;/);
-});
-
-test("reabrir detalhes sempre retorna o bottom sheet ao topo", async () => {
-  const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
-  assert.match(mainJs, /modalId === "procedureDetailsModal"[\s\S]*?modal\.querySelector\("\.details-v1-body"\)/);
-  assert.match(mainJs, /if \(scrollContainer\) scrollContainer\.scrollTop = 0/);
-});
-
-test("mobile: regras legadas não sobrescrevem o novo hero e bottom sheet", async () => {
-  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
-  const mobileOverrides = styles.match(/@media \(max-width: 780px\) \{[\s\S]*?#procedureDetailsModal \.details-modal-card\.details-v1-sheet \{([\s\S]*?)\n  \}[\s\S]*?#procedureDetailsModal \.modal-body\.details-modal-body\.details-v1-body \{([\s\S]*?)\n  \}[\s\S]*?\n\}/);
-  assert.ok(mobileOverrides, "overrides mobile específicos devem existir");
-  const sheet = mobileOverrides[1];
-  const body = mobileOverrides[2];
-  assert.match(sheet, /margin:\s*-28px 0 0;/);
-  assert.match(sheet, /animation:\s*detailsSheetRiseFromFloor\s+620ms/);
-  assert.match(sheet, /border-radius:\s*28px 28px 0 0;/);
-  assert.match(body, /padding:\s*12px 22px max\(24px, env\(safe-area-inset-bottom\)\);/);
-  assert.match(body, /gap:\s*16px;/);
-});
-
-test("issue #222: regra de saída do sheet vence o override mobile de entrada", async () => {
-  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
-  const closingRule = styles.match(/#procedureDetailsModal \.details-modal-card\.details-v1-sheet\.is-closing\s*\{([^}]*)\}/);
-  const mobileEntryRule = styles.match(/@media \(max-width: 780px\)\s*\{[\s\S]*?#procedureDetailsModal \.details-modal-card\.details-v1-sheet\s*\{([^}]*)\}/);
-  assert.ok(closingRule, "regra de saída com especificidade superior deve existir");
-  assert.ok(mobileEntryRule, "regra mobile de entrada deve continuar existindo");
-  assert.match(closingRule[1], /animation:\s*detailsSheetExitToFloor\s+620ms/);
-  assert.match(mobileEntryRule[1], /animation:\s*detailsSheetRiseFromFloor\s+620ms/);
-  const closingSelector = "#procedureDetailsModal .details-modal-card.details-v1-sheet.is-closing";
-  const mobileSelector = "#procedureDetailsModal .details-modal-card.details-v1-sheet";
-  const closingSpecificity = (closingSelector.match(/\./g) || []).length;
-  const mobileSpecificity = (mobileSelector.match(/\./g) || []).length;
-  assert.ok(closingSpecificity > mobileSpecificity, "a regra .is-closing deve ter maior especificidade que a regra mobile");
-});
-
-test("issue #222: swipe não executa uma segunda animação de saída e reabertura cancela fechamento pendente", async () => {
-  const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
-  assert.match(mainJs, /function closeActiveModal\(expectedModalId = null, \{ skipAnimation = false \} = \{\}\)/);
-  assert.match(mainJs, /const closeDetailsWithAnimation = !skipAnimation[\s\S]*?&& !prefersReducedMotion;/);
-  assert.match(mainJs, /bindBottomSheetSwipe\([\s\S]*?\(\) => closeActiveModal\("procedureDetailsModal", \{ skipAnimation: true \}\)/);
-  assert.match(mainJs, /let pendingModalClose = null;[\s\S]*?function cancelPendingModalClose\(\)[\s\S]*?pending\.cancel\(\)/);
-  assert.match(mainJs, /function showModal\(modalId\)\s*\{[\s\S]*?cancelPendingModalClose\(\);[\s\S]*?modal\.classList\.remove\("hidden"\)/);
-  assert.match(mainJs, /removeClosingState = \(\) => \{[\s\S]*?removeEventListener\("animationend", onAnimationEnd\)[\s\S]*?clearTimeout\(closeTimer\)[\s\S]*?classList\.remove\("is-closing"\)/);
-});
-
 
 test("escala tipográfica global de 85% e home sem font-size fixo em px", async () => {
   const [styles, home, payments, booking, catalog, schedule] = await Promise.all([
@@ -265,10 +199,9 @@ test("escala tipográfica global de 85% e home sem font-size fixo em px", async 
 
 
 test("issue #150: revisão/pagamento ocupa o modal sem cards aninhados ou rodapé no scroll", async () => {
-  const [bookingCss, stylesCss, mainJs, homolog, index] = await Promise.all([
+  const [bookingCss, stylesCss, homolog, index] = await Promise.all([
     readFile(new URL("../css/booking-v1.css", import.meta.url), "utf8"),
     readFile(new URL("../styles.css", import.meta.url), "utf8"),
-    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
     readFile(new URL("../homologacao.html", import.meta.url), "utf8"),
     readFile(new URL("../index.html", import.meta.url), "utf8"),
   ]);
@@ -294,71 +227,25 @@ test("issue #150: revisão/pagamento ocupa o modal sem cards aninhados ou rodap�
   assert.match(bookingCss, /background:\s*#1E7E52/);
   assert.match(bookingCss, /min-height:\s*68px/);
   assert.doesNotMatch(stylesCss, /#bookingModal \.modal-actions\.is-review\s*\{[^}]*grid-template-columns/s);
-  assert.match(mainJs, /confirmBtn\.textContent = "Confirmar"/);
-  assert.match(mainJs, /booking\.dayLabel\} · \$\{booking\.time\}–\$\{endTime\}/);
-  const reviewFunction = mainJs.slice(
-    mainJs.indexOf("function renderBookingReview"),
-    mainJs.indexOf("function validateContactField")
-  );
-  assert.match(reviewFunction, /const removalPrice = Number\(booking\.proc\.removalAddonPrice\)/);
-  assert.match(reviewFunction, /booking-review-calendar/);
-  assert.match(reviewFunction, /booking-review-total-row/);
-  assert.match(reviewFunction, /booking-review-addon-copy/);
-  assert.match(reviewFunction, /booking-review-total/);
-  assert.match(reviewFunction, /if \(removalPrice > 0\) \{[\s\S]*?summary\.appendChild\(totalRow\)/);
-  assert.match(reviewFunction, /const totalPrice = booking\.proc\.price/);
   assert.doesNotMatch(bookingCss, /booking-review-item/);
   assert.match(bookingCss, /booking-review-calendar/);
   assert.match(bookingCss, /booking-review-total-row[\s\S]*?justify-content:\s*space-between/);
   assert.match(bookingCss, /booking-review-total[\s\S]*?color:\s*#E2B86B/);
-  assert.doesNotMatch(reviewFunction, /Sensibilidade\/alergia|booking\.intake\.notes|CONFIG\.STUDIO_ADDRESS/);
 });
 
 
 test("issue #150 follow-up: progresso contextual, CTA de dados e título acessível", async () => {
-  const [bookingCss, mainJs, homolog, index] = await Promise.all([
+  const [bookingCss, homolog, index] = await Promise.all([
     readFile(new URL("../css/booking-v1.css", import.meta.url), "utf8"),
-    readFile(new URL("../js/main.js", import.meta.url), "utf8"),
     readFile(new URL("../homologacao.html", import.meta.url), "utf8"),
     readFile(new URL("../index.html", import.meta.url), "utf8"),
   ]);
 
   assert.match(bookingCss, /#bookingModal #bookingModalActions:not\(\.is-review\) #confirmBookingBtn\s*\{[^}]*width:\s*100%/s);
-  assert.match(mainJs, /const label = activeStep === "review"[\s\S]*?item\.textContent = idx === activeIdx/);
   assert.match(bookingCss, /\.sr-only\s*\{[\s\S]*?clip:\s*rect\(0,\s*0,\s*0,\s*0\)/);
   assert.match(bookingCss, /#bookingModal \.booking-review-heading\s*\{\s*display:\s*contents/);
-  assert.doesNotMatch(mainJs, /bookingReviewTotalValue/);
 
   for (const html of [homolog, index]) {
     assert.match(html, /id="bookingReviewTitle" class="sr-only"/);
   }
-});
-
-
-test("issue 175: backdrop dos detalhes acompanha o viewport dinâmico no mobile", async () => {
-  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
-  assert.match(styles, /@media \(max-width: 780px\)[\s\S]*?#procedureDetailsModal \{\s*height: 100vh;\s*height: 100dvh;\s*padding: 0;/);
-});
-
-
-test("issue 219: modal de procedimento cobre o viewport dinâmico e bloqueia o scroll de fundo", async () => {
-  const styles = await readFile(new URL("../styles.css", import.meta.url), "utf8");
-  const mainJs = await readFile(new URL("../js/main.js", import.meta.url), "utf8");
-
-  assert.match(styles, /\.modal-backdrop\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;/s);
-  assert.match(styles, /\.details-v1-backdrop\s*\{[^}]*height:\s*100vh;[^}]*height:\s*100dvh;[^}]*overflow:\s*hidden;/s);
-  assert.match(styles, /\.details-v1-shell\s*\{[^}]*height:\s*100vh;[^}]*height:\s*100dvh;/s);
-  const shellOverride = styles.match(/#procedureDetailsModal \.details-v1-shell\s*\{([^}]*)\}/)?.[1] || "";
-  assert.match(shellOverride, /height:\s*100vh;[\s\S]*?height:\s*100dvh;/);
-  assert.match(shellOverride, /min-height:\s*0;/);
-  assert.doesNotMatch(shellOverride, /min-height:\s*100dvh/);
-  assert.match(styles, /html\.modal-open,\s*body\.modal-open\s*\{[^}]*overflow:\s*hidden;[^}]*overscroll-behavior:\s*none;/s);
-  assert.match(styles, /\.details-v1-sheet\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow:\s*hidden;/s);
-  assert.match(styles, /\.details-v1-handle\s*\{[^}]*flex-shrink:\s*0;/s);
-  assert.match(styles, /\.details-v1-body\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;[^}]*padding:\s*12px 22px max\(24px, env\(safe-area-inset-bottom\)\);/s);
-  assert.match(mainJs, /document\.documentElement\.classList\.add\("modal-open"\)/);
-  assert.match(mainJs, /document\.body\.classList\.add\("modal-open"\)/);
-  assert.match(mainJs, /document\.querySelector\("\.modal-backdrop:not\(\.hidden\)"\)/);
-  assert.match(mainJs, /document\.documentElement\.classList\.remove\("modal-open"\)/);
-  assert.match(mainJs, /document\.body\.classList\.remove\("modal-open"\)/);
 });

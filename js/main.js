@@ -694,6 +694,16 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
     sheet.classList.remove("is-dragging", "is-closing");
     sheet.style.removeProperty("transition");
     sheet.style.removeProperty("transform");
+    const detailsModal = sheet.matches?.(".details-v1-sheet") ? sheet.closest?.(".details-v1-backdrop") : null;
+    if (detailsModal) {
+      const hero = detailsModal.querySelector(".details-v1-hero");
+      if (hero) {
+        hero.style.removeProperty("transition");
+        hero.style.removeProperty("transform");
+      }
+      detailsModal.style.removeProperty("--details-backdrop-opacity");
+      detailsModal.style.removeProperty("transition");
+    }
   };
   bottomSheetSwipeResetters.set(sheet, reset);
   sheet.addEventListener("touchstart", (event) => {
@@ -728,6 +738,13 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
     sheet.style.animation = "none";
     sheet.classList.add("is-dragging");
     sheet.style.transform = `translate3d(0, ${deltaY}px, 0)`;
+    const detailsModal = sheet.matches?.(".details-v1-sheet") ? sheet.closest?.(".details-v1-backdrop") : null;
+    if (detailsModal) {
+      const progress = Math.min(1, deltaY / Math.max(1, sheet.getBoundingClientRect().height));
+      const hero = detailsModal.querySelector(".details-v1-hero");
+      if (hero) hero.style.transform = `translate3d(0, ${deltaY * 1.3}px, 0)`;
+      detailsModal.style.setProperty("--details-backdrop-opacity", String(1 - progress));
+    }
     if (event.cancelable) event.preventDefault();
   }, { passive: false });
   const finish = () => {
@@ -749,6 +766,16 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
       sheet.classList.add("is-closing");
       sheet.style.transition = "transform 500ms cubic-bezier(.22, 1, .36, 1)";
       sheet.style.transform = "translate3d(0, 100%, 0)";
+      const detailsModal = sheet.matches?.(".details-v1-sheet") ? sheet.closest?.(".details-v1-backdrop") : null;
+      if (detailsModal) {
+        const hero = detailsModal.querySelector(".details-v1-hero");
+        if (hero) {
+          hero.style.transition = "transform 500ms cubic-bezier(.22, 1, .36, 1)";
+          hero.style.transform = `translate3d(0, ${sheet.getBoundingClientRect().height * 1.3}px, 0)`;
+        }
+        detailsModal.style.transition = "background-color 500ms cubic-bezier(.22, 1, .36, 1)";
+        detailsModal.style.setProperty("--details-backdrop-opacity", "0");
+      }
       let completed = false;
       const complete = () => {
         if (completed) return;
@@ -768,6 +795,16 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
       sheet.classList.remove("is-dragging");
       sheet.style.transition = "transform 220ms cubic-bezier(.22, 1, .36, 1)";
       sheet.style.transform = "translate3d(0, 0, 0)";
+      const detailsModal = sheet.matches?.(".details-v1-sheet") ? sheet.closest?.(".details-v1-backdrop") : null;
+      if (detailsModal) {
+        const hero = detailsModal.querySelector(".details-v1-hero");
+        if (hero) {
+          hero.style.transition = "transform 220ms cubic-bezier(.22, 1, .36, 1)";
+          hero.style.transform = "translate3d(0, 0, 0)";
+        }
+        detailsModal.style.transition = "background-color 220ms cubic-bezier(.22, 1, .36, 1)";
+        detailsModal.style.setProperty("--details-backdrop-opacity", "1");
+      }
       settleTimer = window.setTimeout(reset, 240);
     }
   };
@@ -1932,7 +1969,11 @@ document.addEventListener("DOMContentLoaded", () => {
     bookingCareStage = true;
     bookingContactStage = true;
     setBookingReviewStage(false);
-    document.getElementById("clientName")?.focus();
+    // Issue #223: sem autofoco em campo no Passo 3 — o teclado virtual
+    // cobria o formulário e o erro aparecia antes da digitação. O foco
+    // vai para o título do passo (tabindex="-1"): leitor de tela anuncia
+    // "Seus dados", teclado continua recolhido e o Tab segue do topo.
+    document.getElementById("bookingContactStepTitle")?.focus();
   });
   document.getElementById("bookingDateBackBtn")?.addEventListener("click", () => {
     bookingContactStage = false;
@@ -2059,7 +2100,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("reviewBackBtn")?.addEventListener("click", () => {
     bookingContactStage = true;
     setBookingReviewStage(false);
-    document.getElementById("clientName")?.focus();
+    // Issue #223: voltar da revisão também foca o título, não o Nome.
+    document.getElementById("bookingContactStepTitle")?.focus();
   });
 
   document.addEventListener("keydown", (event) => {
