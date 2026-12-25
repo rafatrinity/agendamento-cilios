@@ -80,8 +80,31 @@ test("procedure details stay flush with the dynamic viewport and lock background
   expect(Math.abs(initial.bottom - initial.viewport)).toBeLessThanOrEqual(1);
   expect(Math.abs(initial.height - initial.viewport)).toBeLessThanOrEqual(1);
 
+  // Issue #231: shell encostada na base e CTA como rodapé do sheet, fora
+  // da área rolável — inteiro e clicável sem rolar, sem faixa vazando
+  // abaixo do sheet. Poll para a animação de entrada assentar.
+  await expect.poll(() => modal.evaluate(element => {
+    const shell = element.querySelector(".details-v1-shell").getBoundingClientRect();
+    const footer = element.querySelector(".details-v1-footer").getBoundingClientRect();
+    const cta = element.querySelector("#detailsBookBtn").getBoundingClientRect();
+    const body = element.querySelector(".details-v1-body").getBoundingClientRect();
+    const hitCta = document.elementFromPoint(cta.left + cta.width / 2, cta.top + cta.height / 2)?.id;
+    return Math.abs(shell.bottom - window.innerHeight) <= 1
+      && Math.abs(footer.bottom - window.innerHeight) <= 1
+      && Math.abs(body.bottom - footer.top) <= 1
+      && cta.top >= footer.top
+      && cta.bottom <= footer.bottom
+      && hitCta === "detailsBookBtn";
+  }), { message: "shell e rodapé com CTA devem encostar na base do viewport" }).toBe(true);
+
   await page.setViewportSize({ width: 390, height: 600 });
   await expect.poll(() => modal.evaluate(element => Math.round(element.getBoundingClientRect().height))).toBe(600);
+  // Após o resize (análogo à barra do navegador recolhendo), o rodapé
+  // continua encostado na base, sem faixa vazando abaixo do sheet.
+  await expect.poll(() => modal.evaluate(element => {
+    const footer = element.querySelector(".details-v1-footer").getBoundingClientRect();
+    return Math.abs(footer.bottom - window.innerHeight) <= 1;
+  }), { message: "rodapé dos detalhes deve seguir na base após resize" }).toBe(true);
 
   const coverage = await modal.evaluate(element => {
     const points = [
@@ -291,7 +314,7 @@ test("booking progresses through care, contact and review, validates contact and
   await expect(page.locator("#bookingDateStep")).toBeVisible();
 });
 
-test("care step final content and navigation are fully visible at scroll end (#225)", async ({ page }) => {
+test("care step navigation is a footer outside the scroll area and final content stays visible (#225/#231)", async ({ page }) => {
   await isolateExternalServices(page);
   // Viewport mobile baixo: o Passo 2 precisa rolar de verdade para a
   // medição valer (scrollHeight > clientHeight é assertado abaixo).
@@ -306,17 +329,31 @@ test("care step final content and navigation are fully visible at scroll end (#2
   await page.locator("#scheduleContinueBtn").click();
   await expect(page.locator("#bookingCareStep")).toBeVisible();
 
-  // Rola a área rolável até o fim e mede a geometria real: o aviso final
-  // (#intakeNotesHelp) e a barra Voltar/Continuar (.booking-step-nav, em
-  // fluxo normal) precisam caber inteiros dentro do .modal-body, sem
-  // nenhum rodapé por cima e sem espaço em branco artificial depois.
+  // Issue #231: a navegação do Passo 2 é rodapé do sanduíche, fora da
+  // área rolável — inteira e clicável na base do card sem precisar rolar,
+  // mesmo quando o viewport dinâmico do Chrome Android muda de altura.
+  // (No Playwright lvh == dvh; quem valida a barra recolhendo é o
+  // aparelho real. Aqui vale o contrato geométrico do sanduíche.)
+  await expect(page.locator("#bookingCareNav")).toBeVisible();
+  const navBeforeScroll = await page.evaluate(() => {
+    const nav = document.querySelector("#bookingCareNav").getBoundingClientRect();
+    const card = document.querySelector("#bookingModal .modal-card").getBoundingClientRect();
+    const body = document.querySelector("#bookingModal .modal-body").getBoundingClientRect();
+    return { navTop: nav.top, navBottom: nav.bottom, cardBottom: card.bottom, bodyBottom: body.bottom, viewport: window.innerHeight };
+  });
+  expect(Math.abs(navBeforeScroll.navBottom - navBeforeScroll.cardBottom)).toBeLessThanOrEqual(1);
+  expect(Math.abs(navBeforeScroll.cardBottom - navBeforeScroll.viewport)).toBeLessThanOrEqual(1);
+  expect(Math.abs(navBeforeScroll.bodyBottom - navBeforeScroll.navTop)).toBeLessThanOrEqual(1);
+
+  // Rola a área rolável até o fim: o aviso final precisa ficar inteiro
+  // acima do rodapé, com o respiro normal do .modal-body (28px).
   const measureAtScrollEnd = () => page.evaluate(() => {
     const body = document.querySelector("#bookingModal .modal-body");
     body.scrollTop = body.scrollHeight;
     const rect = selector => document.querySelector(selector).getBoundingClientRect();
     const bodyRect = body.getBoundingClientRect();
     const helpRect = rect("#intakeNotesHelp");
-    const navRect = rect("#bookingCareStep .booking-step-nav");
+    const navRect = rect("#bookingCareNav");
     const hitAt = (x, y) => document.elementFromPoint(x, y)?.id || null;
     return {
       scrollTop: body.scrollTop,
@@ -327,7 +364,6 @@ test("care step final content and navigation are fully visible at scroll end (#2
       helpBottom: helpRect.bottom,
       navTop: navRect.top,
       navBottom: navRect.bottom,
-      navPosition: getComputedStyle(document.querySelector("#bookingCareStep .booking-step-nav")).position,
       actionsDisplay: getComputedStyle(document.querySelector("#bookingModalActions")).display,
       stickyBarDisplay: getComputedStyle(document.querySelector("#scheduleStickyBar")).display,
       hitHelp: hitAt(helpRect.left + helpRect.width / 2, helpRect.top + helpRect.height / 2),
@@ -335,29 +371,22 @@ test("care step final content and navigation are fully visible at scroll end (#2
     };
   });
 
-  // Poll até a animação de abertura assentar e a rolagem chegar ao fim.
   await expect.poll(async () => {
     const m = await measureAtScrollEnd();
-    return Math.abs(m.scrollTop - m.maxScrollTop) <= 1 && m.navBottom <= m.bodyBottom;
+    return Math.abs(m.scrollTop - m.maxScrollTop) <= 1;
   }, { message: "a rolagem do Passo 2 deve alcançar o fim do conteúdo" }).toBe(true);
 
   const metrics = await measureAtScrollEnd();
   expect(metrics.maxScrollTop, "o Passo 2 deve exceder a altura visível neste viewport").toBeGreaterThan(0);
-  // Não há rodapé fixo nesta etapa: a barra é estática e os rodapés das
-  // outras etapas estão ocultos, logo nada pode sobrepor o conteúdo.
-  expect(metrics.navPosition).toBe("static");
   expect(metrics.actionsDisplay).toBe("none");
   expect(metrics.stickyBarDisplay).toBe("none");
-  // Aviso final inteiro visível, acima da barra de navegação.
+  // Aviso final inteiro visível, acima do rodapé.
   expect(metrics.helpTop).toBeGreaterThanOrEqual(metrics.bodyTop);
+  expect(metrics.helpBottom).toBeLessThanOrEqual(metrics.bodyBottom);
   expect(metrics.helpBottom).toBeLessThanOrEqual(metrics.navTop);
   expect(metrics.hitHelp).toBe("intakeNotesHelp");
-  // Barra inteira visível e clicável, com respiro final real (28px no
-  // Chromium, onde o safe-area-inset é 0) — nem cortada, nem com o
-  // espaço em branco artificial de 112px da primeira versão do PR.
-  expect(metrics.navTop).toBeGreaterThanOrEqual(metrics.bodyTop);
   expect(metrics.hitContinue).toBe("careContinueBtn");
-  const finalGap = metrics.bodyBottom - metrics.navBottom;
+  const finalGap = metrics.bodyBottom - metrics.helpBottom;
   expect(finalGap).toBeGreaterThanOrEqual(20);
   expect(finalGap).toBeLessThanOrEqual(40);
 });
