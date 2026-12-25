@@ -153,7 +153,7 @@ test("respeita reduced motion com fade curto e sem animação espacial", () => {
 
 
 test('revisão Gemini: sheets, foco e drag não regredem', () => {
-  assert.match(css, /#pixSheetModal,\s*#cardSheetModal,\s*#googlePaySheetModal \{[^}]*padding: 0 0 max\(0px, 100lvh - 100dvh\);/s);
+  assert.match(css, /#pixSheetModal,\s*#cardSheetModal,\s*#googlePaySheetModal \{[^}]*padding: 0;/s); // #231: sem compensação lvh-dvh
   assert.match(css, /\.modal-backdrop\[role="dialog"\] :focus-visible \{ outline: 3px solid var\(--v1-terracotta-dark\);/);
   assert.match(css, /\.field input:focus-visible,[\s\S]*?outline: 3px solid var\(--v1-terracotta-dark\);/);
   assert.match(css, /animation-fill-mode: backwards;/);
@@ -220,9 +220,9 @@ test("issue #150: revisão/pagamento ocupa o modal sem cards aninhados ou rodap�
     assert.ok(bookingFormStart >= 0 && bookingFormEnd < html.indexOf('id="bookingModalActions"'));
   }
 
-  // Issue #231: backdrop em 100lvh com compensação lvh-dvh (não 100dvh solto).
-  assert.match(bookingCss, /height:\s*100lvh/);
-  assert.match(bookingCss, /padding:\s*0 0 max\(0px, calc\(100lvh - 100dvh\)\)/);
+  // Issue #231: backdrop fixo em height: 100%, sem compensação lvh-dvh.
+  assert.match(bookingCss, /#bookingModal \{[\s\S]*?height:\s*100%;[\s\S]*?padding:\s*0;/);
+  assert.doesNotMatch(bookingCss, /100lvh/);
   assert.match(bookingCss, /background:\s*#FAF7F4/);
   assert.match(bookingCss, /#bookingModal #bookingForm\.step-box,[\s\S]*?padding:\s*0;[\s\S]*?border:\s*0;/);
   assert.match(bookingCss, /#bookingModal #bookingModalActions\.is-review[\s\S]*?display:\s*flex/);

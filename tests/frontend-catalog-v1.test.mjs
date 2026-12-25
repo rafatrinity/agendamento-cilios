@@ -192,8 +192,8 @@ test("issue #175: badge curta, cards inteiros ativáveis e gesto de fechamento d
   assert.match(mainJs, /function closeActiveModal\([\s\S]*?resetBottomSheetSwipe\(modal\)/);
 
   assert.ok(mainJs.includes('sheet.style.transform = `translate3d(0, ${deltaY}px, 0)`'));
-  // Issue #231: backdrop em 100lvh com compensação lvh-dvh.
-  assert.match(catalogCss, /#waitlistSheetModal \{[\s\S]*?position: fixed;[\s\S]*?height: 100lvh;[\s\S]*?padding: 0 0 max\(0px, calc\(100lvh - 100dvh\)\);/);
+  // Issue #231: backdrop fixo em height: 100%, sem compensação lvh-dvh.
+  assert.match(catalogCss, /#waitlistSheetModal \{[\s\S]*?position: fixed;[\s\S]*?height: 100%;[\s\S]*?padding: 0;/);
   assert.match(catalogCss, /@media \(max-width: 360px\)[\s\S]*?\.catalog-v1-badges \{ flex-wrap: wrap; \}[\s\S]*?\.catalog-v1-badge--unavailable \{ max-width: 100%;/);
   assert.match(mainJs, /resetBottomSheetSwipe\(previousModal\)/);
 });
