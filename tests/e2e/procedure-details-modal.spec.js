@@ -26,11 +26,20 @@ async function openDetails(page, procId = "volume-brasileiro", { settle = false 
   const modal = page.locator("#procedureDetailsModal");
   await expect(modal).toBeVisible();
   if (settle) {
-    // A entrada do sheet dura 620 ms; gestos só são medidos depois dela
-    // para não confundir a animação de abertura com o arraste.
-    await page.waitForTimeout(700);
+    // Gestos só são medidos depois das animações de entrada, para não
+    // confundir a abertura com o arraste. Condição determinística, sem
+    // espera fixa dependente de carga do runner.
+    await waitForAnimationsFinished(modal);
   }
   return modal;
+}
+
+async function waitForAnimationsFinished(locator) {
+  await locator.evaluate(async element => {
+    await Promise.all(
+      element.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))
+    );
+  });
 }
 
 async function computed(locator, properties) {
@@ -38,6 +47,11 @@ async function computed(locator, properties) {
     const style = getComputedStyle(element);
     return Object.fromEntries(props.map(prop => [prop, style[prop]]));
   }, properties);
+}
+
+async function backdropAlpha(modal) {
+  const backgroundColor = await modal.evaluate(element => getComputedStyle(element).backgroundColor);
+  return Number(backgroundColor.match(/[\d.]+\)$/)?.[0].slice(0, -1));
 }
 
 async function translateY(locator) {
@@ -188,20 +202,26 @@ test.describe("mobile", () => {
     await expect.poll(() => sheet.evaluate(element => getComputedStyle(element).animationName))
       .toBe("detailsSheetExitToFloor");
     expect((await computed(sheet, ["animationDuration"])).animationDuration).toBe("0.62s");
+    await expect.poll(() => modal.evaluate(element => getComputedStyle(element).animationName))
+      .toBe("detailsBackdropFadeOut");
 
     // Reabrir durante o fechamento cancela o fechamento pendente: passado
     // o tempo da animação de saída, o modal continua aberto e interativo.
     await card.evaluate(element => element.click());
     await expect(modal).toBeVisible();
-    await page.waitForTimeout(900);
+    // A entrada reiniciada dura mais que o restante da saída cancelada:
+    // se o cancelamento falhasse, o modal já teria escondido ao fim dela.
+    await waitForAnimationsFinished(modal);
     await expect(modal).toBeVisible();
     expect(await sheet.evaluate(element => element.classList.contains("is-closing"))).toBe(false);
     expect((await computed(page.locator("body"), ["overflow"])).overflow).toBe("hidden");
+    expect(await page.evaluate(() => document.documentElement.classList.contains("modal-open"))).toBe(true);
 
     await page.keyboard.press("Escape");
     await expect(modal).toBeHidden();
     await expect(card).toBeFocused();
     expect((await computed(page.locator("body"), ["overflow"])).overflow).not.toBe("hidden");
+    expect(await page.evaluate(() => document.documentElement.classList.contains("modal-open"))).toBe(false);
   });
 
   test("swipe curto: parallax inverso, backdrop clareia e o sheet volta ao lugar", async ({ page }) => {
@@ -218,21 +238,14 @@ test.describe("mobile", () => {
     const heroY = await translateY(hero);
     expect(sheetY).toBeGreaterThan(40);
     expect(heroY, "hero acompanha mais rápido que o sheet (parallax inverso)").toBeGreaterThan(sheetY);
-    const backdrop = await modal.evaluate(element => ({
-      opacityVar: element.style.getPropertyValue("--details-backdrop-opacity"),
-      backgroundColor: getComputedStyle(element).backgroundColor
-    }));
-    expect(Number(backdrop.opacityVar)).toBeLessThan(1);
-    expect(Number(backdrop.opacityVar)).toBeGreaterThan(0);
-    const alpha = Number(backdrop.backgroundColor.match(/[\d.]+\)$/)?.[0].slice(0, -1));
+    const alpha = await backdropAlpha(modal);
     expect(alpha).toBeLessThan(0.55);
+    expect(alpha).toBeGreaterThan(0);
 
     await drag.end();
     // Abaixo do limiar, o gesto é desfeito por completo.
     await expect.poll(() => translateY(sheet)).toBeLessThanOrEqual(1);
-    await expect.poll(() => modal.evaluate(
-      element => element.style.getPropertyValue("--details-backdrop-opacity")
-    )).toBe("");
+    await expect.poll(() => backdropAlpha(modal)).toBeCloseTo(0.55, 2);
     await expect(modal).toBeVisible();
     await expect(page.locator("#closeDetailsModalBtn")).toBeEnabled();
   });
@@ -260,8 +273,7 @@ test.describe("mobile", () => {
     }));
     expect(residue).toEqual({ dragging: false, closing: false, transform: "" });
 
-    await openDetails(page);
-    await page.waitForTimeout(700);
+    await openDetails(page, "volume-brasileiro", { settle: true });
     await expect(modal).toBeVisible();
     await page.locator("#closeDetailsModalBtn").click();
     await expect(modal).toBeHidden();
@@ -294,7 +306,9 @@ test.describe("mobile", () => {
     await expect.poll(() => translateY(sheet)).toBeLessThanOrEqual(1);
     await expect(modal).toBeVisible();
 
-    // Começar sobre um controle interativo não inicia o gesto.
+    // Começar sobre um controle interativo não inicia o gesto. Evento
+    // sintético aqui: um toque real terminando sobre o CTA geraria o
+    // clique e abriria o agendamento, mascarando o guarda testado.
     await page.locator("#detailsBookBtn").evaluate(element => {
       const rect = element.getBoundingClientRect();
       const x = rect.x + rect.width / 2;
@@ -349,7 +363,7 @@ test.describe("mobile", () => {
 
     const modal = page.locator("#waitlistSheetModal");
     await expect(modal).toBeVisible();
-    await page.waitForTimeout(450);
+    await waitForAnimationsFinished(modal);
     const modalBox = await modal.boundingBox();
     expect(Math.round(modalBox.height)).toBe(844);
 

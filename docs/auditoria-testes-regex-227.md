@@ -66,4 +66,8 @@ a regex antiga só conferia que o texto da regra existia.
 Correção: a regra do backdrop de detalhes em `styles.css` passou a
 `#procedureDetailsModal.details-v1-backdrop`, restaurando o
 comportamento já mergeado na #221 (backdrop clareia durante o swipe).
-Nenhuma outra regra visual foi alterada.
+A regra de saída e os seletores de `prefers-reduced-motion` foram
+alinhados para a mesma especificidade
+(`#procedureDetailsModal.details-v1-backdrop.is-closing`), para o
+fade-out do backdrop continuar vencendo a animação de entrada — ponto
+levantado na revisão do PR. Nenhuma outra regra visual foi alterada.

@@ -2602,7 +2602,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   to { transform: translate3d(0, 0, 0); }
 }
 
-.details-v1-backdrop.is-closing {
+#procedureDetailsModal.details-v1-backdrop.is-closing {
   animation: detailsBackdropFadeOut 620ms ease both;
 }
 
@@ -2621,10 +2621,10 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .details-v1-backdrop,
+  #procedureDetailsModal.details-v1-backdrop,
   .details-v1-hero-img,
   .details-v1-sheet,
-  .details-v1-backdrop.is-closing,
+  #procedureDetailsModal.details-v1-backdrop.is-closing,
   #procedureDetailsModal .details-v1-sheet.is-closing {
     animation: none;
   }
