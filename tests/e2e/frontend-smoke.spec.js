@@ -316,7 +316,7 @@ test("care step final content and navigation are fully visible at scroll end (#2
     const rect = selector => document.querySelector(selector).getBoundingClientRect();
     const bodyRect = body.getBoundingClientRect();
     const helpRect = rect("#intakeNotesHelp");
-    const navRect = rect(".booking-step-nav");
+    const navRect = rect("#bookingCareStep .booking-step-nav");
     const hitAt = (x, y) => document.elementFromPoint(x, y)?.id || null;
     return {
       scrollTop: body.scrollTop,
@@ -327,7 +327,7 @@ test("care step final content and navigation are fully visible at scroll end (#2
       helpBottom: helpRect.bottom,
       navTop: navRect.top,
       navBottom: navRect.bottom,
-      navPosition: getComputedStyle(document.querySelector(".booking-step-nav")).position,
+      navPosition: getComputedStyle(document.querySelector("#bookingCareStep .booking-step-nav")).position,
       actionsDisplay: getComputedStyle(document.querySelector("#bookingModalActions")).display,
       stickyBarDisplay: getComputedStyle(document.querySelector("#scheduleStickyBar")).display,
       hitHelp: hitAt(helpRect.left + helpRect.width / 2, helpRect.top + helpRect.height / 2),
