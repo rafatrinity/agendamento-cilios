@@ -291,6 +291,77 @@ test("booking progresses through care, contact and review, validates contact and
   await expect(page.locator("#bookingDateStep")).toBeVisible();
 });
 
+test("care step final content and navigation are fully visible at scroll end (#225)", async ({ page }) => {
+  await isolateExternalServices(page);
+  // Viewport mobile baixo: o Passo 2 precisa rolar de verdade para a
+  // medição valer (scrollHeight > clientHeight é assertado abaixo).
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto("/");
+  await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
+  await page.locator("#detailsBookBtn").click();
+
+  const availableSlot = page.locator("#slotGrid .slot-btn:not(:disabled)").first();
+  await expect(availableSlot).toBeVisible();
+  await availableSlot.click();
+  await page.locator("#scheduleContinueBtn").click();
+  await expect(page.locator("#bookingCareStep")).toBeVisible();
+
+  // Rola a área rolável até o fim e mede a geometria real: o aviso final
+  // (#intakeNotesHelp) e a barra Voltar/Continuar (.booking-step-nav, em
+  // fluxo normal) precisam caber inteiros dentro do .modal-body, sem
+  // nenhum rodapé por cima e sem espaço em branco artificial depois.
+  const measureAtScrollEnd = () => page.evaluate(() => {
+    const body = document.querySelector("#bookingModal .modal-body");
+    body.scrollTop = body.scrollHeight;
+    const rect = selector => document.querySelector(selector).getBoundingClientRect();
+    const bodyRect = body.getBoundingClientRect();
+    const helpRect = rect("#intakeNotesHelp");
+    const navRect = rect("#bookingCareStep .booking-step-nav");
+    const hitAt = (x, y) => document.elementFromPoint(x, y)?.id || null;
+    return {
+      scrollTop: body.scrollTop,
+      maxScrollTop: body.scrollHeight - body.clientHeight,
+      bodyTop: bodyRect.top,
+      bodyBottom: bodyRect.bottom,
+      helpTop: helpRect.top,
+      helpBottom: helpRect.bottom,
+      navTop: navRect.top,
+      navBottom: navRect.bottom,
+      navPosition: getComputedStyle(document.querySelector("#bookingCareStep .booking-step-nav")).position,
+      actionsDisplay: getComputedStyle(document.querySelector("#bookingModalActions")).display,
+      stickyBarDisplay: getComputedStyle(document.querySelector("#scheduleStickyBar")).display,
+      hitHelp: hitAt(helpRect.left + helpRect.width / 2, helpRect.top + helpRect.height / 2),
+      hitContinue: hitAt(rect("#careContinueBtn").left + 20, navRect.top + navRect.height / 2)
+    };
+  });
+
+  // Poll até a animação de abertura assentar e a rolagem chegar ao fim.
+  await expect.poll(async () => {
+    const m = await measureAtScrollEnd();
+    return Math.abs(m.scrollTop - m.maxScrollTop) <= 1 && m.navBottom <= m.bodyBottom;
+  }, { message: "a rolagem do Passo 2 deve alcançar o fim do conteúdo" }).toBe(true);
+
+  const metrics = await measureAtScrollEnd();
+  expect(metrics.maxScrollTop, "o Passo 2 deve exceder a altura visível neste viewport").toBeGreaterThan(0);
+  // Não há rodapé fixo nesta etapa: a barra é estática e os rodapés das
+  // outras etapas estão ocultos, logo nada pode sobrepor o conteúdo.
+  expect(metrics.navPosition).toBe("static");
+  expect(metrics.actionsDisplay).toBe("none");
+  expect(metrics.stickyBarDisplay).toBe("none");
+  // Aviso final inteiro visível, acima da barra de navegação.
+  expect(metrics.helpTop).toBeGreaterThanOrEqual(metrics.bodyTop);
+  expect(metrics.helpBottom).toBeLessThanOrEqual(metrics.navTop);
+  expect(metrics.hitHelp).toBe("intakeNotesHelp");
+  // Barra inteira visível e clicável, com respiro final real (28px no
+  // Chromium, onde o safe-area-inset é 0) — nem cortada, nem com o
+  // espaço em branco artificial de 112px da primeira versão do PR.
+  expect(metrics.navTop).toBeGreaterThanOrEqual(metrics.bodyTop);
+  expect(metrics.hitContinue).toBe("careContinueBtn");
+  const finalGap = metrics.bodyBottom - metrics.navBottom;
+  expect(finalGap).toBeGreaterThanOrEqual(20);
+  expect(finalGap).toBeLessThanOrEqual(40);
+});
+
 test("waitlist contact validation blocks invalid data and keeps external WhatsApp unopened", async ({ page }) => {
   await isolateExternalServices(page);
   await page.goto("/");
