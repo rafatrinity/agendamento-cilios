@@ -249,7 +249,9 @@ test("booking progresses through care, contact and review, validates contact and
   await page.locator("#careContinueBtn").click();
   await expect(page.locator("#bookingContactFields")).toBeVisible();
   // Issue #223: Passo 3 abre sem autofoco no Nome (teclado recolhido no
-  // mobile) e sem erro de validação antes de blur/digitação/envio.
+  // mobile) e sem erro de validação antes de blur/digitação/envio. O
+  // foco vai para o título do passo, para leitor de tela anunciar a etapa.
+  await expect(page.locator("#bookingContactStepTitle")).toBeFocused();
   await expect(page.locator("#clientName")).not.toBeFocused();
   await expect(page.locator("#clientNameError")).toBeHidden();
   await expect(page.locator("#clientPhoneError")).toBeHidden();
@@ -281,6 +283,7 @@ test("booking progresses through care, contact and review, validates contact and
 
   await page.locator("#reviewBackBtn").click();
   await expect(page.locator("#bookingContactFields")).toBeVisible();
+  await expect(page.locator("#bookingContactStepTitle")).toBeFocused();
   await expect(page.locator("#clientName")).not.toBeFocused();
   await page.locator("#bookingDateBackBtn").click();
   await expect(page.locator("#bookingCareStep")).toBeVisible();
