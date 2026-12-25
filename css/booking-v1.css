@@ -4,7 +4,7 @@
 #bookingModal {
   align-items: flex-end;
   justify-content: center;
-  padding: max(12px, env(safe-area-inset-top)) 0 max(0px, 100lvh - 100dvh);
+  padding: max(12px, env(safe-area-inset-top)) 0 0;
 }
 
 #bookingModal .modal-card {
@@ -643,18 +643,16 @@
 
 
 /* Issue #150 — revisão/pagamento em tela cheia, sem cards aninhados.
-   Issue #231 — o backdrop cobre a maior altura (100lvh) e a compensação
-   lvh-dvh faz a caixa de conteúdo terminar no viewport visível: com a
-   barra do Chrome Android visível, o card termina acima dela; quando ela
-   recolhe, dvh cresce até lvh e o card acompanha. Se o dvh atrasar, sobra
-   só a faixa do próprio backdrop (opaco), sem cortar botões nem vazar a
-   página. O card usa height: 100% dessa caixa, nunca 100dvh solto. */
+   Issue #231 — backdrop fixo em height: 100%, sem compensação lvh-dvh:
+   medido no aparelho que, com a raiz travada pelo modal, o 100dvh fica
+   no valor com barra (704px) enquanto o viewport real vai a 760px, e a
+   compensação terminava o card uma barra acima da base. O height: 100%
+   acompanha o viewport de layout nos dois estados da barra. */
 #bookingModal {
   align-items: stretch;
   justify-content: center;
-  height: 100vh;
-  height: 100lvh;
-  padding: 0 0 max(0px, calc(100lvh - 100dvh));
+  height: 100%;
+  padding: 0;
   background: #FAF7F4;
 }
 

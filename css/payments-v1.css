@@ -1,7 +1,7 @@
 /* Issue #119 — Pagamentos V1 (Olhar Editorial):
  * Sheets Pix, Cartão (Brick MP), Google Pay, processando, aguardando,
  * expirado, recusado e sucessos (pago / pagar no estúdio).
- * Mantém tokens de styles.css, compensação de viewport dinâmica e reduced motion.
+ * Mantém tokens de styles.css, backdrop fixo em height: 100% (#231) e reduced motion.
  */
 
 #pixSheetModal,
@@ -9,7 +9,7 @@
 #googlePaySheetModal {
   align-items: flex-end;
   justify-content: center;
-  padding: 0 0 max(0px, 100lvh - 100dvh);
+  padding: 0;
   background: rgba(35, 31, 30, .58);
   backdrop-filter: blur(5px);
   -webkit-backdrop-filter: blur(5px);
@@ -754,7 +754,7 @@
 .v1-paid-success-screen {
   position: relative;
   width: min(100%, 520px);
-  min-height: 100dvh;
+  min-height: 100%;
   margin: 0 auto;
   padding: max(22px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
   display: flex;

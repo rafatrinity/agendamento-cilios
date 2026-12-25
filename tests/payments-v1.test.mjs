@@ -180,8 +180,8 @@ test("Todos os desfechos existem com saídas claras, sem Meus agendamentos e sem
   assert.doesNotMatch(successBlock[0], /24h|24 horas|sem custo até/i);
 });
 
-test("css/payments-v1.css implementa padding dinâmico, backwards, foco 3px, alvo 44px e reduced motion", () => {
-  assert.match(css, /padding:\s*0 0 max\(0px, 100lvh - 100dvh\);/);
+test("css/payments-v1.css implementa backdrop sem compensação (#231), backwards, foco 3px, alvo 44px e reduced motion", () => {
+  assert.doesNotMatch(css, /100lvh - 100dvh/);
   assert.match(css, /animation-fill-mode:\s*backwards;/);
   assert.match(css, /:focus-visible\s*\{[^}]*outline:\s*3px solid/s);
   assert.match(css, /min-height:\s*44px;/);

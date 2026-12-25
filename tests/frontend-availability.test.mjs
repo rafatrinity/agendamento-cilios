@@ -539,8 +539,11 @@ test("revisão oculta etapa de dados e mantém total e CTA em uma linha", async 
 
 test("modais mobile cobrem o viewport sem esconder ações atrás da barra do navegador", async () => {
   const styleSource = await readFile(new URL("../styles.css", import.meta.url), "utf8");
-  assert.match(styleSource, /@media \(max-width: 780px\)[\s\S]*\.modal-backdrop\s*\{[^}]*height:\s*100lvh/);
-  assert.match(styleSource, /#bookingModal\s*\{[^}]*padding:\s*0 0 max\(0px, 100lvh - 100dvh\)/s);
+  // Issue #231: backdrop fixo em height: 100%, sem compensação lvh-dvh
+  // (com a raiz travada, o dvh fica no valor com barra e a compensação
+  // deixava uma faixa da altura da barra abaixo do sheet).
+  assert.match(styleSource, /@media \(max-width: 780px\)[\s\S]*\.modal-backdrop\s*\{[^}]*height:\s*100%/);
+  assert.doesNotMatch(styleSource, /100lvh - 100dvh/);
   assert.match(styleSource, /#bookingModal \.modal-card\s*\{[^}]*height:\s*auto/s);
   assert.match(styleSource, /#procedureDetailsModal \.details-modal-card\s*\{[^}]*max-height:\s*min\(91dvh, 920px\)/s);
 });
