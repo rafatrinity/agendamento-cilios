@@ -230,6 +230,11 @@
             </div>
           </div>
 
+        </div>
+        <!-- Issue #231: CTA fora da área rolável (sanduíche), sempre inteiro
+             e clicável na base do sheet, mesmo com a barra do Chrome Android
+             recolhendo/expandindo. -->
+        <div class="details-v1-footer">
           <button id="detailsBookBtn" class="btn btn-primary details-v1-cta" type="button">Escolher horário</button>
           <p class="details-v1-footnote">Você também pode pagar no estúdio, sem desconto.</p>
         </div>
@@ -361,11 +366,6 @@
               <textarea id="intakeNotes" maxlength="300" rows="3" placeholder="Ex.: prefiro efeito discreto ou tenho dificuldade com barulho." aria-describedby="intakeNotesHelp"></textarea>
               <p id="intakeNotesHelp" class="intake-help">Não envie histórico médico, dados excessivos ou informações que não sejam necessárias ao atendimento.</p>
             </div>
-
-            <div class="booking-step-nav">
-              <button id="careBackBtn" class="btn btn-secondary" type="button">Voltar</button>
-              <button id="careContinueBtn" class="btn btn-primary" type="button">Continuar para dados</button>
-            </div>
           </section>
 
           <!-- Etapa 3 (#118): Seus dados -->
@@ -485,6 +485,14 @@
           </section>
 
           </form>
+      </div>
+      <!-- Issue #231: navegação do Passo 2 fora da área rolável (sanduíche,
+           mesmo padrão dos Passos 3/4), exibida só nessa etapa. Dentro do
+           scroll ela podia ficar cortada na base quando o viewport dinâmico
+           do Chrome Android mudava de altura. -->
+      <div id="bookingCareNav" class="booking-step-nav hidden">
+        <button id="careBackBtn" class="btn btn-secondary" type="button">Voltar</button>
+        <button id="careContinueBtn" class="btn btn-primary" type="button">Continuar para dados</button>
       </div>
       <div id="bookingModalActions" class="modal-actions hidden">
         <div id="bookingFooterTotal" class="booking-footer-total-row hidden" aria-live="polite">

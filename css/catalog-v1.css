@@ -322,11 +322,14 @@ body:has(.modal-backdrop:not(.hidden)) .catalog-bottom-bar {
 #waitlistSheetModal {
   position: fixed;
   inset: 0;
+  /* Issue #231: mesmo padrão dos demais sheets — backdrop cobre 100lvh e
+     a compensação lvh-dvh ancora o card no viewport visível, sem vazar a
+     página quando a barra do Chrome Android recolhe. */
   height: 100vh;
-  height: 100dvh;
+  height: 100lvh;
   align-items: flex-end;
   justify-content: stretch;
-  padding: 0;
+  padding: 0 0 max(0px, calc(100lvh - 100dvh));
 }
 
 #waitlistSheetModal .waitlist-sheet-card {

@@ -220,7 +220,9 @@ test("issue #150: revisão/pagamento ocupa o modal sem cards aninhados ou rodap�
     assert.ok(bookingFormStart >= 0 && bookingFormEnd < html.indexOf('id="bookingModalActions"'));
   }
 
-  assert.match(bookingCss, /height:\s*100dvh/);
+  // Issue #231: backdrop em 100lvh com compensação lvh-dvh (não 100dvh solto).
+  assert.match(bookingCss, /height:\s*100lvh/);
+  assert.match(bookingCss, /padding:\s*0 0 max\(0px, calc\(100lvh - 100dvh\)\)/);
   assert.match(bookingCss, /background:\s*#FAF7F4/);
   assert.match(bookingCss, /#bookingModal #bookingForm\.step-box,[\s\S]*?padding:\s*0;[\s\S]*?border:\s*0;/);
   assert.match(bookingCss, /#bookingModal #bookingModalActions\.is-review[\s\S]*?display:\s*flex/);

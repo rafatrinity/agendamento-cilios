@@ -642,19 +642,26 @@
 }
 
 
-/* Issue #150 — revisão/pagamento em tela cheia, sem cards aninhados. */
+/* Issue #150 — revisão/pagamento em tela cheia, sem cards aninhados.
+   Issue #231 — o backdrop cobre a maior altura (100lvh) e a compensação
+   lvh-dvh faz a caixa de conteúdo terminar no viewport visível: com a
+   barra do Chrome Android visível, o card termina acima dela; quando ela
+   recolhe, dvh cresce até lvh e o card acompanha. Se o dvh atrasar, sobra
+   só a faixa do próprio backdrop (opaco), sem cortar botões nem vazar a
+   página. O card usa height: 100% dessa caixa, nunca 100dvh solto. */
 #bookingModal {
   align-items: stretch;
   justify-content: center;
-  padding: 0;
+  height: 100vh;
+  height: 100lvh;
+  padding: 0 0 max(0px, calc(100lvh - 100dvh));
   background: #FAF7F4;
 }
 
 #bookingModal .modal-card {
   width: 100%;
   max-width: 100%;
-  height: 100vh;
-  height: 100dvh;
+  height: 100%;
   max-height: none;
   min-height: 0;
   display: flex;
@@ -1150,11 +1157,31 @@
   }
 }
 
-/* Issue #225 — no Passo 2 a barra Voltar/Continuar fica em fluxo normal
-   dentro da área rolável (não há rodapé fixo: #bookingModalActions e a
-   barra sticky do Passo 1 ficam ocultos nessa etapa). O respiro final de
-   28px já evita corte; só cresce quando o inset inferior do aparelho
-   (home indicator) passa disso, para os botões não ficarem sobre ele. */
-#bookingModal .modal-body:has(#bookingCareStep:not(.hidden)) {
-  padding-bottom: max(28px, env(safe-area-inset-bottom));
+/* Issue #231 — navegação do Passo 2 como rodapé do sanduíche (fora da
+   área rolável, mesmo padrão visual de #bookingModalActions dos Passos
+   3/4): sempre inteira e clicável na base do card, com folga para o
+   home indicator. Substitui a regra da #225, que pressupunha a barra
+   dentro do scroll. */
+#bookingModal #bookingCareNav {
+  position: relative;
+  flex: 0 0 auto;
+  z-index: 6;
+  width: 100%;
+  margin: 0;
+  padding: 14px 20px max(16px, env(safe-area-inset-bottom));
+  border-top: 1px solid rgba(35, 31, 30, .07);
+  background: #FFFFFF;
+  box-shadow: 0 -8px 24px rgba(35, 31, 30, .07);
+}
+
+@media (min-width: 640px) {
+  #bookingModal #bookingCareNav {
+    padding-inline: 24px;
+  }
+}
+
+@media (max-width: 380px) {
+  #bookingModal #bookingCareNav {
+    padding-inline: 16px;
+  }
 }
