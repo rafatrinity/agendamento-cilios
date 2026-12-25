@@ -248,7 +248,18 @@ test("booking progresses through care, contact and review, validates contact and
 
   await page.locator("#careContinueBtn").click();
   await expect(page.locator("#bookingContactFields")).toBeVisible();
+  // Issue #223: Passo 3 abre sem autofoco no Nome (teclado recolhido no
+  // mobile) e sem erro de validação antes de blur/digitação/envio.
+  await expect(page.locator("#clientName")).not.toBeFocused();
+  await expect(page.locator("#clientNameError")).toBeHidden();
+  await expect(page.locator("#clientPhoneError")).toBeHidden();
+  await expect(page.locator("#clientName")).not.toHaveAttribute("aria-invalid", "true");
+  // O erro só aparece depois que a cliente interage e sai do campo.
+  await page.locator("#clientName").click();
+  await page.locator("#clientPhone").click();
+  await expect(page.locator("#clientNameError")).toBeVisible();
   await page.locator("#clientName").fill("Maria Silva");
+  await expect(page.locator("#clientNameError")).toBeHidden();
   await page.locator("#clientPhone").fill("123");
   await page.locator("#confirmBookingBtn").click();
   await expect(page.locator("#clientPhone")).toHaveAttribute("aria-invalid", "true");
@@ -268,6 +279,7 @@ test("booking progresses through care, contact and review, validates contact and
 
   await page.locator("#reviewBackBtn").click();
   await expect(page.locator("#bookingContactFields")).toBeVisible();
+  await expect(page.locator("#clientName")).not.toBeFocused();
   await page.locator("#bookingDateBackBtn").click();
   await expect(page.locator("#bookingCareStep")).toBeVisible();
   await page.locator("#careBackBtn").click();

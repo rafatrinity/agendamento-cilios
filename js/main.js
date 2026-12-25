@@ -1968,7 +1968,8 @@ document.addEventListener("DOMContentLoaded", () => {
     bookingCareStage = true;
     bookingContactStage = true;
     setBookingReviewStage(false);
-    document.getElementById("clientName")?.focus();
+    // Issue #223: sem autofoco no Passo 3 — o teclado virtual cobria o
+    // formulário e o erro de validação aparecia antes da digitação.
   });
   document.getElementById("bookingDateBackBtn")?.addEventListener("click", () => {
     bookingContactStage = false;
@@ -2095,7 +2096,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("reviewBackBtn")?.addEventListener("click", () => {
     bookingContactStage = true;
     setBookingReviewStage(false);
-    document.getElementById("clientName")?.focus();
+    // Issue #223: voltar da revisão também não foca o campo Nome.
   });
 
   document.addEventListener("keydown", (event) => {
