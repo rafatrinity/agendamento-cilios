@@ -1150,8 +1150,11 @@
   }
 }
 
-
-/* Issue #225 — reserva espaço para o rodapé inferior durante a etapa de cuidados. */
-#bookingModal.is-care .modal-body {
-  padding-bottom: calc(112px + env(safe-area-inset-bottom));
+/* Issue #225 — no Passo 2 a barra Voltar/Continuar fica em fluxo normal
+   dentro da área rolável (não há rodapé fixo: #bookingModalActions e a
+   barra sticky do Passo 1 ficam ocultos nessa etapa). O respiro final de
+   28px já evita corte; só cresce quando o inset inferior do aparelho
+   (home indicator) passa disso, para os botões não ficarem sobre ele. */
+#bookingModal .modal-body:has(#bookingCareStep:not(.hidden)) {
+  padding-bottom: max(28px, env(safe-area-inset-bottom));
 }
