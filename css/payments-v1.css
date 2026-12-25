@@ -20,7 +20,7 @@
 #googlePaySheetModal .pix-sheet-card {
   width: min(100%, 560px);
   max-width: 560px;
-  max-height: min(92dvh, 920px);
+  max-height: min(92%, 920px);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
