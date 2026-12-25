@@ -2323,7 +2323,10 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   initial-value: 1;
 }
 
-.details-v1-backdrop {
+/* Especificidade com ID: css/schedule-v1.css carrega depois e ancora o
+   fundo legado em #procedureDetailsModal; sem o ID aqui, a variável de
+   opacidade do swipe (#221) nunca afetava o backdrop computado. */
+#procedureDetailsModal.details-v1-backdrop {
   height: 100vh;
   height: 100dvh;
   overflow: hidden;

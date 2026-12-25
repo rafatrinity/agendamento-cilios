@@ -1,0 +1,414 @@
+import { test, expect } from "@playwright/test";
+import {
+  assertNoObservedFailures,
+  isolateExternalServices
+} from "./support/isolate-external-services.js";
+
+// Issue #227: comportamento observável do modal de procedimento.
+// Estes cenários substituem asserções textuais sobre js/main.js/CSS por
+// interação real, estilos computados e estado final no navegador. Renomear
+// funções/variáveis ou reformatar o código não deve quebrá-los.
+
+test.afterEach(async ({ page }) => {
+  assertNoObservedFailures(page, expect);
+});
+
+async function gotoHome(page) {
+  await isolateExternalServices(page);
+  await page.goto("/");
+  await expect(page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]')).toBeVisible();
+}
+
+async function openDetails(page, procId = "volume-brasileiro", { settle = false } = {}) {
+  const card = page.locator(`#procedureGrid [data-proc-card="${procId}"]`);
+  await card.scrollIntoViewIfNeeded();
+  await card.click();
+  const modal = page.locator("#procedureDetailsModal");
+  await expect(modal).toBeVisible();
+  if (settle) {
+    // A entrada do sheet dura 620 ms; gestos só são medidos depois dela
+    // para não confundir a animação de abertura com o arraste.
+    await page.waitForTimeout(700);
+  }
+  return modal;
+}
+
+async function computed(locator, properties) {
+  return locator.evaluate((element, props) => {
+    const style = getComputedStyle(element);
+    return Object.fromEntries(props.map(prop => [prop, style[prop]]));
+  }, properties);
+}
+
+async function translateY(locator) {
+  const transform = await locator.evaluate(element => getComputedStyle(element).transform);
+  if (transform === "none") return 0;
+  const values = transform.match(/-?[\d.]+(?:e-?\d+)?/g)?.map(Number) || [];
+  // matrix(a, b, c, d, tx, ty) ou matrix3d(..., tx, ty, tz) nos índices 12/13.
+  return transform.startsWith("matrix3d") ? values[13] : values[5];
+}
+
+async function centerOf(locator) {
+  const box = await locator.boundingBox();
+  expect(box, "elemento deve ter caixa visível para o gesto").toBeTruthy();
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2, box };
+}
+
+// Arraste de toque real via CDP, em etapas, para observar o estado
+// intermediário (parallax/backdrop) antes de soltar o dedo.
+async function startTouchDrag(page, start) {
+  const client = await page.context().newCDPSession(page);
+  const point = (x, y) => [{ x, y, id: 1 }];
+  await client.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: point(start.x, start.y)
+  });
+  return {
+    async moveTo(x, y, { steps = 8, stepDelayMs = 40 } = {}) {
+      for (let step = 1; step <= steps; step += 1) {
+        const currentX = start.x + ((x - start.x) * step) / steps;
+        const currentY = start.y + ((y - start.y) * step) / steps;
+        await client.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: point(currentX, currentY)
+        });
+        if (stepDelayMs) await page.waitForTimeout(stepDelayMs);
+      }
+      start = { x, y };
+    },
+    async end() {
+      await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await client.detach().catch(() => {});
+    }
+  };
+}
+
+test.describe("mobile", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true
+  });
+
+  test("conteúdo, layout computado, reset de scroll e CTA do procedimento", async ({ page }) => {
+    await gotoHome(page);
+    const modal = await openDetails(page);
+    const sheet = modal.locator(".details-v1-sheet");
+    const body = modal.locator(".details-v1-body");
+
+    await expect(page.locator("#detailsTitle")).toHaveText("Volume Brasileiro");
+    await expect(page.locator("#detailsDuration")).toHaveText("2h00");
+    await expect(page.locator("#detailsMaintenanceLabel")).toHaveText("MANUT. 15–21D");
+    await expect(page.locator("#detailsMaintenance")).toContainText("100");
+    await expect(page.locator("#detailsPrice")).toContainText("130");
+    await expect(page.locator("#detailsPixPill")).toContainText("123,50");
+    await expect(page.locator("#detailsPixPill")).toContainText("5%");
+    await expect(page.locator("#detailsHighlights li")).toHaveCount(3);
+    for (const item of await page.locator("#detailsHighlights li").all()) {
+      await expect(item).not.toBeEmpty();
+    }
+    const hero = page.locator("#detailsHeroImage");
+    await expect(hero).toHaveAttribute("alt", "Volume Brasileiro");
+    expect(await hero.evaluate(image => image.getAttribute("src"))).toContain("volume-brasileiro");
+
+    const sheetStyle = await computed(sheet, [
+      "animationName", "animationDuration", "marginTop",
+      "borderTopLeftRadius", "borderTopRightRadius", "display",
+      "flexDirection", "overflowY"
+    ]);
+    expect(sheetStyle.animationName).toBe("detailsSheetRiseFromFloor");
+    expect(sheetStyle.animationDuration).toBe("0.62s");
+    expect(sheetStyle.marginTop).toBe("-28px");
+    expect(sheetStyle.borderTopLeftRadius).toBe("28px");
+    expect(sheetStyle.borderTopRightRadius).toBe("28px");
+    expect(sheetStyle.display).toBe("flex");
+    expect(sheetStyle.flexDirection).toBe("column");
+    expect(sheetStyle.overflowY).toBe("hidden");
+
+    const bodyStyle = await computed(body, [
+      "display", "flexDirection", "overflowY", "rowGap",
+      "paddingTop", "paddingLeft", "paddingRight"
+    ]);
+    expect(bodyStyle.display).toBe("flex");
+    expect(bodyStyle.flexDirection).toBe("column");
+    expect(bodyStyle.overflowY).toBe("auto");
+    expect(bodyStyle.rowGap).toBe("16px");
+    expect(bodyStyle.paddingTop).toBe("12px");
+    expect(bodyStyle.paddingLeft).toBe("22px");
+    expect(bodyStyle.paddingRight).toBe("22px");
+
+    const statsStyle = await computed(modal.locator(".details-v1-stats"), ["gridTemplateColumns"]);
+    expect(statsStyle.gridTemplateColumns.trim().split(/\s+/)).toHaveLength(3);
+    expect((await computed(modal.locator(".details-v1-handle"), ["flexShrink"])).flexShrink).toBe("0");
+    expect((await computed(modal.locator(".details-v1-shell"), ["backgroundColor"])).backgroundColor)
+      .toBe("rgba(0, 0, 0, 0)");
+
+    // Rolar, fechar e reabrir: o sheet sempre volta ao topo.
+    await page.setViewportSize({ width: 390, height: 560 });
+    await expect.poll(() => body.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+    await body.evaluate(element => { element.scrollTop = element.scrollHeight; });
+    expect(await body.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+    await page.locator("#closeDetailsModalBtn").click();
+    await expect(modal).toBeHidden();
+
+    await openDetails(page);
+    expect(await body.evaluate(element => element.scrollTop)).toBe(0);
+
+    // O CTA abre o agendamento do procedimento exibido.
+    await page.locator("#detailsBookBtn").click();
+    await expect(page.locator("#bookingModal")).toBeVisible();
+    await expect(page.locator("#modalTitle")).toContainText("Volume Brasileiro");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#bookingModal")).toBeHidden();
+  });
+
+  test("Remoção mostra fallback próprio de destaques e preço Pix", async ({ page }) => {
+    await gotoHome(page);
+    await openDetails(page, "remocao");
+
+    await expect(page.locator("#detailsTitle")).toHaveText("Remoção");
+    await expect(page.locator("#detailsMaintenanceLabel")).toHaveText("TIPO");
+    await expect(page.locator("#detailsMaintenance")).toHaveText("Avulso");
+    await expect(page.locator("#detailsHighlights li")).toHaveCount(3);
+    await expect(page.locator("#detailsPrice")).toContainText("30");
+    await expect(page.locator("#detailsPixPill")).toContainText("28,50");
+
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#procedureDetailsModal")).toBeHidden();
+  });
+
+  test("cascata efetiva: animação de saída vence a entrada mobile e reabertura cancela o fechamento", async ({ page }) => {
+    await gotoHome(page);
+    const card = page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]');
+    const modal = await openDetails(page, "volume-brasileiro", { settle: true });
+    const sheet = modal.locator(".details-v1-sheet");
+
+    await page.locator("#closeDetailsModalBtn").click();
+    // Resultado efetivo da cascata, sem contar pontos no seletor.
+    await expect.poll(() => sheet.evaluate(element => getComputedStyle(element).animationName))
+      .toBe("detailsSheetExitToFloor");
+    expect((await computed(sheet, ["animationDuration"])).animationDuration).toBe("0.62s");
+
+    // Reabrir durante o fechamento cancela o fechamento pendente: passado
+    // o tempo da animação de saída, o modal continua aberto e interativo.
+    await card.evaluate(element => element.click());
+    await expect(modal).toBeVisible();
+    await page.waitForTimeout(900);
+    await expect(modal).toBeVisible();
+    expect(await sheet.evaluate(element => element.classList.contains("is-closing"))).toBe(false);
+    expect((await computed(page.locator("body"), ["overflow"])).overflow).toBe("hidden");
+
+    await page.keyboard.press("Escape");
+    await expect(modal).toBeHidden();
+    await expect(card).toBeFocused();
+    expect((await computed(page.locator("body"), ["overflow"])).overflow).not.toBe("hidden");
+  });
+
+  test("swipe curto: parallax inverso, backdrop clareia e o sheet volta ao lugar", async ({ page }) => {
+    await gotoHome(page);
+    const modal = await openDetails(page, "volume-brasileiro", { settle: true });
+    const sheet = modal.locator(".details-v1-sheet");
+    const hero = modal.locator(".details-v1-hero");
+    const handle = await centerOf(modal.locator(".details-v1-handle"));
+
+    const drag = await startTouchDrag(page, handle);
+    await drag.moveTo(handle.x, handle.y + 70);
+
+    const sheetY = await translateY(sheet);
+    const heroY = await translateY(hero);
+    expect(sheetY).toBeGreaterThan(40);
+    expect(heroY, "hero acompanha mais rápido que o sheet (parallax inverso)").toBeGreaterThan(sheetY);
+    const backdrop = await modal.evaluate(element => ({
+      opacityVar: element.style.getPropertyValue("--details-backdrop-opacity"),
+      backgroundColor: getComputedStyle(element).backgroundColor
+    }));
+    expect(Number(backdrop.opacityVar)).toBeLessThan(1);
+    expect(Number(backdrop.opacityVar)).toBeGreaterThan(0);
+    const alpha = Number(backdrop.backgroundColor.match(/[\d.]+\)$/)?.[0].slice(0, -1));
+    expect(alpha).toBeLessThan(0.55);
+
+    await drag.end();
+    // Abaixo do limiar, o gesto é desfeito por completo.
+    await expect.poll(() => translateY(sheet)).toBeLessThanOrEqual(1);
+    await expect.poll(() => modal.evaluate(
+      element => element.style.getPropertyValue("--details-backdrop-opacity")
+    )).toBe("");
+    await expect(modal).toBeVisible();
+    await expect(page.locator("#closeDetailsModalBtn")).toBeEnabled();
+  });
+
+  test("swipe longo fecha sem segunda animação e reabre limpo", async ({ page }) => {
+    await gotoHome(page);
+    const modal = await openDetails(page, "volume-brasileiro", { settle: true });
+    const sheet = modal.locator(".details-v1-sheet");
+    const sheetHeight = (await sheet.boundingBox()).height;
+    const handle = await centerOf(modal.locator(".details-v1-handle"));
+
+    const drag = await startTouchDrag(page, handle);
+    await drag.moveTo(handle.x, handle.y + sheetHeight * 0.4, { stepDelayMs: 25 });
+    await drag.end();
+
+    // A saída do swipe é a transição do próprio gesto: nenhuma animação
+    // CSS de saída roda por cima dela.
+    await expect.poll(() => sheet.evaluate(element => getComputedStyle(element).animationName))
+      .toBe("none");
+    await expect(modal).toBeHidden({ timeout: 2_000 });
+    const residue = await sheet.evaluate(element => ({
+      dragging: element.classList.contains("is-dragging"),
+      closing: element.classList.contains("is-closing"),
+      transform: element.style.transform
+    }));
+    expect(residue).toEqual({ dragging: false, closing: false, transform: "" });
+
+    await openDetails(page);
+    await page.waitForTimeout(700);
+    await expect(modal).toBeVisible();
+    await page.locator("#closeDetailsModalBtn").click();
+    await expect(modal).toBeHidden();
+  });
+
+  test("guardas do swipe: corpo rolado não arrasta, handle arrasta e botão não inicia gesto", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 560 });
+    await gotoHome(page);
+    const modal = await openDetails(page, "volume-brasileiro", { settle: true });
+    const sheet = modal.locator(".details-v1-sheet");
+    const body = modal.locator(".details-v1-body");
+
+    await expect.poll(() => body.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+    await body.evaluate(element => { element.scrollTop = 120; });
+
+    // Com o conteúdo rolado, arrastar o corpo rola o conteúdo, não o sheet.
+    const title = await centerOf(page.locator("#detailsTitle"));
+    const bodyDrag = await startTouchDrag(page, title);
+    await bodyDrag.moveTo(title.x, title.y + 80);
+    expect(await translateY(sheet)).toBeLessThanOrEqual(1);
+    await bodyDrag.end();
+    await expect(modal).toBeVisible();
+
+    // Pelo handle, o gesto vale mesmo com o corpo rolado.
+    const handle = await centerOf(modal.locator(".details-v1-handle"));
+    const handleDrag = await startTouchDrag(page, handle);
+    await handleDrag.moveTo(handle.x, handle.y + 60);
+    expect(await translateY(sheet)).toBeGreaterThan(30);
+    await handleDrag.end();
+    await expect.poll(() => translateY(sheet)).toBeLessThanOrEqual(1);
+    await expect(modal).toBeVisible();
+
+    // Começar sobre um controle interativo não inicia o gesto.
+    await page.locator("#detailsBookBtn").evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      const x = rect.x + rect.width / 2;
+      const y = rect.y + rect.height / 2;
+      const touch = new Touch({ identifier: 1, target: element, clientX: x, clientY: y });
+      element.dispatchEvent(new TouchEvent("touchstart", {
+        bubbles: true, cancelable: true, touches: [touch]
+      }));
+      const moved = new Touch({ identifier: 1, target: element, clientX: x, clientY: y + 90 });
+      element.dispatchEvent(new TouchEvent("touchmove", {
+        bubbles: true, cancelable: true, touches: [moved]
+      }));
+      element.dispatchEvent(new TouchEvent("touchend", {
+        bubbles: true, cancelable: true, touches: []
+      }));
+    });
+    expect(await translateY(sheet)).toBeLessThanOrEqual(1);
+    await expect(modal).toBeVisible();
+  });
+
+  test("prefers-reduced-motion: sem animação espacial, sem swipe e fechamento imediato", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await gotoHome(page);
+
+    const stars = page.locator(".hero-proof-stars span").first();
+    if (await stars.count()) {
+      expect((await computed(stars, ["animationName"])).animationName).toBe("none");
+    }
+
+    const modal = await openDetails(page);
+    const sheet = modal.locator(".details-v1-sheet");
+    expect((await computed(sheet, ["animationName"])).animationName).toBe("none");
+    expect((await computed(modal, ["animationName"])).animationName).toBe("none");
+
+    const handle = await centerOf(modal.locator(".details-v1-handle"));
+    const drag = await startTouchDrag(page, handle);
+    await drag.moveTo(handle.x, handle.y + 120);
+    expect(await translateY(sheet)).toBeLessThanOrEqual(1);
+    await drag.end();
+    await expect(modal).toBeVisible();
+
+    await page.locator("#closeDetailsModalBtn").click();
+    await expect(modal).toBeHidden({ timeout: 1_000 });
+    expect(await sheet.evaluate(element => element.classList.contains("is-closing"))).toBe(false);
+  });
+
+  test("waitlist: layout computado, swipe fecha e reduced motion prevalece", async ({ page }) => {
+    await gotoHome(page);
+    const unavailable = page.locator('#procedureGrid [data-proc-card="fio-a-fio"]');
+    await unavailable.scrollIntoViewIfNeeded();
+    await unavailable.click();
+
+    const modal = page.locator("#waitlistSheetModal");
+    await expect(modal).toBeVisible();
+    await page.waitForTimeout(450);
+    const modalBox = await modal.boundingBox();
+    expect(Math.round(modalBox.height)).toBe(844);
+
+    const cardStyle = await computed(modal.locator(".waitlist-sheet-card"), ["display", "flexDirection"]);
+    expect(cardStyle).toEqual({ display: "flex", flexDirection: "column" });
+    const bodyStyle = await computed(modal.locator(".waitlist-sheet-body"), [
+      "display", "flexDirection", "flexGrow", "minHeight", "overflowY"
+    ]);
+    expect(bodyStyle.display).toBe("flex");
+    expect(bodyStyle.flexDirection).toBe("column");
+    expect(bodyStyle.flexGrow).toBe("1");
+    expect(bodyStyle.minHeight).toBe("0px");
+    expect(bodyStyle.overflowY).toBe("auto");
+
+    const card = modal.locator(".waitlist-sheet-card");
+    const cardHeight = (await card.boundingBox()).height;
+    const handle = await centerOf(modal.locator(".pix-sheet-handle"));
+    const drag = await startTouchDrag(page, handle);
+    await drag.moveTo(handle.x, handle.y + cardHeight * 0.4, { stepDelayMs: 25 });
+    await drag.end();
+    await expect(modal).toBeHidden({ timeout: 2_000 });
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await unavailable.click();
+    await expect(modal).toBeVisible();
+    expect((await computed(card, ["animationName"])).animationName).toBe("none");
+    await page.locator("#closeWaitlistSheetBtn").click();
+    await expect(modal).toBeHidden();
+  });
+});
+
+test.describe("desktop", () => {
+  test.use({
+    viewport: { width: 1280, height: 900 },
+    hasTouch: false,
+    isMobile: false
+  });
+
+  test("backdrop, Escape e botão fecham; sheet fica contido no viewport", async ({ page }) => {
+    await gotoHome(page);
+    const modal = await openDetails(page, "volume-brasileiro", { settle: true });
+    const shellBox = await modal.locator(".details-v1-shell").boundingBox();
+    expect(shellBox.width).toBeLessThanOrEqual(480);
+    expect(shellBox.x).toBeGreaterThan(0);
+    const sheetBox = await modal.locator(".details-v1-sheet").boundingBox();
+    expect(sheetBox.x).toBeGreaterThanOrEqual(0);
+    expect(sheetBox.x + sheetBox.width).toBeLessThanOrEqual(1280);
+    expect(sheetBox.y + sheetBox.height).toBeLessThanOrEqual(901);
+
+    // Fora do shell centralizado, o clique cai no backdrop e fecha.
+    await page.mouse.click(12, 450);
+    await expect(modal).toBeHidden();
+
+    await openDetails(page);
+    await page.keyboard.press("Escape");
+    await expect(modal).toBeHidden();
+
+    await openDetails(page);
+    await page.locator("#closeDetailsModalBtn").click();
+    await expect(modal).toBeHidden();
+  });
+});
