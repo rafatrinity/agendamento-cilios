@@ -254,6 +254,8 @@ test("booking progresses through care, contact and review, validates contact and
   await expect(page.locator("#clientNameError")).toBeHidden();
   await expect(page.locator("#clientPhoneError")).toBeHidden();
   await expect(page.locator("#clientName")).not.toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#clientPhone")).not.toBeFocused();
+  await expect(page.locator("#clientPhone")).not.toHaveAttribute("aria-invalid", "true");
   // O erro só aparece depois que a cliente interage e sai do campo.
   await page.locator("#clientName").click();
   await page.locator("#clientPhone").click();
