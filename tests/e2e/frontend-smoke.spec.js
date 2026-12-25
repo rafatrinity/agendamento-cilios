@@ -88,15 +88,23 @@ test("procedure details stay flush with the dynamic viewport and lock background
     const footer = element.querySelector(".details-v1-footer").getBoundingClientRect();
     const cta = element.querySelector("#detailsBookBtn").getBoundingClientRect();
     const body = element.querySelector(".details-v1-body").getBoundingClientRect();
+    const hitCta = document.elementFromPoint(cta.left + cta.width / 2, cta.top + cta.height / 2)?.id;
     return Math.abs(shell.bottom - window.innerHeight) <= 1
       && Math.abs(footer.bottom - window.innerHeight) <= 1
       && Math.abs(body.bottom - footer.top) <= 1
       && cta.top >= footer.top
-      && cta.bottom <= footer.bottom;
+      && cta.bottom <= footer.bottom
+      && hitCta === "detailsBookBtn";
   }), { message: "shell e rodapé com CTA devem encostar na base do viewport" }).toBe(true);
 
   await page.setViewportSize({ width: 390, height: 600 });
   await expect.poll(() => modal.evaluate(element => Math.round(element.getBoundingClientRect().height))).toBe(600);
+  // Após o resize (análogo à barra do navegador recolhendo), o rodapé
+  // continua encostado na base, sem faixa vazando abaixo do sheet.
+  await expect.poll(() => modal.evaluate(element => {
+    const footer = element.querySelector(".details-v1-footer").getBoundingClientRect();
+    return Math.abs(footer.bottom - window.innerHeight) <= 1;
+  }), { message: "rodapé dos detalhes deve seguir na base após resize" }).toBe(true);
 
   const coverage = await modal.evaluate(element => {
     const points = [
