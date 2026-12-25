@@ -51,7 +51,9 @@ async function computed(locator, properties) {
 
 async function backdropAlpha(modal) {
   const backgroundColor = await modal.evaluate(element => getComputedStyle(element).backgroundColor);
-  return Number(backgroundColor.match(/[\d.]+\)$/)?.[0].slice(0, -1));
+  // rgb(...) é opaco (alfa 1); rgba(...) traz o alfa como 4º componente.
+  const components = backgroundColor.match(/[\d.]+/g)?.map(Number) || [];
+  return components.length >= 4 ? components[3] : 1;
 }
 
 async function translateY(locator) {
