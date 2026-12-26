@@ -1912,7 +1912,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("headerGoogleBtn").addEventListener("click", () => {
     if (state.googleUser) {
-      showToast(`Conectada como ${state.googleUser.email}`);
+      showToast(`Conta conectada: ${state.googleUser.email}`);
     } else {
       connectGoogleAccount({ onAuthChange: renderSlots });
     }

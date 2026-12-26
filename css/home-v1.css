@@ -94,6 +94,15 @@ body {
   box-shadow: var(--v1-glow);
 }
 
+/* Após o login o rótulo vira o primeiro nome (#235): nome longo trunca
+   com reticências em vez de empurrar o header mobile. */
+.topbar #headerGoogleLabel {
+  max-width: 10ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .btn-v1-header-cta {
   display: none;
   min-height: 44px;

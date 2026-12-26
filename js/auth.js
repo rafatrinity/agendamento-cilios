@@ -20,17 +20,35 @@ export function updateGoogleUI({ onRenderSlots } = {}) {
   const discBox = document.getElementById("googleDisconnectedBox");
   const connBox = document.getElementById("googleConnectedBox");
 
-  // Decisão de produto: não há login persistente nem estado logado no header.
-  // O botão "Entrar" apenas pré-preenche nome e e-mail na sessão atual.
+  // Sem login persistente nem área da cliente: o "Entrar" só pré-preenche
+  // nome e e-mail na sessão atual. Mas o header reflete o estado da sessão
+  // (especificação do Figma de 2026-12-18, regressão #235): após o login,
+  // o botão mostra o G do Google seguido do primeiro nome da pessoa.
+  const firstName = state.googleUser?.name?.trim().split(/\s+/)[0] || "";
   if (headerLabel) {
-    headerLabel.textContent = "Entrar";
+    headerLabel.textContent = firstName || "Entrar";
   }
   if (headerBtn) {
-    headerBtn.setAttribute(
-      "aria-label",
-      "Entrar com Google para preencher nome e e-mail nesta sessão"
-    );
-    headerBtn.removeAttribute("data-signed-in");
+    if (state.googleUser) {
+      const connectedAs = state.googleUser.name || state.googleUser.email || "cliente";
+      headerBtn.setAttribute("data-signed-in", "true");
+      headerBtn.setAttribute(
+        "aria-label",
+        `Conta Google conectada nesta sessão: ${connectedAs}. Toque para ver o e-mail conectado.`
+      );
+      if (state.googleUser.email) {
+        headerBtn.title = state.googleUser.email;
+      } else {
+        headerBtn.removeAttribute("title");
+      }
+    } else {
+      headerBtn.setAttribute(
+        "aria-label",
+        "Entrar com Google para preencher nome e e-mail nesta sessão"
+      );
+      headerBtn.removeAttribute("data-signed-in");
+      headerBtn.removeAttribute("title");
+    }
   }
 
   if (state.googleUser) {
