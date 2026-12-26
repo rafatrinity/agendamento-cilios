@@ -139,13 +139,13 @@ test.describe("mobile", () => {
       "animationName", "animationDuration"
     ]);
     expect(shellStyle.animationName).toBe("detailsShellRiseFromFloor");
-    expect(shellStyle.animationDuration).toBe("0.62s");
+    expect(shellStyle.animationDuration).toBe("0.65s");
     const heroStyle = await computed(hero, ["animationName", "animationDuration"]);
     expect(heroStyle.animationName).toBe("detailsHeroParallaxIn");
-    expect(heroStyle.animationDuration).toBe("0.62s");
+    expect(heroStyle.animationDuration).toBe("0.65s");
     const backdropStyle = await computed(modal, ["animationName", "animationDuration"]);
     expect(backdropStyle.animationName).toBe("detailsBackdropFade");
-    expect(backdropStyle.animationDuration).toBe("0.62s");
+    expect(backdropStyle.animationDuration).toBe("0.65s");
     expect(sheetStyle.marginTop).toBe("-28px");
     expect(sheetStyle.borderTopLeftRadius).toBe("28px");
     expect(sheetStyle.borderTopRightRadius).toBe("28px");
@@ -245,6 +245,22 @@ test.describe("mobile", () => {
     const alpha = sample.backdropColor.match(/[\d.]+/g)?.map(Number) || [];
     expect(alpha.length >= 4 ? alpha[3] : 1).toBeLessThan(0.05);
 
+    // Meio do tempo ≈ meio do trajeto: o easing não pode completar a
+    // subida nos primeiros frames (regressão percebida no aparelho,
+    // onde o ease-out-quint fazia a abertura parecer instantânea).
+    const midTop = await modal.evaluate(async element => {
+      for (const animation of element.getAnimations({ subtree: true })) {
+        animation.currentTime = 325;
+      }
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const shell = element.querySelector(".details-v1-shell");
+      const transform = getComputedStyle(shell).transform;
+      const ty = Number(transform.match(/-?[\d.]+(?:e-?\d+)?/g)?.[5] || 0);
+      return ty / shell.getBoundingClientRect().height;
+    });
+    expect(midTop).toBeGreaterThan(0.35);
+    expect(midTop).toBeLessThan(0.65);
+
     // Ao fim da subida: card assentado no topo, scrim no alfa final.
     await modal.evaluate(element => {
       for (const animation of element.getAnimations({ subtree: true })) animation.play();
@@ -264,7 +280,7 @@ test.describe("mobile", () => {
     const modal = page.locator("#procedureDetailsModal");
     await expect(modal).toBeVisible();
 
-    // Toque sintético imediato, ainda dentro dos 620ms de abertura:
+    // Toque sintético imediato, ainda dentro dos 650ms de abertura:
     // o arraste deve cancelar shell/parallax/scrim e seguir o dedo.
     const during = await modal.evaluate(element => {
       const sheet = element.querySelector(".details-v1-sheet");
@@ -333,9 +349,16 @@ test.describe("mobile", () => {
 
     await page.locator("#closeDetailsModalBtn").click();
     // Resultado efetivo da cascata, sem contar pontos no seletor.
-    await expect.poll(() => sheet.evaluate(element => getComputedStyle(element).animationName))
-      .toBe("detailsSheetExitToFloor");
-    expect((await computed(sheet, ["animationDuration"])).animationDuration).toBe("0.62s");
+    // Issue #237: quem sai é o card inteiro (shell), com parallax na
+    // foto — a sheet sozinha não anima mais (hero não fica pregado).
+    const shell = modal.locator(".details-v1-shell");
+    await expect.poll(() => shell.evaluate(element => getComputedStyle(element).animationName))
+      .toBe("detailsShellExitToFloor");
+    expect((await computed(shell, ["animationDuration"])).animationDuration).toBe("0.65s");
+    expect((await computed(sheet, ["animationName"])).animationName).toBe("none");
+    await expect.poll(() => modal.locator("#detailsHeroImage")
+      .evaluate(element => getComputedStyle(element).animationName))
+      .toBe("detailsHeroParallaxOut");
     await expect.poll(() => modal.evaluate(element => getComputedStyle(element).animationName))
       .toBe("detailsBackdropFadeOut");
 
