@@ -473,6 +473,11 @@ body {
     display: inline-flex;
   }
 
+  /* Desktop tem folga no header: primeiro nome trunca mais tarde (#235) */
+  .topbar #headerGoogleLabel {
+    max-width: 14ch;
+  }
+
   .hero.hero-v1 {
     padding: 36px 0 64px;
   }

@@ -30,11 +30,16 @@ export function updateGoogleUI({ onRenderSlots } = {}) {
   }
   if (headerBtn) {
     if (state.googleUser) {
-      const connectedAs = state.googleUser.name || state.googleUser.email || "cliente";
+      const connectedAs =
+        state.googleUser.name?.trim().replace(/\s+/g, " ") ||
+        state.googleUser.email ||
+        "cliente";
       headerBtn.setAttribute("data-signed-in", "true");
       headerBtn.setAttribute(
         "aria-label",
-        `Conta Google conectada nesta sessão: ${connectedAs}. Toque para ver o e-mail conectado.`
+        state.googleUser.email
+          ? `Conta Google conectada nesta sessão: ${connectedAs}. Toque para ver o e-mail conectado.`
+          : `Conta Google conectada nesta sessão: ${connectedAs}.`
       );
       if (state.googleUser.email) {
         headerBtn.title = state.googleUser.email;

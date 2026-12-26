@@ -54,6 +54,7 @@ test("sem login, botão do header mostra Entrar e sem data-signed-in", () => {
   updateGoogleUI();
   assert.equal(elements.headerGoogleLabel.textContent, "Entrar");
   assert.equal(elements.headerGoogleBtn.getAttribute("data-signed-in"), null);
+  assert.equal(elements.headerGoogleBtn.title, "");
   assert.match(elements.headerGoogleBtn.getAttribute("aria-label"), /Entrar com Google/);
 });
 
@@ -67,7 +68,7 @@ test("após login, botão mostra o primeiro nome e pré-preenche nome/e-mail", (
   updateGoogleUI();
   assert.equal(elements.headerGoogleLabel.textContent, "Rafael");
   assert.equal(elements.headerGoogleBtn.getAttribute("data-signed-in"), "true");
-  assert.match(elements.headerGoogleBtn.getAttribute("aria-label"), /Rafael\s+Pereira da Trindade/);
+  assert.match(elements.headerGoogleBtn.getAttribute("aria-label"), /Rafael Pereira da Trindade/);
   assert.equal(elements.headerGoogleBtn.title, "rafael@example.com");
   assert.equal(elements.clientName.value, "  Rafael   Pereira da Trindade ");
   assert.equal(elements.clientEmail.value, "rafael@example.com");
@@ -95,4 +96,13 @@ test("login sem nome mantém Entrar, mas marca a sessão como conectada", () => 
   assert.equal(elements.headerGoogleLabel.textContent, "Entrar");
   assert.equal(elements.headerGoogleBtn.getAttribute("data-signed-in"), "true");
   assert.match(elements.headerGoogleBtn.getAttribute("aria-label"), /sem\.nome@example\.com/);
+});
+
+test("login com nome só de espaços cai para o e-mail no aria-label", () => {
+  reset();
+  state.googleUser = { name: "   ", email: "espacos@example.com", picture: "" };
+  updateGoogleUI();
+  assert.equal(elements.headerGoogleLabel.textContent, "Entrar");
+  assert.equal(elements.headerGoogleBtn.getAttribute("data-signed-in"), "true");
+  assert.match(elements.headerGoogleBtn.getAttribute("aria-label"), /espacos@example\.com/);
 });
