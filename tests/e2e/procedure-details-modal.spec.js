@@ -359,8 +359,33 @@ test.describe("mobile", () => {
     await expect.poll(() => modal.locator("#detailsHeroImage")
       .evaluate(element => getComputedStyle(element).animationName))
       .toBe("detailsHeroParallaxOut");
+    expect((await computed(modal.locator("#detailsHeroImage"), ["animationDuration"])).animationDuration)
+      .toBe("0.65s");
     await expect.poll(() => modal.evaluate(element => getComputedStyle(element).animationName))
       .toBe("detailsBackdropFadeOut");
+    expect((await computed(modal, ["animationDuration"])).animationDuration).toBe("0.65s");
+
+    // Meio da saída: shell já desceu metade do trajeto e a foto está em
+    // parallax — nada pregado no topo (regressão do aparelho).
+    const midExit = await modal.evaluate(async element => {
+      for (const animation of element.getAnimations({ subtree: true })) {
+        animation.pause();
+        animation.currentTime = 325;
+      }
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const shellEl = element.querySelector(".details-v1-shell");
+      const shellTy = Number(getComputedStyle(shellEl).transform.match(/-?[\d.]+(?:e-?\d+)?/g)?.[5] || 0);
+      const heroScale = Number(
+        getComputedStyle(element.querySelector("#detailsHeroImage")).transform
+          .match(/-?[\d.]+(?:e-?\d+)?/g)?.[0] || 1
+      );
+      const sample = { ratio: shellTy / shellEl.getBoundingClientRect().height, heroScale };
+      for (const animation of element.getAnimations({ subtree: true })) animation.play();
+      return sample;
+    });
+    expect(midExit.ratio).toBeGreaterThan(0.35);
+    expect(midExit.ratio).toBeLessThan(0.65);
+    expect(midExit.heroScale).toBeGreaterThan(1.05);
 
     // Reabrir durante o fechamento cancela o fechamento pendente: passado
     // o tempo da animação de saída, o modal continua aberto e interativo.

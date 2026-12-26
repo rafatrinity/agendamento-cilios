@@ -2455,9 +2455,9 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   border-radius: 28px 28px 0 0;
   background: var(--v1-surface, #fff);
   box-shadow: 0 -16px 48px rgba(18, 13, 11, .2);
-  /* Issue #237: sem animação própria de entrada — quem sobe é a shell
-     inteira; animar a sheet também duplicaria o deslocamento. A saída
-     (.is-closing) continua animando a sheet para o chão. */
+  /* Issue #237: sem animação própria — quem sobe e desce é a shell
+     inteira (hero + sheet); animar a sheet duplicaria o deslocamento
+     na entrada e deixaria a foto pregada no topo na saída. */
 }
 
 /* Issue #237: especificidade com ID para vencer a regra legada
