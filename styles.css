@@ -2363,7 +2363,6 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
      tela em 620ms, mesmo easing da saída (detailsSheetExitToFloor).
      Antes só a sheet subia e a foto aparecia instantânea no topo. */
   animation: detailsShellRiseFromFloor 620ms var(--v1-ease-out-quint, cubic-bezier(.22, 1, .36, 1)) backwards;
-  will-change: transform;
 }
 
 .details-v1-hero {
@@ -2385,7 +2384,6 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
      final enquanto o card sobe, espelhando o parallax do swipe de
      fechamento (#221). Sem fade: o card sobe sólido. */
   animation: detailsHeroParallaxIn 620ms var(--v1-ease-out-quint, cubic-bezier(.22, 1, .36, 1)) both;
-  will-change: transform;
 }
 
 .details-v1-hero-scrim {
@@ -2633,9 +2631,9 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   to { --details-backdrop-opacity: 1; }
 }
 
-/* Issue #237: parallax inverso da foto durante a subida do card. A
-   ampliação (1.18) cobre o deslocamento (7% < 9% de folga) sem abrir
-   faixa vazia na moldura do hero. */
+/* Issue #237: parallax inverso da foto durante a subida do card. O
+   deslocamento efetivo é 1.18 × 7% = 8,26% da altura, abaixo dos 9%
+   de folga da ampliação — sem faixa vazia na moldura do hero. */
 @keyframes detailsHeroParallaxIn {
   from { transform: scale(1.18) translate3d(0, 7%, 0); }
   to { transform: scale(1) translate3d(0, 0, 0); }

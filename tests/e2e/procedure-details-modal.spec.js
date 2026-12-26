@@ -214,6 +214,8 @@ test.describe("mobile", () => {
             animationNames: animations.map(animation => animation.animationName),
             shellTop: shell.getBoundingClientRect().top,
             shellHeight: shell.getBoundingClientRect().height,
+            shellOpacity: getComputedStyle(shell).opacity,
+            heroOpacity: getComputedStyle(heroImg).opacity,
             heroTransform: getComputedStyle(heroImg).transform,
             backdropColor: getComputedStyle(modal).backgroundColor
           });
@@ -230,10 +232,15 @@ test.describe("mobile", () => {
     // O card inteiro começa fora da tela, abaixo da borda inferior.
     expect(sample.animationNames).toContain("detailsShellRiseFromFloor");
     expect(sample.animationNames).toContain("detailsHeroParallaxIn");
+    expect(sample.animationNames).toContain("detailsBackdropFade");
     expect(sample.shellTop).toBeGreaterThan(sample.shellHeight * 0.9);
-    // Parallax: foto ampliada dentro da moldura no início da subida.
-    const heroScale = Number(sample.heroTransform.match(/-?[\d.]+(?:e-?\d+)?/g)?.[0] || 1);
-    expect(heroScale).toBeGreaterThan(1.1);
+    // Card sólido desde o primeiro frame: sem fade na shell nem na foto.
+    expect(sample.shellOpacity).toBe("1");
+    expect(sample.heroOpacity).toBe("1");
+    // Parallax: foto ampliada e deslocada dentro da moldura no início.
+    const heroMatrix = sample.heroTransform.match(/-?[\d.]+(?:e-?\d+)?/g)?.map(Number) || [];
+    expect(heroMatrix[0]).toBeGreaterThan(1.1);
+    expect(heroMatrix[5]).toBeGreaterThan(0);
     // Scrim ainda transparente no primeiro frame (fade só do fundo).
     const alpha = sample.backdropColor.match(/[\d.]+/g)?.map(Number) || [];
     expect(alpha.length >= 4 ? alpha[3] : 1).toBeLessThan(0.05);
@@ -247,6 +254,60 @@ test.describe("mobile", () => {
     expect(Math.abs(shellBox.y)).toBeLessThanOrEqual(1);
     expect(await backdropAlpha(modal)).toBeCloseTo(0.55, 2);
     expect(await translateY(modal.locator("#detailsHeroImage"))).toBeLessThanOrEqual(1);
+  });
+
+  test("swipe durante a abertura (#237): gesto cancela a entrada e assume o card", async ({ page }) => {
+    await gotoHome(page);
+    const card = page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]');
+    await card.scrollIntoViewIfNeeded();
+    await card.click();
+    const modal = page.locator("#procedureDetailsModal");
+    await expect(modal).toBeVisible();
+
+    // Toque sintético imediato, ainda dentro dos 620ms de abertura:
+    // o arraste deve cancelar shell/parallax/scrim e seguir o dedo.
+    const during = await modal.evaluate(element => {
+      const sheet = element.querySelector(".details-v1-sheet");
+      const handle = element.querySelector(".details-v1-handle");
+      const touch = (y) => new Touch({ identifier: 1, target: handle, clientX: 195, clientY: y });
+      handle.dispatchEvent(new TouchEvent("touchstart", {
+        touches: [touch(400)], changedTouches: [touch(400)], bubbles: true, cancelable: true
+      }));
+      handle.dispatchEvent(new TouchEvent("touchmove", {
+        touches: [touch(480)], changedTouches: [touch(480)], bubbles: true, cancelable: true
+      }));
+      return {
+        shellAnimation: getComputedStyle(element.querySelector(".details-v1-shell")).animationName,
+        heroAnimation: getComputedStyle(element.querySelector("#detailsHeroImage")).animationName,
+        backdropAnimation: getComputedStyle(element).animationName,
+        sheetTransform: getComputedStyle(sheet).transform,
+        backdropColor: getComputedStyle(element).backgroundColor
+      };
+    });
+    expect(during.shellAnimation).toBe("none");
+    expect(during.heroAnimation).toBe("none");
+    expect(during.backdropAnimation).toBe("none");
+    const sheetTy = Number(during.sheetTransform.match(/-?[\d.]+(?:e-?\d+)?/g)?.[5] || 0);
+    expect(sheetTy).toBeGreaterThan(70);
+    const alpha = during.backdropColor.match(/[\d.]+/g)?.map(Number) || [];
+    expect(alpha.length >= 4 ? alpha[3] : 1).toBeLessThan(0.55);
+
+    // Soltar abaixo do limiar: sheet volta e o modal segue aberto e
+    // utilizável, sem a entrada reiniciar por cima do gesto.
+    await modal.evaluate(element => {
+      const handle = element.querySelector(".details-v1-handle");
+      handle.dispatchEvent(new TouchEvent("touchend", {
+        touches: [], changedTouches: [], bubbles: true, cancelable: true
+      }));
+    });
+    await expect(modal).toBeVisible();
+    await expect.poll(() => translateY(modal.locator(".details-v1-sheet"))).toBeLessThanOrEqual(1);
+    await page.keyboard.press("Escape");
+    await expect(modal).toBeHidden();
+
+    // Reabrir depois disso toca a entrada normalmente de novo.
+    await openDetails(page, "volume-brasileiro", { settle: true });
+    await expect(modal).toBeVisible();
   });
 
   test("Remoção mostra fallback próprio de destaques e preço Pix", async ({ page }) => {
@@ -282,6 +343,11 @@ test.describe("mobile", () => {
     // o tempo da animação de saída, o modal continua aberto e interativo.
     await card.evaluate(element => element.click());
     await expect(modal).toBeVisible();
+    // Issue #237: a entrada reinicia de verdade (shell sobe de novo),
+    // não só o fade do scrim com a sheet saltando de volta.
+    await expect.poll(() => modal.locator(".details-v1-shell")
+      .evaluate(element => getComputedStyle(element).animationName))
+      .toBe("detailsShellRiseFromFloor");
     // A entrada reiniciada dura mais que o restante da saída cancelada:
     // se o cancelamento falhasse, o modal já teria escondido ao fim dela.
     await waitForAnimationsFinished(modal);
