@@ -192,9 +192,11 @@ test("contratos de index.html, js/auth.js e css/home-v1.css seguem as decisões 
   assert.match(html, /width="1152" height="864"/);
   assert.match(html, /display=swap/);
 
-  // Auth sem login persistente nem estado logado no header
+  // Auth sem login persistente; o header reflete o estado da sessão:
+  // após o login, G + primeiro nome; sem login, "Entrar" (#235)
   assert.doesNotMatch(auth, /localStorage|sessionStorage/);
-  assert.match(auth, /headerLabel\.textContent\s*=\s*"Entrar"/);
+  assert.match(auth, /headerLabel\.textContent\s*=\s*firstName \|\| "Entrar"/);
+  assert.match(auth, /setAttribute\("data-signed-in", "true"\)/);
   assert.match(auth, /getElementById\("clientEmail"\)/);
 
   // Tokens visuais e acessibilidade
