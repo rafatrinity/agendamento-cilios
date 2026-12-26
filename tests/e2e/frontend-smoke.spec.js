@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
-
-const productionApi = "https://agendamento-cilios-freebusy-72i374rkrq-rj.a.run.app";
-
-const observationsByPage = new WeakMap();
+import {
+  assertNoObservedFailures,
+  isolateExternalServices
+} from "./support/isolate-external-services.js";
 
 test.beforeEach(async ({ page }) => {
   // 09:00 em America/Sao_Paulo (12:00 UTC), antes do limite de antecedência
@@ -11,84 +11,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.afterEach(async ({ page }) => {
-  const observed = observationsByPage.get(page);
-  if (!observed) return;
-  expect(observed.pageErrors, "erros JavaScript no browser").toEqual([]);
-  expect(observed.localAssetFailures, "falhas ao carregar assets locais").toEqual([]);
-  expect(observed.unsafeProductionRequests, "requisições inseguras ao backend de produção").toEqual([]);
-  observationsByPage.delete(page);
+  assertNoObservedFailures(page, expect);
 });
-
-async function isolateExternalServices(page, { allowProductionReads = true, onFreebusy } = {}) {
-  const unsafeProductionRequests = [];
-  const pageErrors = [];
-  const localAssetFailures = [];
-
-  page.on("pageerror", error => pageErrors.push(error.message));
-  page.on("requestfailed", request => {
-    if (request.url().startsWith("http://127.0.0.1:4173/")) {
-      localAssetFailures.push(request.url());
-    }
-  });
-  const productionOrigin = new URL(productionApi).origin;
-  page.on("request", request => {
-    const requestUrl = new URL(request.url());
-    if (requestUrl.origin !== productionOrigin) return;
-    const pathname = requestUrl.pathname;
-    if (!allowProductionReads || request.method() !== "GET" || pathname === "/book" || pathname.includes("/orders")) {
-      unsafeProductionRequests.push(request.url());
-    }
-  });
-
-  await page.route("**/*", async route => {
-    const url = route.request().url();
-    if (url.startsWith("http://127.0.0.1:4173/")) {
-      await route.continue();
-      return;
-    }
-    const parsedUrl = new URL(url);
-    if (parsedUrl.origin === productionOrigin) {
-      const pathname = parsedUrl.pathname;
-      if (pathname === "/catalog") {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ ok: true, procedures: [] })
-        });
-      } else if (pathname === "/freebusy") {
-        if (onFreebusy) {
-          await onFreebusy(route, parsedUrl);
-          return;
-        }
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ busy: [] })
-        });
-      } else {
-        await route.fulfill({
-          status: 503,
-          contentType: "application/json",
-          body: JSON.stringify({ ok: false })
-        });
-      }
-      return;
-    }
-
-    // External identity, font and payment providers stay inert in E2E.
-    const type = route.request().resourceType();
-    const contentType = type === "stylesheet"
-      ? "text/css"
-      : type === "script"
-        ? "text/javascript"
-        : "text/plain";
-    await route.fulfill({ status: 200, contentType, body: "" }).catch(() => {});
-  });
-
-  const observed = { unsafeProductionRequests, pageErrors, localAssetFailures };
-  observationsByPage.set(page, observed);
-  return observed;
-}
 
 test("index loads its ESM graph and local assets without browser errors", async ({ page }) => {
   const observed = await isolateExternalServices(page);
@@ -114,9 +38,14 @@ test("procedure details and waitlist can be opened and dismissed", async ({ page
 
   const availableProcedure = page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]');
   await expect(availableProcedure).toBeVisible();
+  const catalogImage = await availableProcedure.locator("img").elementHandle();
   await availableProcedure.focus();
   await availableProcedure.click();
   await expect(page.locator("#procedureDetailsModal")).toBeVisible();
+  expect(
+    await catalogImage.evaluate(image => image.isConnected),
+    "selecionar um procedimento não deve desmontar sua imagem do catálogo"
+  ).toBe(true);
   await expect(page.locator("#detailsTitle")).not.toBeEmpty();
 
   await page.locator("#closeDetailsModalBtn").click();
@@ -130,6 +59,95 @@ test("procedure details and waitlist can be opened and dismissed", async ({ page
   await page.locator("#closeWaitlistSheetBtn").click();
   await expect(page.locator("#waitlistSheetModal")).toBeHidden();
   await expect(unavailableProcedure).toBeFocused();
+});
+
+test("procedure details stay flush with the dynamic viewport and lock background scrolling", async ({ page }) => {
+  await isolateExternalServices(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
+
+  const modal = page.locator("#procedureDetailsModal");
+  await expect(modal).toBeVisible();
+  await expect.poll(() => page.locator("body").evaluate(element => getComputedStyle(element).overflow)).toBe("hidden");
+
+  const initial = await modal.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return { position: getComputedStyle(element).position, top: rect.top, bottom: rect.bottom, height: rect.height, viewport: window.innerHeight };
+  });
+  expect(initial.position).toBe("fixed");
+  expect(initial.top).toBe(0);
+  expect(Math.abs(initial.bottom - initial.viewport)).toBeLessThanOrEqual(1);
+  expect(Math.abs(initial.height - initial.viewport)).toBeLessThanOrEqual(1);
+
+  // Issue #231: shell encostada na base e CTA como rodapé do sheet, fora
+  // da área rolável — inteiro e clicável sem rolar, sem faixa vazando
+  // abaixo do sheet. Poll para a animação de entrada assentar.
+  await expect.poll(() => modal.evaluate(element => {
+    const shell = element.querySelector(".details-v1-shell").getBoundingClientRect();
+    const footer = element.querySelector(".details-v1-footer").getBoundingClientRect();
+    const cta = element.querySelector("#detailsBookBtn").getBoundingClientRect();
+    const body = element.querySelector(".details-v1-body").getBoundingClientRect();
+    const hitCta = document.elementFromPoint(cta.left + cta.width / 2, cta.top + cta.height / 2)?.id;
+    return Math.abs(shell.bottom - window.innerHeight) <= 1
+      && Math.abs(footer.bottom - window.innerHeight) <= 1
+      && Math.abs(body.bottom - footer.top) <= 1
+      && cta.top >= footer.top
+      && cta.bottom <= footer.bottom
+      && hitCta === "detailsBookBtn";
+  }), { message: "shell e rodapé com CTA devem encostar na base do viewport" }).toBe(true);
+
+  await page.setViewportSize({ width: 390, height: 600 });
+  await expect.poll(() => modal.evaluate(element => Math.round(element.getBoundingClientRect().height))).toBe(600);
+  // Após o resize (análogo à barra do navegador recolhendo), o rodapé
+  // continua encostado na base, sem faixa vazando abaixo do sheet.
+  await expect.poll(() => modal.evaluate(element => {
+    const footer = element.querySelector(".details-v1-footer").getBoundingClientRect();
+    return Math.abs(footer.bottom - window.innerHeight) <= 1;
+  }), { message: "rodapé dos detalhes deve seguir na base após resize" }).toBe(true);
+
+  const coverage = await modal.evaluate(element => {
+    const points = [
+      [1, 1],
+      [window.innerWidth - 2, 1],
+      [1, window.innerHeight - 2],
+      [window.innerWidth - 2, window.innerHeight - 2]
+    ];
+    return points.map(([x, y]) => {
+      const hit = document.elementFromPoint(x, y);
+      return Boolean(hit && (hit === element || element.contains(hit)));
+    });
+  });
+  expect(coverage, "o backdrop deve cobrir os quatro cantos do viewport").toEqual([true, true, true, true]);
+
+  await page.setViewportSize({ width: 390, height: 320 });
+  const scrollBody = modal.locator(".details-v1-body");
+  const handle = modal.locator(".details-v1-handle");
+  await expect.poll(
+    () => scrollBody.evaluate(element => element.scrollHeight > element.clientHeight),
+    { message: "o conteúdo do bottom sheet deve gerar overflow interno real" }
+  ).toBe(true);
+
+  // Medir antes e depois no mesmo frame evita confundir a animação de entrada
+  // do sheet (420 ms) com um deslocamento causado pela rolagem do conteúdo.
+  const scrollMetrics = await modal.evaluate(modalElement => {
+    const body = modalElement.querySelector(".details-v1-body");
+    const handleElement = modalElement.querySelector(".details-v1-handle");
+    const handleTopBefore = handleElement.getBoundingClientRect().top;
+    const maxScroll = body.scrollHeight - body.clientHeight;
+    body.scrollTop = Math.min(120, maxScroll);
+    const scrollTop = body.scrollTop;
+    const handleTopAfter = handleElement.getBoundingClientRect().top;
+    return { maxScroll, scrollTop, handleDelta: Math.abs(handleTopAfter - handleTopBefore) };
+  });
+  expect(scrollMetrics.maxScroll, "o conteúdo deve exceder a altura visível do body").toBeGreaterThan(0);
+  expect(scrollMetrics.scrollTop, "o conteúdo interno deve permitir rolagem efetiva").toBeGreaterThan(0);
+  expect(scrollMetrics.handleDelta, "o handle deve permanecer fixo enquanto o body rola").toBeLessThanOrEqual(1);
+
+  await page.locator("#closeDetailsModalBtn").click();
+  await expect(modal).toBeHidden();
+  await expect.poll(() => page.locator("body").evaluate(element => getComputedStyle(element).overflow)).not.toBe("hidden");
+  await expect.poll(() => page.locator("html").evaluate(element => getComputedStyle(element).overflow)).not.toBe("hidden");
 });
 
 test("date navigation loads mocked availability and allows selecting a time", async ({ page }) => {
@@ -249,10 +267,26 @@ test("booking progresses through care, contact and review, validates contact and
   await availableSlot.click();
   await page.locator("#scheduleContinueBtn").click();
   await expect(page.locator("#bookingCareStep")).toBeVisible();
+  await page.locator("#intakeRemovalCheckbox").check();
 
   await page.locator("#careContinueBtn").click();
   await expect(page.locator("#bookingContactFields")).toBeVisible();
+  // Issue #223: Passo 3 abre sem autofoco no Nome (teclado recolhido no
+  // mobile) e sem erro de validação antes de blur/digitação/envio. O
+  // foco vai para o título do passo, para leitor de tela anunciar a etapa.
+  await expect(page.locator("#bookingContactStepTitle")).toBeFocused();
+  await expect(page.locator("#clientName")).not.toBeFocused();
+  await expect(page.locator("#clientNameError")).toBeHidden();
+  await expect(page.locator("#clientPhoneError")).toBeHidden();
+  await expect(page.locator("#clientName")).not.toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#clientPhone")).not.toBeFocused();
+  await expect(page.locator("#clientPhone")).not.toHaveAttribute("aria-invalid", "true");
+  // O erro só aparece depois que a cliente interage e sai do campo.
+  await page.locator("#clientName").click();
+  await page.locator("#clientPhone").click();
+  await expect(page.locator("#clientNameError")).toBeVisible();
   await page.locator("#clientName").fill("Maria Silva");
+  await expect(page.locator("#clientNameError")).toBeHidden();
   await page.locator("#clientPhone").fill("123");
   await page.locator("#confirmBookingBtn").click();
   await expect(page.locator("#clientPhone")).toHaveAttribute("aria-invalid", "true");
@@ -263,14 +297,98 @@ test("booking progresses through care, contact and review, validates contact and
   await expect(page.locator("#bookingReviewPanel")).toBeVisible();
   await expect(page.locator("#bookingReviewSummary")).toContainText("Volume Brasileiro");
   await expect(page.locator("#bookingReviewSummary")).toContainText(/R\$/);
-  await expect(page.locator("#bookingReviewSummary")).toContainText(/\d{2}:\d{2}/);
+  await expect(page.locator("#bookingReviewSummary")).toContainText(/\d{2}:\d{2}–\d{2}:\d{2}/);
+  await expect(page.locator("#bookingReviewSummary")).toContainText(/remoção/i);
+  await expect(page.locator("#bookingReviewSummary")).toContainText("160");
+  await expect(page.locator("#bookingReviewSummary")).not.toContainText(/alergia|RG Mall/i);
+  await expect(page.locator("#confirmBookingBtn")).toHaveText("Confirmar");
+  await expect(page.locator("#bookingStepProgress")).toContainText(/Pagamento|PASSO 4/i);
 
   await page.locator("#reviewBackBtn").click();
   await expect(page.locator("#bookingContactFields")).toBeVisible();
+  await expect(page.locator("#bookingContactStepTitle")).toBeFocused();
+  await expect(page.locator("#clientName")).not.toBeFocused();
   await page.locator("#bookingDateBackBtn").click();
   await expect(page.locator("#bookingCareStep")).toBeVisible();
   await page.locator("#careBackBtn").click();
   await expect(page.locator("#bookingDateStep")).toBeVisible();
+});
+
+test("care step navigation is a footer outside the scroll area and final content stays visible (#225/#231)", async ({ page }) => {
+  await isolateExternalServices(page);
+  // Viewport mobile baixo: o Passo 2 precisa rolar de verdade para a
+  // medição valer (scrollHeight > clientHeight é assertado abaixo).
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto("/");
+  await page.locator('#procedureGrid [data-proc-card="volume-brasileiro"]').click();
+  await page.locator("#detailsBookBtn").click();
+
+  const availableSlot = page.locator("#slotGrid .slot-btn:not(:disabled)").first();
+  await expect(availableSlot).toBeVisible();
+  await availableSlot.click();
+  await page.locator("#scheduleContinueBtn").click();
+  await expect(page.locator("#bookingCareStep")).toBeVisible();
+
+  // Issue #231: a navegação do Passo 2 é rodapé do sanduíche, fora da
+  // área rolável — inteira e clicável na base do card sem precisar rolar,
+  // mesmo quando o viewport dinâmico do Chrome Android muda de altura.
+  // (No Playwright lvh == dvh; quem valida a barra recolhendo é o
+  // aparelho real. Aqui vale o contrato geométrico do sanduíche.)
+  await expect(page.locator("#bookingCareNav")).toBeVisible();
+  const navBeforeScroll = await page.evaluate(() => {
+    const nav = document.querySelector("#bookingCareNav").getBoundingClientRect();
+    const card = document.querySelector("#bookingModal .modal-card").getBoundingClientRect();
+    const body = document.querySelector("#bookingModal .modal-body").getBoundingClientRect();
+    return { navTop: nav.top, navBottom: nav.bottom, cardBottom: card.bottom, bodyBottom: body.bottom, viewport: window.innerHeight };
+  });
+  expect(Math.abs(navBeforeScroll.navBottom - navBeforeScroll.cardBottom)).toBeLessThanOrEqual(1);
+  expect(Math.abs(navBeforeScroll.cardBottom - navBeforeScroll.viewport)).toBeLessThanOrEqual(1);
+  expect(Math.abs(navBeforeScroll.bodyBottom - navBeforeScroll.navTop)).toBeLessThanOrEqual(1);
+
+  // Rola a área rolável até o fim: o aviso final precisa ficar inteiro
+  // acima do rodapé, com o respiro normal do .modal-body (28px).
+  const measureAtScrollEnd = () => page.evaluate(() => {
+    const body = document.querySelector("#bookingModal .modal-body");
+    body.scrollTop = body.scrollHeight;
+    const rect = selector => document.querySelector(selector).getBoundingClientRect();
+    const bodyRect = body.getBoundingClientRect();
+    const helpRect = rect("#intakeNotesHelp");
+    const navRect = rect("#bookingCareNav");
+    const hitAt = (x, y) => document.elementFromPoint(x, y)?.id || null;
+    return {
+      scrollTop: body.scrollTop,
+      maxScrollTop: body.scrollHeight - body.clientHeight,
+      bodyTop: bodyRect.top,
+      bodyBottom: bodyRect.bottom,
+      helpTop: helpRect.top,
+      helpBottom: helpRect.bottom,
+      navTop: navRect.top,
+      navBottom: navRect.bottom,
+      actionsDisplay: getComputedStyle(document.querySelector("#bookingModalActions")).display,
+      stickyBarDisplay: getComputedStyle(document.querySelector("#scheduleStickyBar")).display,
+      hitHelp: hitAt(helpRect.left + helpRect.width / 2, helpRect.top + helpRect.height / 2),
+      hitContinue: hitAt(rect("#careContinueBtn").left + 20, navRect.top + navRect.height / 2)
+    };
+  });
+
+  await expect.poll(async () => {
+    const m = await measureAtScrollEnd();
+    return Math.abs(m.scrollTop - m.maxScrollTop) <= 1;
+  }, { message: "a rolagem do Passo 2 deve alcançar o fim do conteúdo" }).toBe(true);
+
+  const metrics = await measureAtScrollEnd();
+  expect(metrics.maxScrollTop, "o Passo 2 deve exceder a altura visível neste viewport").toBeGreaterThan(0);
+  expect(metrics.actionsDisplay).toBe("none");
+  expect(metrics.stickyBarDisplay).toBe("none");
+  // Aviso final inteiro visível, acima do rodapé.
+  expect(metrics.helpTop).toBeGreaterThanOrEqual(metrics.bodyTop);
+  expect(metrics.helpBottom).toBeLessThanOrEqual(metrics.bodyBottom);
+  expect(metrics.helpBottom).toBeLessThanOrEqual(metrics.navTop);
+  expect(metrics.hitHelp).toBe("intakeNotesHelp");
+  expect(metrics.hitContinue).toBe("careContinueBtn");
+  const finalGap = metrics.bodyBottom - metrics.helpBottom;
+  expect(finalGap).toBeGreaterThanOrEqual(20);
+  expect(finalGap).toBeLessThanOrEqual(40);
 });
 
 test("waitlist contact validation blocks invalid data and keeps external WhatsApp unopened", async ({ page }) => {

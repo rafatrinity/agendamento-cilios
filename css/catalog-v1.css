@@ -322,8 +322,9 @@ body:has(.modal-backdrop:not(.hidden)) .catalog-bottom-bar {
 #waitlistSheetModal {
   position: fixed;
   inset: 0;
-  height: 100vh;
-  height: 100dvh;
+  /* Issue #231: height: 100% do viewport de layout, sem compensação
+     lvh-dvh (o dvh trava no valor com barra com a raiz bloqueada). */
+  height: 100%;
   align-items: flex-end;
   justify-content: stretch;
   padding: 0;
@@ -334,7 +335,7 @@ body:has(.modal-backdrop:not(.hidden)) .catalog-bottom-bar {
   flex-direction: column;
   width: 100%;
   max-width: 560px;
-  max-height: min(86dvh, 720px);
+  max-height: min(86%, 720px);
   min-height: 0;
   margin: 0 auto;
   border: 0;

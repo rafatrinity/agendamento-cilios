@@ -303,6 +303,33 @@ function renderCatalog({ focusProcId = null } = {}) {
   }
 }
 
+function updateCatalogSelection({ focusProcId = null } = {}) {
+  const grid = document.getElementById("procedureGrid");
+  if (!grid) return;
+
+  const selected = ensureValidCatalogSelection();
+  grid.querySelectorAll("[data-proc-card]").forEach((card) => {
+    const proc = PROCEDURES.find((item) => item.id === card.dataset.procCard);
+    if (!proc) return;
+
+    const isAvailable = proc.available !== false;
+    const isSelected = isAvailable && selected?.id === proc.id;
+    card.classList.toggle("is-selected", isSelected);
+    if (isAvailable) {
+      card.setAttribute("aria-pressed", String(isSelected));
+      card.setAttribute("aria-label", `${proc.name}${isSelected ? ", selecionado" : ", ver detalhes do procedimento"}`);
+    } else {
+      card.removeAttribute("aria-pressed");
+      card.setAttribute("aria-label", `${proc.name}, indisponível; abrir lista de espera`);
+    }
+  });
+
+  updateCatalogBottomBar();
+  if (focusProcId) {
+    grid.querySelector(`[data-proc-card="${CSS.escape(focusProcId)}"]`)?.focus();
+  }
+}
+
 function renderDates() {
   const strip = document.getElementById("dateStrip");
   if (!strip) return;
@@ -667,6 +694,16 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
     sheet.classList.remove("is-dragging", "is-closing");
     sheet.style.removeProperty("transition");
     sheet.style.removeProperty("transform");
+    const detailsModal = sheet.matches?.(".details-v1-sheet") ? sheet.closest?.(".details-v1-backdrop") : null;
+    if (detailsModal) {
+      const hero = detailsModal.querySelector(".details-v1-hero");
+      if (hero) {
+        hero.style.removeProperty("transition");
+        hero.style.removeProperty("transform");
+      }
+      detailsModal.style.removeProperty("--details-backdrop-opacity");
+      detailsModal.style.removeProperty("transition");
+    }
   };
   bottomSheetSwipeResetters.set(sheet, reset);
   sheet.addEventListener("touchstart", (event) => {
@@ -701,6 +738,13 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
     sheet.style.animation = "none";
     sheet.classList.add("is-dragging");
     sheet.style.transform = `translate3d(0, ${deltaY}px, 0)`;
+    const detailsModal = sheet.matches?.(".details-v1-sheet") ? sheet.closest?.(".details-v1-backdrop") : null;
+    if (detailsModal) {
+      const progress = Math.min(1, deltaY / Math.max(1, sheet.getBoundingClientRect().height));
+      const hero = detailsModal.querySelector(".details-v1-hero");
+      if (hero) hero.style.transform = `translate3d(0, ${deltaY * 1.3}px, 0)`;
+      detailsModal.style.setProperty("--details-backdrop-opacity", String(1 - progress));
+    }
     if (event.cancelable) event.preventDefault();
   }, { passive: false });
   const finish = () => {
@@ -720,8 +764,18 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
       }
       sheet.classList.remove("is-dragging");
       sheet.classList.add("is-closing");
-      sheet.style.transition = "transform 300ms cubic-bezier(.22, 1, .36, 1)";
+      sheet.style.transition = "transform 500ms cubic-bezier(.22, 1, .36, 1)";
       sheet.style.transform = "translate3d(0, 100%, 0)";
+      const detailsModal = sheet.matches?.(".details-v1-sheet") ? sheet.closest?.(".details-v1-backdrop") : null;
+      if (detailsModal) {
+        const hero = detailsModal.querySelector(".details-v1-hero");
+        if (hero) {
+          hero.style.transition = "transform 500ms cubic-bezier(.22, 1, .36, 1)";
+          hero.style.transform = `translate3d(0, ${sheet.getBoundingClientRect().height * 1.3}px, 0)`;
+        }
+        detailsModal.style.transition = "background-color 500ms cubic-bezier(.22, 1, .36, 1)";
+        detailsModal.style.setProperty("--details-backdrop-opacity", "0");
+      }
       let completed = false;
       const complete = () => {
         if (completed) return;
@@ -736,11 +790,21 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
       };
       transitionEndHandler = done;
       sheet.addEventListener("transitionend", done);
-      finishTimer = window.setTimeout(complete, 360);
+      finishTimer = window.setTimeout(complete, 560);
     } else {
       sheet.classList.remove("is-dragging");
       sheet.style.transition = "transform 220ms cubic-bezier(.22, 1, .36, 1)";
       sheet.style.transform = "translate3d(0, 0, 0)";
+      const detailsModal = sheet.matches?.(".details-v1-sheet") ? sheet.closest?.(".details-v1-backdrop") : null;
+      if (detailsModal) {
+        const hero = detailsModal.querySelector(".details-v1-hero");
+        if (hero) {
+          hero.style.transition = "transform 220ms cubic-bezier(.22, 1, .36, 1)";
+          hero.style.transform = "translate3d(0, 0, 0)";
+        }
+        detailsModal.style.transition = "background-color 220ms cubic-bezier(.22, 1, .36, 1)";
+        detailsModal.style.setProperty("--details-backdrop-opacity", "1");
+      }
       settleTimer = window.setTimeout(reset, 240);
     }
   };
@@ -751,6 +815,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
 function showModal(modalId) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
+  cancelPendingModalClose();
   if (!activeModalId) modalReturnFocus = document.activeElement;
   if (activeModalId && activeModalId !== modalId) {
     const previousModal = document.getElementById(activeModalId);
@@ -761,23 +826,84 @@ function showModal(modalId) {
   activeModalId = modalId;
   modal.querySelector(".waitlist-sheet-card, .details-v1-sheet")?.style.removeProperty("animation");
   modal.classList.remove("hidden");
+  document.documentElement.classList.add("modal-open");
+  document.body.classList.add("modal-open");
   document.getElementById("consultFloatingWidget")?.classList.add("is-modal-open");
   const scrollContainer = modalId === "procedureDetailsModal"
-    ? modal.querySelector(".details-v1-sheet")
+    ? modal.querySelector(".details-v1-body")
     : modal.querySelector(".modal-body");
   if (scrollContainer) scrollContainer.scrollTop = 0;
   const initialFocus = modal.querySelector("[data-modal-initial-focus]") || modal.querySelector(".modal-header .icon-close") || modal.querySelector(MODAL_FOCUSABLE_SELECTOR);
   requestAnimationFrame(() => initialFocus?.focus());
 }
 
-function closeActiveModal(expectedModalId = null) {
+function closeActiveModal(expectedModalId = null, { skipAnimation = false } = {}) {
   if (!activeModalId || (expectedModalId && activeModalId !== expectedModalId)) return;
   const modal = document.getElementById(activeModalId);
+  if (modal?.classList.contains("is-closing")) return;
   resetBottomSheetSwipe(modal);
+  const detailsSheet = modal?.querySelector(".details-v1-sheet");
+  const prefersReducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+  const closeDetailsWithAnimation = !skipAnimation
+    && modal?.id === "procedureDetailsModal"
+    && detailsSheet
+    && !prefersReducedMotion;
+
+  if (closeDetailsWithAnimation) {
+    modal.classList.add("is-closing");
+    detailsSheet.classList.add("is-closing");
+    let completed = false;
+    let closeTimer;
+    const removeClosingState = () => {
+      detailsSheet.removeEventListener("animationend", onAnimationEnd);
+      window.clearTimeout(closeTimer);
+      modal.classList.remove("is-closing");
+      detailsSheet.classList.remove("is-closing");
+    };
+    const complete = () => {
+      if (completed) return;
+      completed = true;
+      removeClosingState();
+      if (pendingModalClose?.modal === modal) pendingModalClose = null;
+      finalizeCloseActiveModal(modal);
+    };
+    const onAnimationEnd = (event) => {
+      if (event.target === detailsSheet && event.animationName === "detailsSheetExitToFloor") complete();
+    };
+    closeTimer = window.setTimeout(complete, 700);
+    detailsSheet.addEventListener("animationend", onAnimationEnd);
+    pendingModalClose = {
+      modal,
+      cancel() {
+        if (completed) return;
+        completed = true;
+        removeClosingState();
+      },
+    };
+    return;
+  }
+
+  finalizeCloseActiveModal(modal);
+}
+
+let pendingModalClose = null;
+
+function cancelPendingModalClose() {
+  if (!pendingModalClose) return;
+  const pending = pendingModalClose;
+  pendingModalClose = null;
+  pending.cancel();
+}
+
+function finalizeCloseActiveModal(modal) {
   modal?.classList.add("hidden");
   activeModalId = null;
-  const anotherModalIsOpen = ["procedureDetailsModal", "bookingModal", "pixSheetModal", "cardSheetModal", "googlePaySheetModal", "paidSuccessModal"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
-  if (!anotherModalIsOpen) document.getElementById("consultFloatingWidget")?.classList.remove("is-modal-open");
+  const anotherModalIsOpen = Boolean(document.querySelector(".modal-backdrop:not(.hidden)"));
+  if (!anotherModalIsOpen) {
+    document.documentElement.classList.remove("modal-open");
+    document.body.classList.remove("modal-open");
+    document.getElementById("consultFloatingWidget")?.classList.remove("is-modal-open");
+  }
   const target = modalReturnFocus;
   modalReturnFocus = null;
   if (target?.isConnected && !target.closest(".hidden")) requestAnimationFrame(() => target.focus());
@@ -1250,6 +1376,7 @@ function setBookingReviewStage(isReview) {
   document.getElementById("selectedBookingSummary")?.classList.toggle("hidden", isReview);
   document.getElementById("reviewBackBtn")?.classList.toggle("hidden", !isReview);
   document.getElementById("bookingDateBackBtn")?.classList.toggle("hidden", !showContact);
+  document.getElementById("bookingCareNav")?.classList.toggle("hidden", !showCare);
   document.getElementById("bookingModalActions")?.classList.toggle("hidden", !showContact && !isReview);
   document.getElementById("bookingModalActions")?.classList.toggle("is-review", isReview);
   document.getElementById("scheduleStickyBar")?.classList.toggle("hidden", !showDate);
@@ -1718,7 +1845,9 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
     catalogSelectedId = proc.id;
-    renderCatalog({ focusProcId: proc.id });
+    // A seleção altera apenas o estado visual; preservar os cards evita
+    // desmontar imagens lazy que ainda podem estar sendo carregadas.
+    updateCatalogSelection({ focusProcId: proc.id });
     openDetailsModal(proc.id);
   };
 
@@ -1774,7 +1903,11 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   const detailsSheet = document.querySelector("#procedureDetailsModal .details-v1-sheet");
   const waitlistSheet = document.querySelector("#waitlistSheetModal .waitlist-sheet-card");
-  bindBottomSheetSwipe(detailsSheet, closeDetailsModal, detailsSheet);
+  bindBottomSheetSwipe(
+    detailsSheet,
+    () => closeActiveModal("procedureDetailsModal", { skipAnimation: true }),
+    detailsSheet?.querySelector(".details-v1-body"),
+  );
   bindBottomSheetSwipe(waitlistSheet, closeWaitlistSheet, waitlistSheet?.querySelector(".waitlist-sheet-body"));
 
   document.getElementById("headerGoogleBtn").addEventListener("click", () => {
@@ -1836,7 +1969,11 @@ document.addEventListener("DOMContentLoaded", () => {
     bookingCareStage = true;
     bookingContactStage = true;
     setBookingReviewStage(false);
-    document.getElementById("clientName")?.focus();
+    // Issue #223: sem autofoco em campo no Passo 3 — o teclado virtual
+    // cobria o formulário e o erro aparecia antes da digitação. O foco
+    // vai para o título do passo (tabindex="-1"): leitor de tela anuncia
+    // "Seus dados", teclado continua recolhido e o Tab segue do topo.
+    document.getElementById("bookingContactStepTitle")?.focus();
   });
   document.getElementById("bookingDateBackBtn")?.addEventListener("click", () => {
     bookingContactStage = false;
@@ -1963,7 +2100,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("reviewBackBtn")?.addEventListener("click", () => {
     bookingContactStage = true;
     setBookingReviewStage(false);
-    document.getElementById("clientName")?.focus();
+    // Issue #223: voltar da revisão também foca o título, não o Nome.
+    document.getElementById("bookingContactStepTitle")?.focus();
   });
 
   document.addEventListener("keydown", (event) => {

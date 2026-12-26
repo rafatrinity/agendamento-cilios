@@ -4,7 +4,7 @@
 #bookingModal {
   align-items: flex-end;
   justify-content: center;
-  padding: max(12px, env(safe-area-inset-top)) 0 max(0px, 100lvh - 100dvh);
+  padding: max(12px, env(safe-area-inset-top)) 0 0;
 }
 
 #bookingModal .modal-card {
@@ -642,10 +642,16 @@
 }
 
 
-/* Issue #150 — revisão/pagamento em tela cheia, sem cards aninhados. */
+/* Issue #150 — revisão/pagamento em tela cheia, sem cards aninhados.
+   Issue #231 — backdrop fixo em height: 100%, sem compensação lvh-dvh:
+   medido no aparelho que, com a raiz travada pelo modal, o 100dvh fica
+   no valor com barra (704px) enquanto o viewport real vai a 760px, e a
+   compensação terminava o card uma barra acima da base. O height: 100%
+   acompanha o viewport de layout nos dois estados da barra. */
 #bookingModal {
   align-items: stretch;
   justify-content: center;
+  height: 100%;
   padding: 0;
   background: #FAF7F4;
 }
@@ -653,8 +659,7 @@
 #bookingModal .modal-card {
   width: 100%;
   max-width: 100%;
-  height: 100vh;
-  height: 100dvh;
+  height: 100%;
   max-height: none;
   min-height: 0;
   display: flex;
@@ -1147,5 +1152,34 @@
 @media (prefers-reduced-motion: reduce) {
   #bookingModal .booking-step-progress-bar::after {
     transition: none;
+  }
+}
+
+/* Issue #231 — navegação do Passo 2 como rodapé do sanduíche (fora da
+   área rolável, mesmo padrão visual de #bookingModalActions dos Passos
+   3/4): sempre inteira e clicável na base do card, com folga para o
+   home indicator. Substitui a regra da #225, que pressupunha a barra
+   dentro do scroll. */
+#bookingModal #bookingCareNav {
+  position: relative;
+  flex: 0 0 auto;
+  z-index: 6;
+  width: 100%;
+  margin: 0;
+  padding: 14px 20px max(16px, env(safe-area-inset-bottom));
+  border-top: 1px solid rgba(35, 31, 30, .07);
+  background: #FFFFFF;
+  box-shadow: 0 -8px 24px rgba(35, 31, 30, .07);
+}
+
+@media (min-width: 640px) {
+  #bookingModal #bookingCareNav {
+    padding-inline: 24px;
+  }
+}
+
+@media (max-width: 380px) {
+  #bookingModal #bookingCareNav {
+    padding-inline: 16px;
   }
 }

@@ -96,7 +96,7 @@ test("css/booking-v1.css atende tema escuro, alvos >= 44px, foco visível, safe 
   assert.match(bookingCss, /min-height:\s*56px/);
   assert.match(bookingCss, /#bookingModal :focus-visible/);
   assert.match(bookingCss, /env\(safe-area-inset-bottom\)/);
-  assert.match(bookingCss, /100lvh - 100dvh/);
+  assert.doesNotMatch(bookingCss, /100lvh - 100dvh/); // #231: sem compensação, dvh trava com a raiz bloqueada
   assert.match(bookingCss, /@media \(prefers-reduced-motion:\s*reduce\)/);
   assert.match(bookingCss, /#bookingModalActions #confirmBookingBtn[\s\S]*?min-width:\s*156px/);
   assert.match(bookingCss, /white-space:\s*nowrap/);
