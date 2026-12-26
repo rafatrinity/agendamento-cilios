@@ -740,6 +740,15 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
     sheet.style.transform = `translate3d(0, ${deltaY}px, 0)`;
     const detailsModal = sheet.matches?.(".details-v1-sheet") ? sheet.closest?.(".details-v1-backdrop") : null;
     if (detailsModal) {
+      // Issue #237: arrastar durante a abertura cancela as animações de
+      // entrada (shell subindo, parallax da foto, fade do scrim), que
+      // têm prioridade sobre o estilo inline do gesto. O inline "none"
+      // só é limpo no showModal, para a entrada não reiniciar no reset.
+      detailsModal.style.animation = "none";
+      const shell = detailsModal.querySelector(".details-v1-shell");
+      if (shell) shell.style.animation = "none";
+      const heroImg = detailsModal.querySelector("#detailsHeroImage");
+      if (heroImg) heroImg.style.animation = "none";
       const progress = Math.min(1, deltaY / Math.max(1, sheet.getBoundingClientRect().height));
       const hero = detailsModal.querySelector(".details-v1-hero");
       if (hero) hero.style.transform = `translate3d(0, ${deltaY * 1.3}px, 0)`;
@@ -815,6 +824,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
 function showModal(modalId) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
+  const wasClosing = modal.classList.contains("is-closing");
   cancelPendingModalClose();
   if (!activeModalId) modalReturnFocus = document.activeElement;
   if (activeModalId && activeModalId !== modalId) {
@@ -825,6 +835,22 @@ function showModal(modalId) {
   resetBottomSheetSwipe(modal);
   activeModalId = modalId;
   modal.querySelector(".waitlist-sheet-card, .details-v1-sheet")?.style.removeProperty("animation");
+  if (modalId === "procedureDetailsModal") {
+    // Issue #237: limpa o "animation: none" que um swipe durante a
+    // abertura deixou inline; reabrindo durante o fechamento (modal
+    // nunca ficou hidden), força reflow para a entrada reiniciar em
+    // vez de só o scrim fazer fade com a sheet saltando de volta.
+    const entranceTargets = [
+      modal,
+      modal.querySelector(".details-v1-shell"),
+      modal.querySelector("#detailsHeroImage"),
+    ].filter(Boolean);
+    if (wasClosing) {
+      for (const target of entranceTargets) target.style.animation = "none";
+      void modal.offsetWidth;
+    }
+    for (const target of entranceTargets) target.style.removeProperty("animation");
+  }
   modal.classList.remove("hidden");
   document.documentElement.classList.add("modal-open");
   document.body.classList.add("modal-open");
@@ -850,6 +876,11 @@ function closeActiveModal(expectedModalId = null, { skipAnimation = false } = {}
     && !prefersReducedMotion;
 
   if (closeDetailsWithAnimation) {
+    // Issue #237: um swipe anterior deixou "animation: none" inline no
+    // backdrop e na sheet; limpar só esses dois para a saída animar
+    // (shell/hero mantêm o inline, senão a entrada reiniciaria).
+    modal.style.removeProperty("animation");
+    detailsSheet.style.removeProperty("animation");
     modal.classList.add("is-closing");
     detailsSheet.classList.add("is-closing");
     let completed = false;
