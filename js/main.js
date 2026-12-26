@@ -876,19 +876,28 @@ function closeActiveModal(expectedModalId = null, { skipAnimation = false } = {}
     && !prefersReducedMotion;
 
   if (closeDetailsWithAnimation) {
-    // Issue #237: um swipe anterior deixou "animation: none" inline no
-    // backdrop e na sheet; limpar só esses dois para a saída animar
-    // (shell/hero mantêm o inline, senão a entrada reiniciaria).
-    modal.style.removeProperty("animation");
-    detailsSheet.style.removeProperty("animation");
+    // Issue #237: o fechamento desce o card inteiro (shell), espelho da
+    // abertura — antes só a sheet saía e a foto ficava pregada no topo.
+    // Um swipe anterior pode ter deixado "animation: none" inline nos
+    // alvos da entrada; limpar todos é seguro porque os seletores
+    // .is-closing vencem os de entrada na cascata.
+    const detailsShell = modal.querySelector(".details-v1-shell");
+    const detailsHeroImg = modal.querySelector("#detailsHeroImage");
+    for (const target of [modal, detailsSheet, detailsShell, detailsHeroImg]) {
+      target?.style.removeProperty("animation");
+    }
     modal.classList.add("is-closing");
+    detailsShell?.classList.add("is-closing");
+    // A sheet mantém a classe como guarda: o swipe não inicia gesto
+    // durante o fechamento (touchstart checa sheet.is-closing).
     detailsSheet.classList.add("is-closing");
     let completed = false;
     let closeTimer;
     const removeClosingState = () => {
-      detailsSheet.removeEventListener("animationend", onAnimationEnd);
+      detailsShell?.removeEventListener("animationend", onAnimationEnd);
       window.clearTimeout(closeTimer);
       modal.classList.remove("is-closing");
+      detailsShell?.classList.remove("is-closing");
       detailsSheet.classList.remove("is-closing");
     };
     const complete = () => {
@@ -899,10 +908,10 @@ function closeActiveModal(expectedModalId = null, { skipAnimation = false } = {}
       finalizeCloseActiveModal(modal);
     };
     const onAnimationEnd = (event) => {
-      if (event.target === detailsSheet && event.animationName === "detailsSheetExitToFloor") complete();
+      if (event.target === detailsShell && event.animationName === "detailsShellExitToFloor") complete();
     };
-    closeTimer = window.setTimeout(complete, 700);
-    detailsSheet.addEventListener("animationend", onAnimationEnd);
+    closeTimer = window.setTimeout(complete, 750);
+    detailsShell?.addEventListener("animationend", onAnimationEnd);
     pendingModalClose = {
       modal,
       cancel() {

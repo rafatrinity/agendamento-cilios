@@ -2338,12 +2338,12 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   align-items: stretch;
   justify-content: center;
   background: rgba(18, 13, 11, calc(0.55 * var(--details-backdrop-opacity, 1)));
-  /* Issue #237: o scrim entra ao longo da subida do card (620ms, como o
+  /* Issue #237: o scrim entra ao longo da subida do card (650ms, como o
      fade-out do fechamento), animando só --details-backdrop-opacity —
      nunca a opacidade do modal inteiro, para o card subir sólido.
      Fill só backwards: com both, o valor final da animação travaria a
      variável em 1 e o swipe (#221) não conseguiria clarear o backdrop. */
-  animation: detailsBackdropFade 620ms ease backwards;
+  animation: detailsBackdropFade 650ms cubic-bezier(.65, 0, .35, 1) backwards;
 }
 
 .details-v1-shell {
@@ -2360,9 +2360,10 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   background: transparent;
   /* Issue #237: abertura é o inverso do fechamento — o card inteiro
      (hero + sheet) nasce abaixo da borda inferior e sobe cobrindo a
-     tela em 620ms, mesmo easing da saída (detailsSheetExitToFloor).
-     Antes só a sheet subia e a foto aparecia instantânea no topo. */
-  animation: detailsShellRiseFromFloor 620ms var(--v1-ease-out-quint, cubic-bezier(.22, 1, .36, 1)) backwards;
+     tela em 650ms. O easing distribui o trajeto (metade do caminho na
+     metade do tempo): o ease-out-quint anterior completava ~70% nos
+     primeiros 100ms e a abertura era percebida instantânea no aparelho. */
+  animation: detailsShellRiseFromFloor 650ms cubic-bezier(.65, 0, .35, 1) backwards;
 }
 
 .details-v1-hero {
@@ -2383,7 +2384,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
      deslocada dentro da moldura do hero e assenta no enquadramento
      final enquanto o card sobe, espelhando o parallax do swipe de
      fechamento (#221). Sem fade: o card sobe sólido. */
-  animation: detailsHeroParallaxIn 620ms var(--v1-ease-out-quint, cubic-bezier(.22, 1, .36, 1)) both;
+  animation: detailsHeroParallaxIn 650ms cubic-bezier(.65, 0, .35, 1) both;
 }
 
 .details-v1-hero-scrim {
@@ -2454,9 +2455,9 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   border-radius: 28px 28px 0 0;
   background: var(--v1-surface, #fff);
   box-shadow: 0 -16px 48px rgba(18, 13, 11, .2);
-  /* Issue #237: sem animação própria de entrada — quem sobe é a shell
-     inteira; animar a sheet também duplicaria o deslocamento. A saída
-     (.is-closing) continua animando a sheet para o chão. */
+  /* Issue #237: sem animação própria — quem sobe e desce é a shell
+     inteira (hero + sheet); animar a sheet duplicaria o deslocamento
+     na entrada e deixaria a foto pregada no topo na saída. */
 }
 
 /* Issue #237: especificidade com ID para vencer a regra legada
@@ -2640,30 +2641,44 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
 }
 
 /* Issue #237: o card inteiro (hero + sheet) nasce abaixo da borda
-   inferior e sobe cobrindo a tela — inverso de detailsSheetExitToFloor. */
+   inferior e sobe cobrindo a tela — inverso de detailsShellExitToFloor. */
 @keyframes detailsShellRiseFromFloor {
   from { transform: translate3d(0, 100%, 0); }
   to { transform: translate3d(0, 0, 0); }
 }
 
 #procedureDetailsModal.details-v1-backdrop.is-closing {
-  animation: detailsBackdropFadeOut 620ms ease both;
+  animation: detailsBackdropFadeOut 650ms cubic-bezier(.65, 0, .35, 1) both;
 }
 
-#procedureDetailsModal .details-modal-card.details-v1-sheet.is-closing {
-  animation: detailsSheetExitToFloor 620ms var(--v1-ease-out-quint, cubic-bezier(.22, 1, .36, 1)) both;
+/* Issue #237: o fechamento desce o card inteiro (hero + sheet), espelho
+   da abertura. Antes só a sheet saía e a foto ficava pregada no topo
+   até o modal esconder — parallax quebrado no aparelho. */
+#procedureDetailsModal .details-v1-shell.is-closing {
+  animation: detailsShellExitToFloor 650ms cubic-bezier(.65, 0, .35, 1) both;
 }
 
-/* Issue #237: fade-out também só do scrim, inverso do fade-in — a sheet
-   sai sólida para o chão em vez de o modal inteiro desvanecer. */
+#procedureDetailsModal.is-closing #detailsHeroImage {
+  animation: detailsHeroParallaxOut 650ms cubic-bezier(.65, 0, .35, 1) both;
+}
+
+/* Issue #237: fade-out também só do scrim, inverso do fade-in — o card
+   sai sólido para o chão em vez de o modal inteiro desvanecer. */
 @keyframes detailsBackdropFadeOut {
   from { --details-backdrop-opacity: 1; }
   to { --details-backdrop-opacity: 0; }
 }
 
-@keyframes detailsSheetExitToFloor {
+@keyframes detailsShellExitToFloor {
   from { transform: translate3d(0, 0, 0); }
   to { transform: translate3d(0, 100%, 0); }
+}
+
+/* Inverso de detailsHeroParallaxIn: a foto amplia/desloca dentro da
+   moldura enquanto o card desce. */
+@keyframes detailsHeroParallaxOut {
+  from { transform: scale(1) translate3d(0, 0, 0); }
+  to { transform: scale(1.18) translate3d(0, 7%, 0); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2672,7 +2687,8 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
   .details-v1-hero-img,
   .details-v1-sheet,
   #procedureDetailsModal.details-v1-backdrop.is-closing,
-  #procedureDetailsModal .details-v1-sheet.is-closing {
+  #procedureDetailsModal .details-v1-shell.is-closing,
+  #procedureDetailsModal.is-closing #detailsHeroImage {
     animation: none;
   }
 }
