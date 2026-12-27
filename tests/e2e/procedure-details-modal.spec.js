@@ -490,12 +490,15 @@ test.describe("mobile", () => {
     await handleDrag.moveTo(handle.x, handle.y + 60);
     expect(await translateY(sheet)).toBeGreaterThan(30);
     await handleDrag.end();
-    await expect.poll(() => translateY(sheet)).toBeLessThanOrEqual(1);
     await expect(modal).toBeVisible();
 
-    // Começar sobre um controle interativo não inicia o gesto. Evento
+    // Sem esperar o settle (240ms) de propósito: o toque sobre o botão
+    // logo após o touchend não pode herdar o gesto anterior (race que
+    // o CI da promoção 2.0.4 expôs). Começar sobre um controle
+    // interativo não inicia o gesto. Evento
     // sintético aqui: um toque real terminando sobre o CTA geraria o
     // clique e abriria o agendamento, mascarando o guarda testado.
+    const beforeButtonTouch = await translateY(sheet);
     await page.locator("#detailsBookBtn").evaluate(element => {
       const rect = element.getBoundingClientRect();
       const x = rect.x + rect.width / 2;
@@ -512,7 +515,11 @@ test.describe("mobile", () => {
         bubbles: true, cancelable: true, touches: []
       }));
     });
-    expect(await translateY(sheet)).toBeLessThanOrEqual(1);
+    // O toque no botão não pode ter arrastado a sheet além do settle
+    // em curso (herdar o gesto anterior jogaria o translateY para
+    // centenas de px). Depois, o settle termina em repouso.
+    expect(await translateY(sheet)).toBeLessThanOrEqual(beforeButtonTouch + 1);
+    await expect.poll(() => translateY(sheet)).toBeLessThanOrEqual(1);
     await expect(modal).toBeVisible();
   });
 

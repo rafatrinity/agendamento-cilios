@@ -770,6 +770,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
     // a sheet — race exposta pelo CI da promoção 2.0.4.
     startY = null;
     startOnHandle = false;
+    recentDownwardVelocity = 0;
     const shouldClose = deltaY > sheet.getBoundingClientRect().height * 0.22 || (deltaY > 35 && velocity > 0.55);
     if (shouldClose) {
       if (prefersReducedMotion()) {
