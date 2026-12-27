@@ -740,6 +740,15 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
     sheet.style.transform = `translate3d(0, ${deltaY}px, 0)`;
     const detailsModal = sheet.matches?.(".details-v1-sheet") ? sheet.closest?.(".details-v1-backdrop") : null;
     if (detailsModal) {
+      // Issue #237: arrastar durante a abertura cancela as animações de
+      // entrada (shell subindo, parallax da foto, fade do scrim), que
+      // têm prioridade sobre o estilo inline do gesto. O inline "none"
+      // só é limpo no showModal, para a entrada não reiniciar no reset.
+      detailsModal.style.animation = "none";
+      const shell = detailsModal.querySelector(".details-v1-shell");
+      if (shell) shell.style.animation = "none";
+      const heroImg = detailsModal.querySelector("#detailsHeroImage");
+      if (heroImg) heroImg.style.animation = "none";
       const progress = Math.min(1, deltaY / Math.max(1, sheet.getBoundingClientRect().height));
       const hero = detailsModal.querySelector(".details-v1-hero");
       if (hero) hero.style.transform = `translate3d(0, ${deltaY * 1.3}px, 0)`;
@@ -755,6 +764,13 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
     }
     const deltaY = Math.max(0, lastY - startY);
     const velocity = performance.now() - lastMoveAt <= 100 ? recentDownwardVelocity : 0;
+    // O gesto acabou: limpar já, sem esperar o timer de settle/reset.
+    // Sem isso, um touchmove seguinte (ex.: toque sobre um botão, que o
+    // guarda ignora no touchstart) herdava o startY antigo e arrastava
+    // a sheet — race exposta pelo CI da promoção 2.0.4.
+    startY = null;
+    startOnHandle = false;
+    recentDownwardVelocity = 0;
     const shouldClose = deltaY > sheet.getBoundingClientRect().height * 0.22 || (deltaY > 35 && velocity > 0.55);
     if (shouldClose) {
       if (prefersReducedMotion()) {
@@ -815,6 +831,7 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
 function showModal(modalId) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
+  const wasClosing = modal.classList.contains("is-closing");
   cancelPendingModalClose();
   if (!activeModalId) modalReturnFocus = document.activeElement;
   if (activeModalId && activeModalId !== modalId) {
@@ -825,6 +842,22 @@ function showModal(modalId) {
   resetBottomSheetSwipe(modal);
   activeModalId = modalId;
   modal.querySelector(".waitlist-sheet-card, .details-v1-sheet")?.style.removeProperty("animation");
+  if (modalId === "procedureDetailsModal") {
+    // Issue #237: limpa o "animation: none" que um swipe durante a
+    // abertura deixou inline; reabrindo durante o fechamento (modal
+    // nunca ficou hidden), força reflow para a entrada reiniciar em
+    // vez de só o scrim fazer fade com a sheet saltando de volta.
+    const entranceTargets = [
+      modal,
+      modal.querySelector(".details-v1-shell"),
+      modal.querySelector("#detailsHeroImage"),
+    ].filter(Boolean);
+    if (wasClosing) {
+      for (const target of entranceTargets) target.style.animation = "none";
+      void modal.offsetWidth;
+    }
+    for (const target of entranceTargets) target.style.removeProperty("animation");
+  }
   modal.classList.remove("hidden");
   document.documentElement.classList.add("modal-open");
   document.body.classList.add("modal-open");
@@ -850,14 +883,28 @@ function closeActiveModal(expectedModalId = null, { skipAnimation = false } = {}
     && !prefersReducedMotion;
 
   if (closeDetailsWithAnimation) {
+    // Issue #237: o fechamento desce o card inteiro (shell), espelho da
+    // abertura — antes só a sheet saía e a foto ficava pregada no topo.
+    // Um swipe anterior pode ter deixado "animation: none" inline nos
+    // alvos da entrada; limpar todos é seguro porque os seletores
+    // .is-closing vencem os de entrada na cascata.
+    const detailsShell = modal.querySelector(".details-v1-shell");
+    const detailsHeroImg = modal.querySelector("#detailsHeroImage");
+    for (const target of [modal, detailsSheet, detailsShell, detailsHeroImg]) {
+      target?.style.removeProperty("animation");
+    }
     modal.classList.add("is-closing");
+    detailsShell?.classList.add("is-closing");
+    // A sheet mantém a classe como guarda: o swipe não inicia gesto
+    // durante o fechamento (touchstart checa sheet.is-closing).
     detailsSheet.classList.add("is-closing");
     let completed = false;
     let closeTimer;
     const removeClosingState = () => {
-      detailsSheet.removeEventListener("animationend", onAnimationEnd);
+      detailsShell?.removeEventListener("animationend", onAnimationEnd);
       window.clearTimeout(closeTimer);
       modal.classList.remove("is-closing");
+      detailsShell?.classList.remove("is-closing");
       detailsSheet.classList.remove("is-closing");
     };
     const complete = () => {
@@ -868,10 +915,10 @@ function closeActiveModal(expectedModalId = null, { skipAnimation = false } = {}
       finalizeCloseActiveModal(modal);
     };
     const onAnimationEnd = (event) => {
-      if (event.target === detailsSheet && event.animationName === "detailsSheetExitToFloor") complete();
+      if (event.target === detailsShell && event.animationName === "detailsShellExitToFloor") complete();
     };
-    closeTimer = window.setTimeout(complete, 700);
-    detailsSheet.addEventListener("animationend", onAnimationEnd);
+    closeTimer = window.setTimeout(complete, 750);
+    detailsShell?.addEventListener("animationend", onAnimationEnd);
     pendingModalClose = {
       modal,
       cancel() {
@@ -1912,7 +1959,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("headerGoogleBtn").addEventListener("click", () => {
     if (state.googleUser) {
-      showToast(`Conectada como ${state.googleUser.email}`);
+      showToast(
+        state.googleUser.email
+          ? `Conta conectada: ${state.googleUser.email}`
+          : "Conta Google conectada nesta sessão."
+      );
     } else {
       connectGoogleAccount({ onAuthChange: renderSlots });
     }
