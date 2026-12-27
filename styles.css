@@ -70,7 +70,6 @@ body {
 
 html.modal-open,
 body.modal-open {
-  overflow: hidden;
   overscroll-behavior: none;
 }
 
@@ -1791,7 +1790,7 @@ img {
   }
 
   #procedureDetailsModal .details-modal-card {
-    max-height: min(91dvh, 920px);
+    max-height: min(91%, 920px);
   }
 }
 
@@ -2334,6 +2333,7 @@ body:has(.v1-bottom-bar) .consult-floating-widget {
      cinza de ~56px abaixo do sheet. */
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: contain;
   padding: 0;
   align-items: stretch;
   justify-content: center;
