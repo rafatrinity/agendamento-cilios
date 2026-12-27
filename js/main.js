@@ -764,6 +764,12 @@ function bindBottomSheetSwipe(sheet, onClose, scrollArea = sheet) {
     }
     const deltaY = Math.max(0, lastY - startY);
     const velocity = performance.now() - lastMoveAt <= 100 ? recentDownwardVelocity : 0;
+    // O gesto acabou: limpar já, sem esperar o timer de settle/reset.
+    // Sem isso, um touchmove seguinte (ex.: toque sobre um botão, que o
+    // guarda ignora no touchstart) herdava o startY antigo e arrastava
+    // a sheet — race exposta pelo CI da promoção 2.0.4.
+    startY = null;
+    startOnHandle = false;
     const shouldClose = deltaY > sheet.getBoundingClientRect().height * 0.22 || (deltaY > 35 && velocity > 0.55);
     if (shouldClose) {
       if (prefersReducedMotion()) {
