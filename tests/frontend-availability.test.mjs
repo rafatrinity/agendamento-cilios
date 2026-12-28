@@ -545,7 +545,7 @@ test("modais mobile cobrem o viewport sem esconder ações atrás da barra do na
   assert.match(styleSource, /@media \(max-width: 780px\)[\s\S]*\.modal-backdrop\s*\{[^}]*height:\s*100%/);
   assert.doesNotMatch(styleSource, /100lvh - 100dvh/);
   assert.match(styleSource, /#bookingModal \.modal-card\s*\{[^}]*height:\s*auto/s);
-  assert.match(styleSource, /#procedureDetailsModal \.details-modal-card\s*\{[^}]*max-height:\s*min\(91dvh, 920px\)/s);
+  assert.match(styleSource, /#procedureDetailsModal \.details-modal-card\s*\{[^}]*max-height:\s*100dvh/s);
 });
 
 test("catálogo: Brasileiro, Russo e Remoção disponíveis, com preços promocionais e ordem explícita", () => {
