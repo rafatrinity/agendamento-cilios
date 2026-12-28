@@ -401,13 +401,13 @@ test.describe("mobile", () => {
     await waitForAnimationsFinished(modal);
     await expect(modal).toBeVisible();
     expect(await sheet.evaluate(element => element.classList.contains("is-closing"))).toBe(false);
-    expect((await computed(page.locator("body"), ["overflow"])).overflow).toBe("hidden");
+    expect((await computed(page.locator("body"), ["overscrollBehavior"])).overscrollBehavior).toBe("none");
     expect(await page.evaluate(() => document.documentElement.classList.contains("modal-open"))).toBe(true);
 
     await page.keyboard.press("Escape");
     await expect(modal).toBeHidden();
     await expect(card).toBeFocused();
-    expect((await computed(page.locator("body"), ["overflow"])).overflow).not.toBe("hidden");
+    expect((await computed(page.locator("body"), ["overscrollBehavior"])).overscrollBehavior).not.toBe("none");
     expect(await page.evaluate(() => document.documentElement.classList.contains("modal-open"))).toBe(false);
   });
 
