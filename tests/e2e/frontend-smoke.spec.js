@@ -69,7 +69,8 @@ test("procedure details stay flush with the dynamic viewport and lock background
 
   const modal = page.locator("#procedureDetailsModal");
   await expect(modal).toBeVisible();
-  await expect.poll(() => page.locator("body").evaluate(element => getComputedStyle(element).overflow)).toBe("hidden");
+  await expect.poll(() => page.locator("body").evaluate(element => getComputedStyle(element).overscrollBehavior)).toBe("none");
+  await expect.poll(() => modal.evaluate(element => getComputedStyle(element).overscrollBehavior)).toBe("contain");
 
   const initial = await modal.evaluate(element => {
     const rect = element.getBoundingClientRect();
