@@ -1790,7 +1790,7 @@ img {
   }
 
   #procedureDetailsModal .details-modal-card {
-    max-height: min(91%, 920px);
+    max-height: 100dvh;
   }
 }
 
