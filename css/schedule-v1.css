@@ -183,7 +183,7 @@
 @media (max-width: 560px) {
   #procedureDetailsModal .details-modal-card {
     width: 100%;
-    max-height: min(94dvh, 900px);
+    max-height: 100dvh;
     border-radius: 24px 24px 0 0;
   }
   #procedureDetailsModal .details-modal-body { padding: 18px 18px max(20px, env(safe-area-inset-bottom)); }
@@ -192,7 +192,7 @@
   .schedule-sticky-bar .btn { min-width: 104px; padding-inline: 14px; }
 }
 @media (max-height: 680px) {
-  #procedureDetailsModal .details-modal-card { max-height: 96dvh; }
+  #procedureDetailsModal .details-modal-card { max-height: 100dvh; }
   #procedureDetailsModal .details-modal-body { padding-top: 14px; padding-bottom: 18px; }
   #procedureDetailsModal .modal-header { padding-top: 14px; padding-bottom: 10px; }
 }

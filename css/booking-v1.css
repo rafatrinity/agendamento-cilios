@@ -652,6 +652,8 @@
   align-items: stretch;
   justify-content: center;
   height: 100%;
+  overflow: hidden;
+  overscroll-behavior: contain;
   padding: 0;
   background: #FAF7F4;
 }
