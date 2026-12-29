@@ -1,6 +1,6 @@
 {
   "name": "agendamento-cilios-freebusy",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
